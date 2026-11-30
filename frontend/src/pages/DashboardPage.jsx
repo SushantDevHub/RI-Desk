@@ -8,7 +8,6 @@ import {
 } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
 import TicketManagementPage, {
-  validateTicket,
   buildPayload,
   TicketIcon,
   TicketFormFields,
@@ -19,6 +18,11 @@ import TicketLogsDialog from '../components/TicketLogsDialog.jsx';
 import TransferTicketDialog from '../components/TransferTicketDialog.jsx';
 import AskAdminDialog from '../components/AskAdminDialog.jsx';
 import AskEmployeeDialog from '../components/AskEmployeeDialog.jsx';
+import {
+  validateTicketFields,
+  validateChangePasswordForm,
+  firstErrorMessage,
+} from '../utils/formValidation.js';
 
 const EmployeeListPage = lazy(() => import('./EmployeeListPage.jsx'));
 const CreateEmployeePage = lazy(() => import('./CreateEmployeePage.jsx'));
@@ -425,6 +429,7 @@ export default function DashboardPage({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [passwordError, setPasswordError] = useState('');
+  const [pwdFieldErrors, setPwdFieldErrors] = useState({});
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const userDropdownRef = useRef(null);
 
@@ -450,6 +455,7 @@ export default function DashboardPage({
     setShowNewPassword(false);
     setShowConfirmPassword(false);
     setPasswordError('');
+    setPwdFieldErrors({});
     setPasswordSuccess('');
   }
 
@@ -458,15 +464,17 @@ export default function DashboardPage({
     setPasswordError('');
     setPasswordSuccess('');
 
-    if (!newPassword || newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters.');
+    const errs = validateChangePasswordForm({
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    });
+    if (Object.keys(errs).length > 0) {
+      setPwdFieldErrors(errs);
+      setPasswordError(firstErrorMessage(errs));
       return;
     }
-
-    if (newPassword !== confirmPassword) {
-      setPasswordError('Passwords do not match.');
-      return;
-    }
+    setPwdFieldErrors({});
 
     try {
       setPasswordLoading(true);
@@ -515,6 +523,7 @@ export default function DashboardPage({
   const [editingTicket, setEditingTicket] = useState(null);
   const [savingTicket, setSavingTicket] = useState(false);
   const [editActionError, setEditActionError] = useState('');
+  const [editFieldErrors, setEditFieldErrors] = useState({});
 
   const [ticketToDelete, setTicketToDelete] = useState(null);
   const [deletingTicket, setDeletingTicket] = useState(false);
@@ -1213,6 +1222,7 @@ export default function DashboardPage({
   /* ---------- Edit Ticket Modal Handlers ---------- */
   function openEditTicket(ticket) {
     setEditActionError('');
+    setEditFieldErrors({});
     setEditingTicket({
       id: ticket.id,
       subject: ticket.subject || '',
@@ -1238,11 +1248,16 @@ export default function DashboardPage({
   function closeEditTicket() {
     if (savingTicket) return;
     setEditingTicket(null);
+    setEditFieldErrors({});
     setEditActionError('');
   }
 
   function updateEditingTicket(field, value) {
     setEditingTicket((previous) => ({ ...previous, [field]: value }));
+    if (editFieldErrors[field]) {
+      setEditFieldErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+    if (editActionError) setEditActionError('');
   }
 
   async function handleUpdateTicket(event) {
@@ -1262,11 +1277,13 @@ export default function DashboardPage({
       return;
     }
 
-    const validationError = validateTicket(editingTicket);
-    if (validationError) {
-      setEditActionError(validationError);
+    const errs = validateTicketFields(editingTicket);
+    if (Object.keys(errs).length > 0) {
+      setEditFieldErrors(errs);
+      setEditActionError(firstErrorMessage(errs));
       return;
     }
+    setEditFieldErrors({});
 
     try {
       setSavingTicket(true);
@@ -3473,20 +3490,21 @@ export default function DashboardPage({
                   </div>
                 )}
 
-                {/* Optional Screenshot Attachment */}
-                {viewingTicket.screenshot && (
+                {/* Optional Screenshot Attachment (only render safe base64 image Data URIs) */}
+                {typeof viewingTicket.screenshot === 'string' &&
+                  /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(viewingTicket.screenshot.trim()) && (
                   <div style={{ marginTop: '12px' }}>
                     <label className="ticket-desc-label">Attachment / Screenshot</label>
                     <div style={{ marginTop: '6px' }}>
                       <a
-                        href={viewingTicket.screenshot}
+                        href={viewingTicket.screenshot.trim()}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Click to view full image in a new tab"
                         style={{ display: 'inline-block' }}
                       >
                         <img
-                          src={viewingTicket.screenshot}
+                          src={viewingTicket.screenshot.trim()}
                           alt="Ticket Attachment Preview"
                           style={{
                             maxWidth: '100%',
@@ -3566,13 +3584,14 @@ export default function DashboardPage({
               </div>
             )}
 
-            <form onSubmit={handleUpdateTicket}>
+            <form onSubmit={handleUpdateTicket} noValidate>
               <TicketFormFields
                 idPrefix="db-edit"
                 values={editingTicket}
                 onChange={updateEditingTicket}
                 employees={employees}
                 isAdmin={isAdmin}
+                errors={editFieldErrors}
               />
 
               <div className="ticket-dialog-actions">
@@ -3706,7 +3725,7 @@ export default function DashboardPage({
               </button>
             </div>
 
-            <form onSubmit={handleChangePassword} className="pwd-dialog-form">
+            <form onSubmit={handleChangePassword} className="pwd-dialog-form" noValidate>
               {passwordError && (
                 <div className="pwd-dialog-notice error" role="alert">
                   {passwordError}
@@ -3720,15 +3739,24 @@ export default function DashboardPage({
               )}
 
               <div className="pwd-dialog-field">
-                <label htmlFor="modal-current-password">Current Password</label>
+                <label htmlFor="modal-current-password">Current Password *</label>
                 <div className="pwd-dialog-input-wrap">
                   <input
                     id="modal-current-password"
                     type={showCurrentPassword ? 'text' : 'password'}
+                    className={pwdFieldErrors.currentPassword ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(pwdFieldErrors.currentPassword)}
                     value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    onChange={(e) => {
+                      setCurrentPassword(e.target.value);
+                      if (pwdFieldErrors.currentPassword) {
+                        setPwdFieldErrors((prev) => ({ ...prev, currentPassword: '' }));
+                      }
+                      if (passwordError) setPasswordError('');
+                    }}
                     placeholder="Enter current password"
                     autoComplete="current-password"
+                    required
                   />
                   <button
                     type="button"
@@ -3740,6 +3768,9 @@ export default function DashboardPage({
                     <EyeIcon visible={showCurrentPassword} />
                   </button>
                 </div>
+                {pwdFieldErrors.currentPassword && (
+                  <span className="ri-field-error">{pwdFieldErrors.currentPassword}</span>
+                )}
               </div>
 
               <div className="pwd-dialog-field">
@@ -3748,8 +3779,17 @@ export default function DashboardPage({
                   <input
                     id="modal-new-password"
                     type={showNewPassword ? 'text' : 'password'}
+                    className={pwdFieldErrors.newPassword ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(pwdFieldErrors.newPassword)}
                     value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    maxLength={128}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      if (pwdFieldErrors.newPassword) {
+                        setPwdFieldErrors((prev) => ({ ...prev, newPassword: '' }));
+                      }
+                      if (passwordError) setPasswordError('');
+                    }}
                     placeholder="Minimum 8 characters"
                     autoComplete="new-password"
                     required
@@ -3764,6 +3804,9 @@ export default function DashboardPage({
                     <EyeIcon visible={showNewPassword} />
                   </button>
                 </div>
+                {pwdFieldErrors.newPassword && (
+                  <span className="ri-field-error">{pwdFieldErrors.newPassword}</span>
+                )}
               </div>
 
               <div className="pwd-dialog-field">
@@ -3772,8 +3815,17 @@ export default function DashboardPage({
                   <input
                     id="modal-confirm-password"
                     type={showConfirmPassword ? 'text' : 'password'}
+                    className={pwdFieldErrors.confirmPassword ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(pwdFieldErrors.confirmPassword)}
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    maxLength={128}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (pwdFieldErrors.confirmPassword) {
+                        setPwdFieldErrors((prev) => ({ ...prev, confirmPassword: '' }));
+                      }
+                      if (passwordError) setPasswordError('');
+                    }}
                     placeholder="Confirm new password"
                     autoComplete="new-password"
                     required
@@ -3788,6 +3840,9 @@ export default function DashboardPage({
                     <EyeIcon visible={showConfirmPassword} />
                   </button>
                 </div>
+                {pwdFieldErrors.confirmPassword && (
+                  <span className="ri-field-error">{pwdFieldErrors.confirmPassword}</span>
+                )}
               </div>
 
               <div className="pwd-dialog-actions">

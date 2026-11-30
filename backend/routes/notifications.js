@@ -1,11 +1,12 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 import {
   getNotificationsForUser,
   getUnreadCountForUser,
   getChannelNotificationsForAdmin,
   getChannelUnreadCountForAdmin,
   createChannelNotification,
+  findNotificationById,
+  isUserRecipient,
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,
@@ -13,24 +14,9 @@ import {
   getMobileNotificationsHistory,
   deleteMobileNotification,
 } from '../utils/notificationStore.js';
+import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
-
-function authenticate(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-
-  if (!token) {
-    return res.status(401).json({ error: 'Authentication required.' });
-  }
-
-  try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
-  } catch (error) {
-    return res.status(401).json({ error: 'Invalid or expired token.' });
-  }
-}
 
 // GET /api/notifications - List notifications for current user + unread count
 router.get('/', authenticate, (req, res) => {
@@ -95,14 +81,14 @@ router.post('/channel', authenticate, (req, res) => {
       senderName: req.user.name || 'Team Member',
       senderRole: req.user.role || 'employee',
       recipientId,
-      recipientName,
+      recipientName: String(recipientName || 'Admin').slice(0, 100),
       ticketId,
       ticketNumber,
-      ticketSubject,
-      title,
-      message,
-      contactInfo,
-      clientName,
+      ticketSubject: String(ticketSubject || '').slice(0, 200),
+      title: String(title || '').slice(0, 200),
+      message: String(message || '').slice(0, 1000),
+      contactInfo: String(contactInfo || '').slice(0, 150),
+      clientName: String(clientName || '').slice(0, 150),
     });
 
     return res.status(201).json({
@@ -115,8 +101,8 @@ router.post('/channel', authenticate, (req, res) => {
   }
 });
 
-// POST /api/notifications/send-mobile - Dispatch mobile push notification
-router.post('/send-mobile', authenticate, (req, res) => {
+// POST /api/notifications/send-mobile - Dispatch mobile push notification (Admin only)
+router.post('/send-mobile', requireAdmin, (req, res) => {
   try {
     const {
       target = 'All Users',
@@ -127,10 +113,13 @@ router.post('/send-mobile', authenticate, (req, res) => {
       priority = 'Normal',
       ticketId = null,
       ticketNumber = null,
-    } = req.body;
+    } = req.body || {};
 
     if (!message || !String(message).trim()) {
       return res.status(400).json({ error: 'Notification message is required.' });
+    }
+    if (String(message).trim().length > 1000 || String(title || '').trim().length > 200) {
+      return res.status(400).json({ error: 'Title (max 200) or message (max 1000) is too long.' });
     }
 
     const senderId = req.user.id;
@@ -141,8 +130,8 @@ router.post('/send-mobile', authenticate, (req, res) => {
       target,
       targetId,
       targetName,
-      title,
-      message,
+      title: String(title || '').trim(),
+      message: String(message || '').trim(),
       priority,
       senderId,
       senderName,
@@ -168,8 +157,8 @@ router.post('/send-mobile', authenticate, (req, res) => {
   }
 });
 
-// GET /api/notifications/mobile-history - Fetch mobile notifications dispatch history
-router.get('/mobile-history', authenticate, (req, res) => {
+// GET /api/notifications/mobile-history - Fetch dispatch history (Admin only)
+router.get('/mobile-history', requireAdmin, (req, res) => {
   try {
     const history = getMobileNotificationsHistory();
     return res.json({
@@ -182,8 +171,8 @@ router.get('/mobile-history', authenticate, (req, res) => {
   }
 });
 
-// DELETE /api/notifications/mobile-history/:id - Delete an entry from dispatch history
-router.delete('/mobile-history/:id', authenticate, (req, res) => {
+// DELETE /api/notifications/mobile-history/:id - Delete entry from history (Admin only)
+router.delete('/mobile-history/:id', requireAdmin, (req, res) => {
   try {
     const { id } = req.params;
     const deleted = deleteMobileNotification(id);
@@ -202,7 +191,7 @@ router.delete('/mobile-history/:id', authenticate, (req, res) => {
   }
 });
 
-// PATCH /api/notifications/:id/read - Mark single notification as read
+// PATCH /api/notifications/:id/read - Mark single notification as read (authorized recipient or Admin)
 router.patch('/:id/read', authenticate, (req, res) => {
   try {
     const userId = req.user.id;
@@ -210,11 +199,16 @@ router.patch('/:id/read', authenticate, (req, res) => {
     const isAdminUser = String(userRole).toLowerCase() === 'admin';
     const notificationId = req.params.id;
 
-    const updated = markNotificationRead(notificationId, userId);
-    if (!updated) {
+    const existing = findNotificationById(notificationId);
+    if (!existing) {
       return res.status(404).json({ error: 'Notification not found.' });
     }
 
+    if (!isAdminUser && !isUserRecipient(existing, userId, userRole)) {
+      return res.status(403).json({ error: 'Access denied for this notification.' });
+    }
+
+    const updated = markNotificationRead(notificationId, userId);
     const unreadCount = getUnreadCountForUser(userId, userRole);
     const whatsappUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'whatsapp') : 0;
     const emailUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'email') : 0;
@@ -244,6 +238,10 @@ router.post('/mark-all-read', authenticate, (req, res) => {
         ? String(rawChannel).toLowerCase()
         : null;
 
+    if (channel && !isAdminUser) {
+      return res.status(403).json({ error: 'Admin access required for channel notifications.' });
+    }
+
     const count = markAllNotificationsRead(userId, userRole, channel);
     const unreadCount = getUnreadCountForUser(userId, userRole);
     const whatsappUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'whatsapp') : 0;
@@ -262,7 +260,7 @@ router.post('/mark-all-read', authenticate, (req, res) => {
   }
 });
 
-// DELETE /api/notifications/:id - Delete single notification
+// DELETE /api/notifications/:id - Delete single notification (Admin or owner only)
 router.delete('/:id', authenticate, (req, res) => {
   try {
     const userId = req.user.id;
@@ -270,8 +268,11 @@ router.delete('/:id', authenticate, (req, res) => {
     const isAdminUser = String(userRole).toLowerCase() === 'admin';
     const notificationId = req.params.id;
 
-    const deleted = deleteNotification(notificationId, userId);
-    if (!deleted) {
+    const result = deleteNotification(notificationId, userId, userRole);
+    if (!result.deleted) {
+      if (result.reason === 'forbidden') {
+        return res.status(403).json({ error: 'Access denied to delete this notification.' });
+      }
       return res.status(404).json({ error: 'Notification not found.' });
     }
 

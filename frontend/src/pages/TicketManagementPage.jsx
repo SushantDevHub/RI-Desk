@@ -6,6 +6,7 @@ import TicketLogsDialog from '../components/TicketLogsDialog.jsx';
 import TransferTicketDialog from '../components/TransferTicketDialog.jsx';
 import AskAdminDialog from '../components/AskAdminDialog.jsx';
 import AskEmployeeDialog from '../components/AskEmployeeDialog.jsx';
+import { validateTicketFields, firstErrorMessage } from '../utils/formValidation.js';
 import './TicketManagementPage.css';
 
 const API = API_BASE;
@@ -210,39 +211,7 @@ function isTicketNew(createdAt, status) {
 
 // Returns an error message, or '' when the form is valid.
 export function validateTicket(ticket) {
-  const clientName = (ticket.client || ticket.customer || '').trim();
-  const mobile = (ticket.clientMobile || ticket.customerMobile || '').trim();
-  const email = (ticket.clientEmail || ticket.customerEmail || ticket.email || '').trim();
-
-  if (
-    !clientName ||
-    !mobile ||
-    !ticket.description.trim()
-  ) {
-    return 'Please fill in all required fields.';
-  }
-
-  if (ticket.description.trim().length > 250) {
-    return 'Description cannot exceed 250 characters.';
-  }
-
-  if (!ticket.category || !String(ticket.category).trim()) {
-    return 'Category is required.';
-  }
-
-  if (String(ticket.category).trim().length > 75) {
-    return 'Category cannot exceed 75 characters.';
-  }
-
-  if (!/^\d{10}$/.test(mobile)) {
-    return 'Enter a valid 10-digit mobile number.';
-  }
-
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return 'Enter a valid email address.';
-  }
-
-  return '';
+  return firstErrorMessage(validateTicketFields(ticket));
 }
 
 // Builds the request body used by both create and edit.
@@ -361,7 +330,14 @@ export function TicketIcon({ type }) {
  * Because both dialogs use this one component, the Assign To dropdown
  * can never be wired to the wrong state again.
  */
-export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmin }) {
+export function TicketFormFields({
+  values,
+  onChange,
+  employees,
+  idPrefix,
+  isAdmin,
+  errors = {},
+}) {
   const id = (name) => `${idPrefix}-ticket-${name}`;
   const normCategory = String(values.category || '').trim().toLowerCase();
   const isCustomCategory =
@@ -379,6 +355,9 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
         <label htmlFor={id('client')}>Client Name *</label>
         <input
           id={id('client')}
+          maxLength={150}
+          className={errors.client ? 'ri-input-invalid' : ''}
+          aria-invalid={Boolean(errors.client)}
           value={values.client ?? values.customer ?? ''}
           onChange={(e) => {
             onChange('client', e.target.value);
@@ -387,6 +366,7 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
           placeholder="Enter client name"
           required
         />
+        {errors.client && <span className="ri-field-error">{errors.client}</span>}
       </div>
 
       <div className="ticket-form-field">
@@ -396,6 +376,8 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
           type="tel"
           inputMode="numeric"
           maxLength={10}
+          className={errors.clientMobile ? 'ri-input-invalid' : ''}
+          aria-invalid={Boolean(errors.clientMobile)}
           value={values.clientMobile ?? values.customerMobile ?? ''}
           onChange={(e) => {
             const val = e.target.value.replace(/\D/g, '');
@@ -405,12 +387,16 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
           placeholder="10-digit mobile number"
           required
         />
+        {errors.clientMobile && <span className="ri-field-error">{errors.clientMobile}</span>}
       </div>
       <div className="ticket-form-field">
         <label htmlFor={id('email')}>Email</label>
         <input
           id={id('email')}
           type="email"
+          maxLength={150}
+          className={errors.clientEmail ? 'ri-input-invalid' : ''}
+          aria-invalid={Boolean(errors.clientEmail)}
           value={values.clientEmail ?? values.customerEmail ?? ''}
           onChange={(e) => {
             const val = e.target.value;
@@ -419,6 +405,7 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
           }}
           placeholder="Enter email address (optional)"
         />
+        {errors.clientEmail && <span className="ri-field-error">{errors.clientEmail}</span>}
       </div>
 
       <div className="ticket-form-field">
@@ -453,6 +440,8 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
               id={id('category-custom-input')}
               type="text"
               maxLength={75}
+              className={errors.category ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(errors.category)}
               value={values.category}
               onChange={(e) => onChange('category', e.target.value.slice(0, 75))}
               placeholder="Enter category name (up to 75 characters)..."
@@ -464,6 +453,8 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
           /* Preset dropdown when not customizing */
           <select
             id={id('category-select')}
+            className={errors.category ? 'ri-input-invalid' : ''}
+            aria-invalid={Boolean(errors.category)}
             value={
               ['recharge', 'payment', 'wallet', 'technical'].includes(
                 String(values.category || '').toLowerCase()
@@ -489,6 +480,7 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
             {isAdmin && <option value="custom">✍ (Type your own)...</option>}
           </select>
         )}
+        {errors.category && <span className="ri-field-error">{errors.category}</span>}
       </div>
 
       <div className="ticket-form-field">
@@ -554,11 +546,14 @@ export function TicketFormFields({ values, onChange, employees, idPrefix, isAdmi
           id={id('description')}
           rows={4}
           maxLength={250}
+          className={errors.description ? 'ri-input-invalid' : ''}
+          aria-invalid={Boolean(errors.description)}
           value={values.description}
           onChange={(e) => onChange('description', e.target.value.slice(0, 250))}
           placeholder="Explain the issue in detail (max 250 characters)..."
           required
         />
+        {errors.description && <span className="ri-field-error">{errors.description}</span>}
       </div>
     </div>
   );
@@ -593,6 +588,8 @@ export default function TicketManagementPage() {
 
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
+  const [createFieldErrors, setCreateFieldErrors] = useState({});
+  const [editFieldErrors, setEditFieldErrors] = useState({});
   const [employeeError, setEmployeeError] = useState('');
   const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
@@ -799,10 +796,15 @@ export default function TicketManagementPage() {
 
   function updateTicketForm(field, value) {
     setTicketForm((previous) => ({ ...previous, [field]: value }));
+    if (createFieldErrors[field]) {
+      setCreateFieldErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+    if (formError) setFormError('');
   }
 
   function openCreateDialog() {
     setTicketForm(INITIAL_FORM);
+    setCreateFieldErrors({});
     setFormError('');
     setError('');
     setMessage('');
@@ -812,6 +814,7 @@ export default function TicketManagementPage() {
   function closeCreateDialog() {
     if (creatingTicket) return;
     setShowCreateDialog(false);
+    setCreateFieldErrors({});
     setFormError('');
   }
 
@@ -821,11 +824,13 @@ export default function TicketManagementPage() {
     setError('');
     setMessage('');
 
-    const validationError = validateTicket(ticketForm);
-    if (validationError) {
-      setFormError(validationError);
+    const errs = validateTicketFields(ticketForm);
+    if (Object.keys(errs).length > 0) {
+      setCreateFieldErrors(errs);
+      setFormError(firstErrorMessage(errs));
       return;
     }
+    setCreateFieldErrors({});
 
     try {
       setCreatingTicket(true);
@@ -876,6 +881,7 @@ export default function TicketManagementPage() {
 
   function openEditTicket(ticket) {
     setActionError('');
+    setEditFieldErrors({});
     setError('');
     setMessage('');
 
@@ -904,11 +910,16 @@ export default function TicketManagementPage() {
   function closeEditTicket() {
     if (savingTicket) return;
     setEditingTicket(null);
+    setEditFieldErrors({});
     setActionError('');
   }
 
   function updateEditingTicket(field, value) {
     setEditingTicket((previous) => ({ ...previous, [field]: value }));
+    if (editFieldErrors[field]) {
+      setEditFieldErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+    if (actionError) setActionError('');
   }
 
   async function handleUpdateTicket(event) {
@@ -922,11 +933,13 @@ export default function TicketManagementPage() {
       return;
     }
 
-    const validationError = validateTicket(editingTicket);
-    if (validationError) {
-      setActionError(validationError);
+    const errs = validateTicketFields(editingTicket);
+    if (Object.keys(errs).length > 0) {
+      setEditFieldErrors(errs);
+      setActionError(firstErrorMessage(errs));
       return;
     }
+    setEditFieldErrors({});
 
     try {
       setSavingTicket(true);
@@ -2065,13 +2078,14 @@ export default function TicketManagementPage() {
               </div>
             )}
 
-            <form onSubmit={handleCreateTicket}>
+            <form onSubmit={handleCreateTicket} noValidate>
               <TicketFormFields
                 idPrefix="create"
                 values={ticketForm}
                 onChange={updateTicketForm}
                 employees={employees}
                 isAdmin={isAdmin}
+                errors={createFieldErrors}
               />
 
               {employeeError && (
@@ -2136,13 +2150,14 @@ export default function TicketManagementPage() {
               </div>
             )}
 
-            <form onSubmit={handleUpdateTicket}>
+            <form onSubmit={handleUpdateTicket} noValidate>
               <TicketFormFields
                 idPrefix="edit"
                 values={editingTicket}
                 onChange={updateEditingTicket}
                 employees={employees}
                 isAdmin={isAdmin}
+                errors={editFieldErrors}
               />
 
               <div className="ticket-dialog-actions">
@@ -2457,20 +2472,21 @@ export default function TicketManagementPage() {
                   </div>
                 )}
 
-                {/* Optional Screenshot Attachment */}
-                {viewingTicket.screenshot && (
+                {/* Optional Screenshot Attachment (only render safe base64 image Data URIs) */}
+                {typeof viewingTicket.screenshot === 'string' &&
+                  /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(viewingTicket.screenshot.trim()) && (
                   <div style={{ marginTop: '12px' }}>
                     <label className="ticket-desc-label">Attachment / Screenshot</label>
                     <div style={{ marginTop: '6px' }}>
                       <a
-                        href={viewingTicket.screenshot}
+                        href={viewingTicket.screenshot.trim()}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Click to view full image in a new tab"
                         style={{ display: 'inline-block' }}
                       >
                         <img
-                          src={viewingTicket.screenshot}
+                          src={viewingTicket.screenshot.trim()}
                           alt="Ticket Attachment Preview"
                           style={{
                             maxWidth: '100%',

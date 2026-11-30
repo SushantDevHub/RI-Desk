@@ -1,17 +1,59 @@
 import jwt from 'jsonwebtoken';
+import { findUserById } from '../utils/userStore.js';
 
-export default function verifyToken(req, res, next) {
+/**
+ * Verifies JWT signature & expiry using HS256 and checks that the user still exists
+ * and is active in MySQL / store (so deactivated or deleted accounts are rejected immediately).
+ */
+export async function authenticate(req, res, next) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    return res.status(500).json({ error: 'Server authentication configuration error.' });
+  }
+
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
 
   if (!token) {
-    return res.status(401).json({ error: 'No token provided.' });
+    return res.status(401).json({ error: 'Authentication required.' });
   }
 
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
+    const currentUser = await findUserById(decoded.id);
+
+    if (!currentUser) {
+      return res.status(401).json({ error: 'Account no longer exists.' });
+    }
+
+    if (currentUser.role !== 'admin' && currentUser.status === 'inactive') {
+      return res.status(403).json({
+        error: 'Your account is currently inactive. Please contact your administrator.',
+      });
+    }
+
+    req.user = {
+      id: currentUser.id,
+      name: currentUser.name,
+      email: currentUser.email || '',
+      mobileNumber: currentUser.mobileNumber,
+      role: currentUser.role,
+      status: currentUser.status || 'active',
+    };
+
     next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token.' });
   }
 }
+
+export function requireAdmin(req, res, next) {
+  authenticate(req, res, () => {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin access required.' });
+    }
+    next();
+  });
+}
+
+export default authenticate;

@@ -1,5 +1,4 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 import {
   getAllClients,
   findClientById,
@@ -8,22 +7,32 @@ import {
   deleteClient,
   bulkUpsertClients,
 } from '../utils/clientStore.js';
+import { authenticate } from '../middleware/verifyToken.js';
 
 const router = express.Router();
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function authenticate(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-
-  if (!token) {
-    return res.status(401).json({ error: 'Authentication required.' });
+function sanitizeWebsiteUrl(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return { valid: true, value: '' };
+  if (s.length > 500) return { valid: false, value: '' };
+  const lower = s.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('vbscript:')
+  ) {
+    return { valid: false, value: '' };
   }
-
+  const candidate = /^https?:\/\//i.test(s) ? s : `https://${s}`;
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
-  } catch (error) {
-    return res.status(401).json({ error: 'Invalid or expired token.' });
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { valid: false, value: '' };
+    }
+    return { valid: true, value: s };
+  } catch {
+    return { valid: false, value: '' };
   }
 }
 
@@ -98,6 +107,9 @@ router.post('/bulk', authenticate, async (req, res) => {
     if (!Array.isArray(rawRows) || rawRows.length === 0) {
       return res.status(400).json({ error: 'No client rows provided for import.' });
     }
+    if (rawRows.length > 5000) {
+      return res.status(400).json({ error: 'Bulk import cannot exceed 5,000 rows per request.' });
+    }
 
     const result = await bulkUpsertClients(rawRows, {
       duplicateMode: duplicateMode === 'update' ? 'update' : 'skip',
@@ -147,18 +159,39 @@ router.post('/', authenticate, async (req, res) => {
     } = req.body;
 
     const trimmedName = String(name || '').trim();
-    if (!trimmedName) {
-      return res.status(400).json({ error: 'Client contact person name is required.' });
+    if (!trimmedName || trimmedName.length > 150) {
+      return res.status(400).json({ error: 'Client contact person name is required (max 150 chars).' });
     }
 
     const trimmedCompany = String(companyName || '').trim();
-    if (!trimmedCompany) {
-      return res.status(400).json({ error: 'Company name is required.' });
+    if (!trimmedCompany || trimmedCompany.length > 150) {
+      return res.status(400).json({ error: 'Company name is required (max 150 chars).' });
     }
 
     const trimmedMobile = String(mobileNumber || '').trim();
-    if (!trimmedMobile) {
-      return res.status(400).json({ error: 'Mobile number is required.' });
+    const digitsMobile = trimmedMobile.replace(/\D/g, '');
+    if (!trimmedMobile || digitsMobile.length < 7 || digitsMobile.length > 15) {
+      return res.status(400).json({ error: 'Valid mobile number (7-15 digits) is required.' });
+    }
+
+    const trimmedEmail = String(email || '').trim();
+    if (trimmedEmail && (!EMAIL_REGEX.test(trimmedEmail) || trimmedEmail.length > 150)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const websiteCheck = sanitizeWebsiteUrl(website);
+    if (!websiteCheck.valid) {
+      return res.status(400).json({ error: 'Please enter a valid HTTP/HTTPS website URL.' });
+    }
+
+    const parsedRental = Number(monthlyRental);
+    if (
+      monthlyRental !== undefined &&
+      monthlyRental !== null &&
+      monthlyRental !== '' &&
+      (!Number.isFinite(parsedRental) || parsedRental < 0 || parsedRental > 100000000)
+    ) {
+      return res.status(400).json({ error: 'Monthly rental must be a valid non-negative amount.' });
     }
 
     const cleanedServices = Array.isArray(services)
@@ -276,18 +309,41 @@ const handleUpdateClient = async (req, res) => {
 
     if (mobileNumber !== undefined) {
       const trimmed = String(mobileNumber || '').trim();
-      if (!trimmed) {
-        return res.status(400).json({ error: 'Mobile number cannot be empty.' });
+      const digits = trimmed.replace(/\D/g, '');
+      if (!trimmed || digits.length < 7 || digits.length > 15) {
+        return res.status(400).json({ error: 'Valid mobile number (7-15 digits) is required.' });
       }
       updates.mobileNumber = trimmed;
     }
 
-    if (address !== undefined) updates.address = String(address || '').trim();
-    if (website !== undefined) updates.website = String(website || '').trim();
-    if (email !== undefined) updates.email = String(email || '').trim();
-    if (whatsappNumber !== undefined) updates.whatsappNumber = String(whatsappNumber || '').trim();
-    if (cityState !== undefined) updates.cityState = String(cityState || '').trim();
-    if (monthlyRental !== undefined) updates.monthlyRental = Number(monthlyRental) || 0;
+    if (address !== undefined) updates.address = String(address || '').trim().slice(0, 500);
+    if (website !== undefined) {
+      const websiteCheck = sanitizeWebsiteUrl(website);
+      if (!websiteCheck.valid) {
+        return res.status(400).json({ error: 'Please enter a valid HTTP/HTTPS website URL.' });
+      }
+      updates.website = websiteCheck.value;
+    }
+    if (email !== undefined) {
+      const trimmedEmail = String(email || '').trim();
+      if (trimmedEmail && (!EMAIL_REGEX.test(trimmedEmail) || trimmedEmail.length > 150)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      updates.email = trimmedEmail;
+    }
+    if (whatsappNumber !== undefined) updates.whatsappNumber = String(whatsappNumber || '').trim().slice(0, 32);
+    if (cityState !== undefined) updates.cityState = String(cityState || '').trim().slice(0, 150);
+    if (monthlyRental !== undefined) {
+      const parsedRental = Number(monthlyRental);
+      if (
+        monthlyRental !== null &&
+        monthlyRental !== '' &&
+        (!Number.isFinite(parsedRental) || parsedRental < 0 || parsedRental > 100000000)
+      ) {
+        return res.status(400).json({ error: 'Monthly rental must be a valid non-negative amount.' });
+      }
+      updates.monthlyRental = Number.isFinite(parsedRental) ? parsedRental : 0;
+    }
     if (status !== undefined) updates.status = status === 'inactive' ? 'inactive' : 'active';
 
     if (services !== undefined) {

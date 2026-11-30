@@ -1,6 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { resetPassword } from '../api/authApi.js';
+import {
+  sanitizeDigits,
+  validateLoginForm,
+  validateForgotPasswordForm,
+  firstErrorMessage,
+} from '../utils/formValidation.js';
 import '../styles/base.css';
 import '../styles/login.css';
 
@@ -16,16 +22,22 @@ export default function LoginPage({ onLogin, error, loading }) {
   const [mobileNumber, setMobileNumber] = useState(() => {
     return localStorage.getItem('ri_remembered_mobile') || '';
   });
-  const [password, setPassword] = useState(() => {
-    return localStorage.getItem('ri_remembered_password') || '';
-  });
+  const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState('');
+  const [loginFieldErrors, setLoginFieldErrors] = useState({});
+
+  // Wipe any legacy plaintext password stored by earlier builds
+  useEffect(() => {
+    try {
+      localStorage.removeItem('ri_remembered_password');
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, []);
 
   // Forgot password state
   const [forgotEmail, setForgotEmail] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showForgotPwd, setShowForgotPwd] = useState(false);
+  const [forgotFieldErrors, setForgotFieldErrors] = useState({});
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState('');
   const [forgotSuccess, setForgotSuccess] = useState('');
@@ -33,22 +45,24 @@ export default function LoginPage({ onLogin, error, loading }) {
   function handleLoginSubmit(e) {
     e.preventDefault();
     const trimmedMobile = mobileNumber.trim();
-    if (!trimmedMobile || !password) {
-      setLocalError('Please enter both your mobile number and password.');
+    const errs = validateLoginForm({ mobileNumber: trimmedMobile, password });
+
+    if (Object.keys(errs).length > 0) {
+      setLoginFieldErrors(errs);
+      setLocalError(firstErrorMessage(errs));
       return;
     }
 
+    setLoginFieldErrors({});
     setLocalError('');
 
-    // Persist or clear Remember Me mobile and password
+    // Persist only mobile number and remember flag (never plaintext password)
     if (remember) {
       localStorage.setItem('ri_remember_me', 'true');
       localStorage.setItem('ri_remembered_mobile', trimmedMobile);
-      localStorage.setItem('ri_remembered_password', password);
     } else {
       localStorage.setItem('ri_remember_me', 'false');
       localStorage.removeItem('ri_remembered_mobile');
-      localStorage.removeItem('ri_remembered_password');
     }
 
     onLogin?.({ mobileNumber: trimmedMobile, password, remember });
@@ -60,44 +74,29 @@ export default function LoginPage({ onLogin, error, loading }) {
     setForgotSuccess('');
 
     const email = forgotEmail.trim();
-    if (!email) {
-      setForgotError('Please enter your registered email address.');
+    const errs = validateForgotPasswordForm({ email });
+    if (Object.keys(errs).length > 0) {
+      setForgotFieldErrors(errs);
+      setForgotError(firstErrorMessage(errs));
       return;
     }
 
-    if (!newPassword) {
-      setForgotError('Please enter a new password.');
-      return;
-    }
-
-    if (newPassword.length < 4) {
-      setForgotError('Password must be at least 4 characters long.');
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setForgotError('Passwords do not match.');
-      return;
-    }
-
+    setForgotFieldErrors({});
     setForgotLoading(true);
     try {
-      const data = await resetPassword({ email, newPassword });
+      const data = await resetPassword({ email });
       setForgotSuccess(
-        data.message || 'Password reset successfully! Redirecting to login...'
+        data.message || 'If an account matches this email, a reset request has been sent to the administrator.'
       );
-
-      setNewPassword('');
-      setConfirmPassword('');
 
       setTimeout(() => {
         setView('login');
         setForgotSuccess('');
         setForgotError('');
-      }, 1800);
+      }, 2500);
     } catch (err) {
       setForgotError(
-        err.message || 'Failed to reset password. Please try again.'
+        err.message || 'Failed to submit reset request. Please try again.'
       );
     } finally {
       setForgotLoading(false);
@@ -106,14 +105,18 @@ export default function LoginPage({ onLogin, error, loading }) {
 
   function switchToForgot() {
     setLocalError('');
+    setLoginFieldErrors({});
     setForgotError('');
+    setForgotFieldErrors({});
     setForgotSuccess('');
     setView('forgot');
   }
 
   function switchToLogin() {
     setLocalError('');
+    setLoginFieldErrors({});
     setForgotError('');
+    setForgotFieldErrors({});
     setForgotSuccess('');
     setView('login');
   }
@@ -163,22 +166,32 @@ export default function LoginPage({ onLogin, error, loading }) {
                     id="login-mobile"
                     name="username"
                     type="tel"
-                    className="ri-input"
+                    inputMode="numeric"
+                    maxLength={10}
+                    className={`ri-input ${loginFieldErrors.mobileNumber ? 'ri-input-invalid' : ''}`}
                     placeholder="Mobile No"
                     autoComplete="username tel"
+                    aria-invalid={Boolean(loginFieldErrors.mobileNumber)}
                     value={mobileNumber}
                     onChange={(e) => {
-                      const val = e.target.value;
+                      const val = sanitizeDigits(e.target.value, 10);
                       setMobileNumber(val);
+                      if (loginFieldErrors.mobileNumber) {
+                        setLoginFieldErrors((prev) => ({ ...prev, mobileNumber: '' }));
+                      }
+                      if (localError) setLocalError('');
                       if (remember) {
-                        if (val.trim()) {
-                          localStorage.setItem('ri_remembered_mobile', val.trim());
+                        if (val) {
+                          localStorage.setItem('ri_remembered_mobile', val);
                         } else {
                           localStorage.removeItem('ri_remembered_mobile');
                         }
                       }
                     }}
                   />
+                  {loginFieldErrors.mobileNumber && (
+                    <span className="ri-field-error">{loginFieldErrors.mobileNumber}</span>
+                  )}
                 </div>
 
                 {/* Password Input with Eye Icon */}
@@ -187,22 +200,23 @@ export default function LoginPage({ onLogin, error, loading }) {
                     id="login-password"
                     name="password"
                     type={showPassword ? 'text' : 'password'}
-                    className="ri-input ri-password-input"
+                    maxLength={128}
+                    className={`ri-input ri-password-input ${loginFieldErrors.password ? 'ri-input-invalid' : ''}`}
                     placeholder="Password"
                     autoComplete="current-password"
+                    aria-invalid={Boolean(loginFieldErrors.password)}
                     value={password}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setPassword(val);
-                      if (remember) {
-                        if (val) {
-                          localStorage.setItem('ri_remembered_password', val);
-                        } else {
-                          localStorage.removeItem('ri_remembered_password');
-                        }
+                      setPassword(e.target.value);
+                      if (loginFieldErrors.password) {
+                        setLoginFieldErrors((prev) => ({ ...prev, password: '' }));
                       }
+                      if (localError) setLocalError('');
                     }}
                   />
+                  {loginFieldErrors.password && (
+                    <span className="ri-field-error">{loginFieldErrors.password}</span>
+                  )}
                   <button
                     type="button"
                     className="ri-eye-toggle"
@@ -239,14 +253,10 @@ export default function LoginPage({ onLogin, error, loading }) {
                         if (!checked) {
                           localStorage.setItem('ri_remember_me', 'false');
                           localStorage.removeItem('ri_remembered_mobile');
-                          localStorage.removeItem('ri_remembered_password');
                         } else {
                           localStorage.setItem('ri_remember_me', 'true');
                           if (mobileNumber.trim()) {
                             localStorage.setItem('ri_remembered_mobile', mobileNumber.trim());
-                          }
-                          if (password) {
-                            localStorage.setItem('ri_remembered_password', password);
                           }
                         }
                       }}
@@ -288,7 +298,7 @@ export default function LoginPage({ onLogin, error, loading }) {
             <>
               {/* ── Forgot Password View ── */}
               <h2 className="ri-login-heading">Reset Password</h2>
-              <p className="ri-login-subtext">Enter your registered Email ID to set a new password.</p>
+              <p className="ri-login-subtext">Enter your registered Email ID to request a password reset from Admin.</p>
 
               {/* Alerts */}
               {forgotError && (
@@ -316,57 +326,22 @@ export default function LoginPage({ onLogin, error, loading }) {
                   <input
                     id="forgot-email"
                     type="email"
-                    className="ri-input"
+                    maxLength={150}
+                    className={`ri-input ${forgotFieldErrors.email ? 'ri-input-invalid' : ''}`}
                     placeholder="Registered Email ID"
                     autoComplete="email"
+                    aria-invalid={Boolean(forgotFieldErrors.email)}
                     value={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
+                    onChange={(e) => {
+                      setForgotEmail(e.target.value);
+                      if (forgotFieldErrors.email) setForgotFieldErrors({});
+                      if (forgotError) setForgotError('');
+                    }}
                     required
                   />
-                </div>
-
-                <div className="ri-field-wrap ri-password-wrap">
-                  <input
-                    id="forgot-new-pwd"
-                    type={showForgotPwd ? 'text' : 'password'}
-                    className="ri-input ri-password-input"
-                    placeholder="New Password (min 4 chars)"
-                    autoComplete="new-password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                  />
-                  <button
-                    type="button"
-                    className="ri-eye-toggle"
-                    onClick={() => setShowForgotPwd((s) => !s)}
-                    aria-label={showForgotPwd ? 'Hide password' : 'Show password'}
-                  >
-                    {showForgotPwd ? (
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1 2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
-                    ) : (
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                        <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-
-                <div className="ri-field-wrap">
-                  <input
-                    id="forgot-confirm-pwd"
-                    type={showForgotPwd ? 'text' : 'password'}
-                    className="ri-input"
-                    placeholder="Confirm New Password"
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                  />
+                  {forgotFieldErrors.email && (
+                    <span className="ri-field-error">{forgotFieldErrors.email}</span>
+                  )}
                 </div>
 
                 <button
@@ -374,7 +349,7 @@ export default function LoginPage({ onLogin, error, loading }) {
                   className="ri-signin-btn"
                   disabled={forgotLoading}
                 >
-                  {forgotLoading ? 'Resetting Password...' : 'Reset Password'}
+                  {forgotLoading ? 'Submitting Request...' : 'Request Password Reset'}
                 </button>
 
                 <div className="ri-back-wrap">

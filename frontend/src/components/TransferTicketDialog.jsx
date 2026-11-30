@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { getToken } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
+import { validateTransferForm, firstErrorMessage } from '../utils/formValidation.js';
 import './TransferTicketDialog.css';
 
 const API = API_BASE;
@@ -95,26 +96,18 @@ export default function TransferTicketDialog({ ticket, currentUser, onClose, onS
     setError('');
     setSuccess('');
 
-    if (!transferToId) {
-      setError('Please select an employee to transfer this ticket to.');
-      return;
-    }
-
-    if (activeUser?.id && String(transferToId) === String(activeUser.id)) {
-      setError('You cannot transfer a ticket to yourself. Please select another employee.');
+    const errs = validateTransferForm({
+      transferToId,
+      workLeftDescription,
+      ticketStatus: ticket.status,
+      currentUserId: activeUser?.id,
+    });
+    if (Object.keys(errs).length > 0) {
+      setError(firstErrorMessage(errs));
       return;
     }
 
     const trimmedNotes = workLeftDescription.trim();
-    if (!trimmedNotes) {
-      setError('Please describe how much work is left or provide handover notes.');
-      return;
-    }
-
-    if (trimmedNotes.length > 250) {
-      setError('Work left description cannot exceed 250 characters.');
-      return;
-    }
 
     setTransferring(true);
     try {
@@ -228,7 +221,7 @@ export default function TransferTicketDialog({ ticket, currentUser, onClose, onS
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="transfer-dialog-body">
             {/* Context Card */}
             <div className="transfer-ticket-info-card">

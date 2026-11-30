@@ -1,0 +1,327 @@
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const MOBILE_10_REGEX = /^\d{10}$/;
+
+export function firstErrorMessage(errors = {}) {
+  const vals = Object.values(errors).filter(Boolean);
+  return vals.length > 0 ? vals[0] : '';
+}
+
+export function sanitizeDigits(value, maxLength = 15) {
+  return String(value ?? '')
+    .replace(/\D/g, '')
+    .slice(0, maxLength);
+}
+
+export function isValidEmail(value) {
+  const s = String(value || '').trim();
+  return s.length > 0 && s.length <= 150 && EMAIL_REGEX.test(s);
+}
+
+export function isValidWebsiteUrl(value) {
+  const s = String(value || '').trim();
+  if (!s) return true;
+  if (s.length > 500) return false;
+  const lower = s.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('vbscript:')
+  ) {
+    return false;
+  }
+  const candidate = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    return parsed.hostname.includes('.');
+  } catch {
+    return false;
+  }
+}
+
+export function validateLoginForm({ mobileNumber, password }) {
+  const errors = {};
+  const mobile = String(mobileNumber || '').trim();
+
+  if (!mobile) {
+    errors.mobileNumber = 'Mobile number is required.';
+  } else if (!MOBILE_10_REGEX.test(mobile)) {
+    errors.mobileNumber = 'Enter a valid 10-digit mobile number.';
+  }
+
+  if (!password || typeof password !== 'string') {
+    errors.password = 'Password is required.';
+  } else if (password.length > 128) {
+    errors.password = 'Password cannot exceed 128 characters.';
+  }
+
+  return errors;
+}
+
+export function validateForgotPasswordForm({ email }) {
+  const errors = {};
+  const cleanEmail = String(email || '').trim();
+
+  if (!cleanEmail) {
+    errors.email = 'Please enter your registered email address.';
+  } else if (!isValidEmail(cleanEmail)) {
+    errors.email = 'Please enter a valid email address.';
+  }
+
+  return errors;
+}
+
+export function validateChangePasswordForm({
+  currentPassword,
+  newPassword,
+  confirmPassword,
+}) {
+  const errors = {};
+  const curr = String(currentPassword || '');
+  const nextPwd = String(newPassword || '');
+  const conf = String(confirmPassword || '');
+
+  if (!curr.trim()) {
+    errors.currentPassword = 'Current password is required.';
+  }
+
+  if (!nextPwd) {
+    errors.newPassword = 'New password is required.';
+  } else if (nextPwd.length < 8) {
+    errors.newPassword = 'New password must be at least 8 characters.';
+  } else if (nextPwd.length > 128) {
+    errors.newPassword = 'New password cannot exceed 128 characters.';
+  } else if (curr && nextPwd === curr) {
+    errors.newPassword = 'New password must be different from your current password.';
+  }
+
+  if (!conf) {
+    errors.confirmPassword = 'Please confirm your new password.';
+  } else if (nextPwd && conf !== nextPwd) {
+    errors.confirmPassword = 'Passwords do not match.';
+  }
+
+  return errors;
+}
+
+export function validateEmployeeForm(
+  data = {},
+  { requirePassword = true } = {}
+) {
+  const errors = {};
+  const name = String(data.name || '').trim();
+  const email = String(data.email || '').trim();
+  const mobile = String(data.mobileNumber || '').trim();
+  const designation = String(data.designation || '').trim();
+  const password = String(data.password || '');
+  const confirmPassword = String(data.confirmPassword || '');
+
+  if (!name) {
+    errors.name = 'Employee full name is required.';
+  } else if (name.length < 2 || name.length > 100) {
+    errors.name = 'Name must be between 2 and 100 characters.';
+  }
+
+  if (!email) {
+    errors.email = 'Email address is required.';
+  } else if (!isValidEmail(email)) {
+    errors.email = 'Enter a valid email address.';
+  }
+
+  if (!mobile) {
+    errors.mobileNumber = 'Mobile number is required.';
+  } else if (!MOBILE_10_REGEX.test(mobile)) {
+    errors.mobileNumber = 'Enter a valid 10-digit mobile number.';
+  }
+
+  if (designation.length > 100) {
+    errors.designation = 'Designation cannot exceed 100 characters.';
+  }
+
+  const checkPwd = requirePassword || password.length > 0 || confirmPassword.length > 0;
+  if (checkPwd) {
+    if (!password) {
+      errors.password = 'Password is required.';
+    } else if (password.length < 8) {
+      errors.password = 'Password must be at least 8 characters long.';
+    } else if (password.length > 128) {
+      errors.password = 'Password cannot exceed 128 characters.';
+    }
+
+    if (!confirmPassword) {
+      errors.confirmPassword = 'Confirm password is required.';
+    } else if (password !== confirmPassword) {
+      errors.confirmPassword = 'Passwords do not match.';
+    }
+  }
+
+  return errors;
+}
+
+export function validateClientForm(data = {}) {
+  const errors = {};
+  const companyName = String(data.companyName || '').trim();
+  const name = String(data.name || '').trim();
+  const mobileRaw = String(data.mobileNumber || '').trim();
+  const mobileDigits = mobileRaw.replace(/\D/g, '');
+  const waRaw = String(data.whatsappNumber || '').trim();
+  const waDigits = waRaw.replace(/\D/g, '');
+  const email = String(data.email || '').trim();
+  const website = String(data.website || '').trim();
+  const cityState = String(data.cityState || '').trim();
+  const address = String(data.address || '').trim();
+  const services = Array.isArray(data.services) ? data.services.filter(Boolean) : [];
+
+  if (!companyName) {
+    errors.companyName = 'Company name is required.';
+  } else if (companyName.length < 2 || companyName.length > 150) {
+    errors.companyName = 'Company name must be between 2 and 150 characters.';
+  }
+
+  if (!name) {
+    errors.name = 'Client contact person name is required.';
+  } else if (name.length < 2 || name.length > 150) {
+    errors.name = 'Client name must be between 2 and 150 characters.';
+  }
+
+  if (!mobileRaw) {
+    errors.mobileNumber = 'Mobile number is required.';
+  } else if (mobileDigits.length < 7 || mobileDigits.length > 15) {
+    errors.mobileNumber = 'Enter a valid mobile number (7–15 digits).';
+  }
+
+  if (waRaw && (waDigits.length < 7 || waDigits.length > 15)) {
+    errors.whatsappNumber = 'WhatsApp number must contain 7–15 digits.';
+  }
+
+  if (email && !isValidEmail(email)) {
+    errors.email = 'Enter a valid email address.';
+  }
+
+  if (website && !isValidWebsiteUrl(website)) {
+    errors.website = 'Enter a valid website URL (e.g. https://company.com).';
+  }
+
+  if (cityState.length > 150) {
+    errors.cityState = 'City / State cannot exceed 150 characters.';
+  }
+
+  if (address.length > 500) {
+    errors.address = 'Office address cannot exceed 500 characters.';
+  }
+
+  if (
+    data.monthlyRental !== undefined &&
+    data.monthlyRental !== null &&
+    String(data.monthlyRental).trim() !== ''
+  ) {
+    const rental = Number(data.monthlyRental);
+    if (!Number.isFinite(rental) || rental < 0 || rental > 100000000) {
+      errors.monthlyRental = 'Monthly rental must be a valid amount between ₹0 and ₹10,00,00,000.';
+    }
+  }
+
+  if (services.length === 0) {
+    errors.services = 'Please select a service.';
+  }
+
+  return errors;
+}
+
+export function validateTicketFields(ticket = {}) {
+  const errors = {};
+  const clientName = String(ticket.client || ticket.customer || '').trim();
+  const mobile = String(ticket.clientMobile || ticket.customerMobile || '').trim();
+  const email = String(ticket.clientEmail || ticket.customerEmail || ticket.email || '').trim();
+  const category = String(ticket.category || '').trim();
+  const description = String(ticket.description || '').trim();
+  const priority = String(ticket.priority || 'medium');
+  const status = String(ticket.status || 'open');
+
+  if (!clientName) {
+    errors.client = 'Client name is required.';
+  } else if (clientName.length < 2 || clientName.length > 150) {
+    errors.client = 'Client name must be between 2 and 150 characters.';
+  }
+
+  if (!mobile) {
+    errors.clientMobile = 'Mobile number is required.';
+  } else if (!MOBILE_10_REGEX.test(mobile)) {
+    errors.clientMobile = 'Enter a valid 10-digit mobile number.';
+  }
+
+  if (email && !isValidEmail(email)) {
+    errors.clientEmail = 'Enter a valid email address.';
+  }
+
+  if (!category) {
+    errors.category = 'Category is required.';
+  } else if (category.length > 75) {
+    errors.category = 'Category cannot exceed 75 characters.';
+  }
+
+  if (!['low', 'medium', 'high'].includes(priority)) {
+    errors.priority = 'Select a valid priority.';
+  }
+
+  if (!['open', 'in-progress', 'resolved'].includes(status)) {
+    errors.status = 'Select a valid status.';
+  }
+
+  if (!description) {
+    errors.description = 'Description is required.';
+  } else if (description.length > 250) {
+    errors.description = 'Description cannot exceed 250 characters.';
+  }
+
+  return errors;
+}
+
+export function validateAnnouncementForm({ audience, content }) {
+  const errors = {};
+  const trimmed = String(content || '').trim();
+
+  if (!['All', 'Clients', 'Employees'].includes(audience)) {
+    errors.audience = 'Please select a valid audience.';
+  }
+
+  if (!trimmed) {
+    errors.content = 'Announcement message is required.';
+  } else if (trimmed.length < 3) {
+    errors.content = 'Message must be at least 3 characters.';
+  } else if (trimmed.length > 250) {
+    errors.content = 'Message cannot exceed 250 characters.';
+  }
+
+  return errors;
+}
+
+export function validateTransferForm({
+  transferToId,
+  workLeftDescription,
+  ticketStatus,
+  currentUserId,
+}) {
+  const errors = {};
+  const notes = String(workLeftDescription || '').trim();
+
+  if (ticketStatus === 'resolved') {
+    errors.form = 'Cannot transfer a resolved ticket.';
+  }
+
+  if (!transferToId) {
+    errors.transferToId = 'Please select an employee to transfer this ticket to.';
+  } else if (currentUserId && String(transferToId) === String(currentUserId)) {
+    errors.transferToId = 'You cannot transfer a ticket to yourself. Please select another employee.';
+  }
+
+  if (!notes) {
+    errors.workLeftDescription = 'Please describe how much work is left or provide handover notes.';
+  } else if (notes.length > 250) {
+    errors.workLeftDescription = 'Work left description cannot exceed 250 characters.';
+  }
+
+  return errors;
+}

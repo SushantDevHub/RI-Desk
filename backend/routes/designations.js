@@ -1,5 +1,4 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 import {
   getAllDesignations,
   addDesignation,
@@ -7,33 +6,9 @@ import {
   deleteDesignation,
   findDesignationById,
 } from '../utils/designationStore.js';
+import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
-
-function authenticate(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-
-  if (!token) {
-    return res.status(401).json({ error: 'Authentication required.' });
-  }
-
-  try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
-  } catch (error) {
-    return res.status(401).json({ error: 'Invalid or expired token.' });
-  }
-}
-
-function requireAdmin(req, res, next) {
-  authenticate(req, res, () => {
-    if (req.user?.role !== 'admin') {
-      return res.status(403).json({ error: 'Admin access required.' });
-    }
-    next();
-  });
-}
 
 // GET /api/designations - list all designations
 router.get('/', authenticate, (req, res) => {
@@ -52,8 +27,8 @@ router.post('/', requireAdmin, (req, res) => {
     const { title, code, department, description, status } = req.body;
 
     const trimmedTitle = String(title || '').trim();
-    if (!trimmedTitle) {
-      return res.status(400).json({ error: 'Designation title is required.' });
+    if (!trimmedTitle || trimmedTitle.length > 100) {
+      return res.status(400).json({ error: 'Designation title is required (max 100 chars).' });
     }
 
     const designations = getAllDesignations();

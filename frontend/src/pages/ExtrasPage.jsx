@@ -5,6 +5,7 @@ import {
   toggleAnnouncementStatus,
   deleteAnnouncement,
 } from '../api/announcementApi.js';
+import { validateAnnouncementForm, firstErrorMessage } from '../utils/formValidation.js';
 import './ExtrasPage.css';
 import './DashboardPage.css';
 import './TicketManagementPage.css';
@@ -88,6 +89,7 @@ export default function ExtrasPage({
   const [newsAudience, setNewsAudience] = useState('All');
   const [newsPriority, setNewsPriority] = useState('Normal');
   const [newsBody, setNewsBody] = useState('');
+  const [newsErrors, setNewsErrors] = useState({});
 
   // Fetch real-time announcements from backend
   const loadAnnouncements = async () => {
@@ -118,11 +120,20 @@ export default function ExtrasPage({
   // Publish Announcement in real-time
   const handlePublishNews = async (e) => {
     if (e) e.preventDefault();
-    const trimmed = newsBody.trim();
-    if (!trimmed) return;
-
-    setPublishing(true);
     setErrorMessage('');
+    const errs = validateAnnouncementForm({
+      audience: newsAudience,
+      content: newsBody,
+    });
+    if (Object.keys(errs).length > 0) {
+      setNewsErrors(errs);
+      setErrorMessage(firstErrorMessage(errs));
+      return;
+    }
+
+    const trimmed = newsBody.trim();
+    setNewsErrors({});
+    setPublishing(true);
     try {
       const derivedTitle = trimmed.length > 60 ? trimmed.slice(0, 60) + '...' : trimmed;
       const created = await createAnnouncement({
@@ -149,6 +160,8 @@ export default function ExtrasPage({
     setNewsAudience('All');
     setNewsTitle('');
     setNewsBody('');
+    setNewsErrors({});
+    setErrorMessage('');
   };
 
   // Toggle Announcement Status
@@ -236,7 +249,7 @@ export default function ExtrasPage({
           <div className="extras-screenshot-container">
             <h1 className="extras-screenshot-title">Add News</h1>
 
-            <form onSubmit={handlePublishNews}>
+            <form onSubmit={handlePublishNews} noValidate>
               <div className="extras-screenshot-card">
                 <h2 className="extras-screenshot-subtitle">News's Details</h2>
 
@@ -245,15 +258,22 @@ export default function ExtrasPage({
                     Usertype <span className="extras-req-star">*</span>
                   </label>
                   <select
-                    className="extras-screenshot-select"
+                    className={`extras-screenshot-select ${newsErrors.audience ? 'ri-input-invalid' : ''}`}
                     value={newsAudience}
-                    onChange={(e) => setNewsAudience(e.target.value)}
+                    onChange={(e) => {
+                      setNewsAudience(e.target.value);
+                      if (newsErrors.audience) setNewsErrors((prev) => ({ ...prev, audience: '' }));
+                    }}
+                    aria-invalid={Boolean(newsErrors.audience)}
                     required
                   >
                     <option value="All">All Users</option>
                     <option value="Clients">Clients</option>
                     <option value="Employees">Employees</option>
                   </select>
+                  {newsErrors.audience && (
+                    <span className="ri-field-error">{newsErrors.audience}</span>
+                  )}
                 </div>
 
                 <div className="extras-screenshot-field">
@@ -266,14 +286,22 @@ export default function ExtrasPage({
                     </span>
                   </div>
                   <textarea
-                    className="extras-screenshot-textarea"
-                    placeholder="Type news message (max 250 characters)..."
+                    className={`extras-screenshot-textarea ${newsErrors.content ? 'ri-input-invalid' : ''}`}
+                    placeholder="Type news message (min 3, max 250 characters)..."
                     rows={2}
                     maxLength={250}
                     value={newsBody}
-                    onChange={(e) => setNewsBody(e.target.value.slice(0, 250))}
+                    aria-invalid={Boolean(newsErrors.content)}
+                    onChange={(e) => {
+                      setNewsBody(e.target.value.slice(0, 250));
+                      if (newsErrors.content) setNewsErrors((prev) => ({ ...prev, content: '' }));
+                      if (errorMessage) setErrorMessage('');
+                    }}
                     required
                   />
+                  {newsErrors.content && (
+                    <span className="ri-field-error">{newsErrors.content}</span>
+                  )}
                 </div>
               </div>
 

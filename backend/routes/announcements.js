@@ -1,5 +1,4 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 import {
   getAllAnnouncements,
   findAnnouncementById,
@@ -7,33 +6,9 @@ import {
   updateAnnouncement,
   deleteAnnouncement,
 } from '../utils/announcementStore.js';
+import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
-
-function authenticate(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-
-  if (!token) {
-    return res.status(401).json({ error: 'Authentication required.' });
-  }
-
-  try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
-  } catch (error) {
-    return res.status(401).json({ error: 'Invalid or expired token.' });
-  }
-}
-
-function requireAdmin(req, res, next) {
-  authenticate(req, res, () => {
-    if (req.user?.role !== 'admin') {
-      return res.status(403).json({ error: 'Admin access required.' });
-    }
-    next();
-  });
-}
 
 // -------------------------------------------------------------
 // GET /api/announcements - Get active announcements for current user
@@ -90,8 +65,14 @@ router.post('/', requireAdmin, (req, res) => {
     if (!trimmedContent) {
       return res.status(400).json({ error: 'Announcement content is required.' });
     }
+    if (trimmedContent.length > 2000) {
+      return res.status(400).json({ error: 'Announcement content cannot exceed 2000 characters.' });
+    }
     if (!trimmedTitle) {
       return res.status(400).json({ error: 'Announcement title is required.' });
+    }
+    if (trimmedTitle.length > 200) {
+      return res.status(400).json({ error: 'Announcement title cannot exceed 200 characters.' });
     }
 
     const newAnnouncement = {

@@ -30,7 +30,6 @@ export async function raiseTicketController(req, res) {
     return res.status(500).json({
       success: false,
       error: 'An internal error occurred while raising the ticket. Please try again.',
-      details: error.message,
     });
   }
 }

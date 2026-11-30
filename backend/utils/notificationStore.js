@@ -86,9 +86,9 @@ function isChannelNotification(n, channel) {
 }
 
 /**
- * Check if a user is an intended recipient of a notification.
+ * Check if a user is allowed to read or delete a specific notification.
  */
-function isUserRecipient(n, userId, userRole = 'employee') {
+export function isUserRecipient(n, userId, userRole = 'employee') {
   const normUserId = String(userId);
   const normRole = String(userRole || '').toLowerCase();
 
@@ -502,13 +502,29 @@ export function markAllNotificationsRead(userId, userRole = 'employee', channel 
   return updatedCount;
 }
 
-export function deleteNotification(notificationId, userId) {
+export function findNotificationById(notificationId) {
+  const all = getAllNotifications();
+  return all.find((n) => String(n.id) === String(notificationId)) || null;
+}
+
+export function deleteNotification(notificationId, userId, userRole = 'employee') {
   const all = getAllNotifications();
   const index = all.findIndex((n) => String(n.id) === String(notificationId));
 
-  if (index === -1) return false;
+  if (index === -1) return { deleted: false, reason: 'not_found' };
+
+  const target = all[index];
+  const isAdmin = String(userRole || '').toLowerCase() === 'admin';
+  const isOwner =
+    (target.recipientId && String(target.recipientId) === String(userId)) ||
+    (target.targetId && String(target.targetId) === String(userId)) ||
+    (target.senderId && String(target.senderId) === String(userId));
+
+  if (!isAdmin && !isOwner) {
+    return { deleted: false, reason: 'forbidden' };
+  }
 
   all.splice(index, 1);
   saveAllNotifications(all);
-  return true;
+  return { deleted: true };
 }

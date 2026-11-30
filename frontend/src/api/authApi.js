@@ -33,11 +33,10 @@ export const loginUser = ({ mobileNumber, password, remember = true }) =>
     remember,
   });
 
-// Step 2: Forgot password with Email ID
-export const resetPassword = ({ email, newPassword }) =>
+// Step 2: Submit password reset request by registered Email ID
+export const resetPassword = ({ email }) =>
   request('/forgot-password', {
     email,
-    newPassword,
   });
 
 // Step 3: Change password for authenticated user

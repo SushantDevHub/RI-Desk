@@ -18,6 +18,15 @@ export function isTransactionCategory(category = '') {
   return TRANSACTION_CATEGORIES.some((cat) => norm.includes(cat));
 }
 
+export const SAFE_SCREENSHOT_DATA_URL_REGEX =
+  /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i;
+
+export function isSafeScreenshotDataUrl(value) {
+  if (!value || typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.length <= 7 * 1024 * 1024 && SAFE_SCREENSHOT_DATA_URL_REGEX.test(trimmed);
+}
+
 /**
  * Validates the payload for raising a new ticket.
  *
@@ -26,36 +35,37 @@ export function isTransactionCategory(category = '') {
  */
 export function validateRaiseTicket(body = {}) {
   const errors = {};
+  const safeBody = body && typeof body === 'object' ? body : {};
 
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const mobileNumber = typeof body.mobileNumber === 'string'
-    ? body.mobileNumber.replace(/\D/g, '')
-    : typeof body.mobileNumber === 'number'
-    ? String(body.mobileNumber)
+  const name = typeof safeBody.name === 'string' ? safeBody.name.trim() : '';
+  const mobileNumber = typeof safeBody.mobileNumber === 'string'
+    ? safeBody.mobileNumber.replace(/\D/g, '')
+    : typeof safeBody.mobileNumber === 'number'
+    ? String(safeBody.mobileNumber)
     : '';
 
   // Tickets are exclusively for Clients (no retailer, no generic users)
   const userType = 'client';
 
-  const category = typeof body.category === 'string' ? body.category.trim() : '';
-  const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
-  const description = typeof body.description === 'string' ? body.description.trim() : '';
-  const email = typeof body.email === 'string' ? body.email.trim() : '';
+  const category = typeof safeBody.category === 'string' ? safeBody.category.trim() : '';
+  const subject = typeof safeBody.subject === 'string' ? safeBody.subject.trim() : '';
+  const description = typeof safeBody.description === 'string' ? safeBody.description.trim() : '';
+  const email = typeof safeBody.email === 'string' ? safeBody.email.trim() : '';
 
-  const transactionId = typeof body.transactionId === 'string' ? body.transactionId.trim() : '';
-  const amount = body.amount !== undefined && body.amount !== null && String(body.amount).trim() !== ''
-    ? Number(String(body.amount).replace(/[^0-9.]/g, ''))
+  const transactionId = typeof safeBody.transactionId === 'string' ? safeBody.transactionId.trim().slice(0, 100) : '';
+  const amount = safeBody.amount !== undefined && safeBody.amount !== null && String(safeBody.amount).trim() !== ''
+    ? Number(String(safeBody.amount).replace(/[^0-9.]/g, ''))
     : null;
   const rawProvider =
-    typeof body.providerName === 'string' && body.providerName.trim()
-      ? body.providerName.trim()
-      : typeof body.operator === 'string' && body.operator.trim()
-      ? body.operator.trim()
+    typeof safeBody.providerName === 'string' && safeBody.providerName.trim()
+      ? safeBody.providerName.trim().slice(0, 150)
+      : typeof safeBody.operator === 'string' && safeBody.operator.trim()
+      ? safeBody.operator.trim().slice(0, 150)
       : '';
   const providerName = rawProvider || null;
   const operator = rawProvider || null;
-  const screenshot = typeof body.screenshot === 'string' && body.screenshot.trim()
-    ? body.screenshot.trim()
+  const screenshot = typeof safeBody.screenshot === 'string' && safeBody.screenshot.trim()
+    ? safeBody.screenshot.trim()
     : null;
 
   // Client Name validation
@@ -106,9 +116,11 @@ export function validateRaiseTicket(body = {}) {
     if (!transactionId) {
       errors.transactionId = 'Transaction ID / UTR is required for transaction issues.';
     }
-    if (amount === null || isNaN(amount) || amount <= 0) {
+    if (amount === null || isNaN(amount) || amount <= 0 || amount > 100000000) {
       errors.amount = 'Please enter a valid transaction amount greater than ₹0.';
     }
+  } else if (amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > 100000000)) {
+    errors.amount = 'Please enter a valid transaction amount.';
   }
 
   // Category-dependent provider validation (Mobile, DTH, Payment, Electricity)
@@ -126,9 +138,13 @@ export function validateRaiseTicket(body = {}) {
     errors.provider = 'Provider / operator name is required.';
   }
 
-  // Screenshot validation (if provided as base64 string, limit to roughly 5MB)
-  if (screenshot && screenshot.length > 7 * 1024 * 1024) {
-    errors.screenshot = 'Screenshot file size exceeds 5MB limit.';
+  // Screenshot validation (only safe image data URIs up to 5MB / ~7MB base64)
+  if (screenshot) {
+    if (screenshot.length > 7 * 1024 * 1024) {
+      errors.screenshot = 'Screenshot file size exceeds 5MB limit.';
+    } else if (!SAFE_SCREENSHOT_DATA_URL_REGEX.test(screenshot)) {
+      errors.screenshot = 'Only PNG, JPG, JPEG, GIF, or WEBP image attachments are allowed.';
+    }
   }
 
   return {

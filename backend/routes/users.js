@@ -1,5 +1,4 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 
 import {
@@ -9,55 +8,11 @@ import {
   addUser,
   updateUser,
   deleteUser,
-  saveAllUsers,
 } from '../utils/userStore.js';
+import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
-
-/* ─────────────────────────────────────────────
-   Authentication middleware
-───────────────────────────────────────────── */
-
-function authenticate(req, res, next) {
-  const header = req.headers.authorization || '';
-
-  const token = header.startsWith('Bearer ')
-    ? header.slice(7)
-    : null;
-
-  if (!token) {
-    return res.status(401).json({
-      error: 'Authentication required.',
-    });
-  }
-
-  try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET
-    );
-
-    req.user = decoded;
-
-    next();
-  } catch (error) {
-    return res.status(401).json({
-      error: 'Invalid or expired token.',
-    });
-  }
-}
-
-function requireAdmin(req, res, next) {
-  authenticate(req, res, () => {
-    if (req.user?.role !== 'admin') {
-      return res.status(403).json({
-        error: 'Admin access required.',
-      });
-    }
-
-    next();
-  });
-}
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* ─────────────────────────────────────────────
    Create employee
@@ -72,21 +27,41 @@ router.post('/', requireAdmin, async (req, res) => {
       password,
       designation = '',
       status = 'active',
-    } = req.body;
+    } = req.body || {};
 
-    if (!name || !email || !mobileNumber || !password) {
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanEmail = typeof email === 'string' ? email.trim() : '';
+    const cleanMobile = typeof mobileNumber === 'string' || typeof mobileNumber === 'number'
+      ? String(mobileNumber).trim()
+      : '';
+
+    if (!cleanName || !cleanEmail || !cleanMobile || typeof password !== 'string' || !password) {
       return res.status(400).json({
-        error:
-          'Name, email, mobile number and password are required.',
+        error: 'Name, email, mobile number and password are required.',
       });
     }
 
-    const existingUser = await findUserByMobile(mobileNumber);
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      return res.status(400).json({ error: 'Name must be between 2 and 100 characters.' });
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 150) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res.status(400).json({ error: 'Mobile number must contain exactly 10 digits.' });
+    }
+
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({ error: 'Password must be between 8 and 128 characters long.' });
+    }
+
+    const existingUser = await findUserByMobile(cleanMobile);
 
     if (existingUser) {
       return res.status(409).json({
-        error:
-          'An account with this mobile number already exists.',
+        error: 'An account with this mobile number already exists.',
       });
     }
 
@@ -94,21 +69,19 @@ router.post('/', requireAdmin, async (req, res) => {
 
     const nextId =
       users.length > 0
-        ? Math.max(
-            ...users.map((user) => Number(user.id) || 0)
-          ) + 1
+        ? Math.max(...users.map((user) => Number(user.id) || 0)) + 1
         : 1;
 
-    const hashedPassword = await bcrypt.hash(String(password), 10);
+    const hashedPassword = await bcrypt.hash(password, 10);
 
     const employee = {
       id: nextId,
-      name,
-      email,
-      mobileNumber: String(mobileNumber),
+      name: cleanName,
+      email: cleanEmail,
+      mobileNumber: cleanMobile,
       password: hashedPassword,
       role: 'employee',
-      designation: String(designation || '').trim(),
+      designation: String(designation || '').trim().slice(0, 100),
       status: status === 'inactive' ? 'inactive' : 'active',
     };
 
@@ -229,6 +202,12 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     }
 
+    if (!EMAIL_REGEX.test(email.trim()) || email.trim().length > 150) {
+      return res.status(400).json({
+        error: 'Please enter a valid email address.',
+      });
+    }
+
     if (!/^\d{10}$/.test(String(mobileNumber))) {
       return res.status(400).json({
         error: 'Mobile number must contain exactly 10 digits.',
@@ -276,9 +255,9 @@ router.put('/:id', requireAdmin, async (req, res) => {
     };
 
     if (password && typeof password === 'string' && password.trim()) {
-      if (password.length < 8) {
+      if (password.length < 8 || password.length > 128) {
         return res.status(400).json({
-          error: 'Password must be at least 8 characters long.',
+          error: 'Password must be between 8 and 128 characters long.',
         });
       }
       updates.password = await bcrypt.hash(String(password), 10);
@@ -340,7 +319,11 @@ router.patch('/:id', requireAdmin, async (req, res) => {
       updates.name = name.trim();
     }
     if (email !== undefined && email.trim()) {
-      updates.email = email.trim();
+      const cleanEmail = email.trim();
+      if (!EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 150) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      updates.email = cleanEmail;
     }
 
     const updatedEmployee = await updateUser(employeeId, updates);

@@ -3,6 +3,11 @@ import { useEffect, useState, useRef } from 'react';
 import { getToken } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
 import ContactClientDialog from '../components/ContactClientDialog.jsx';
+import {
+  sanitizeDigits,
+  validateEmployeeForm,
+  firstErrorMessage,
+} from '../utils/formValidation.js';
 import '../pages/DashboardPage.css';
 
 const API_URL = `${API_BASE}/users`;
@@ -98,6 +103,8 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [createForm, setCreateForm] = useState(EMPTY_FORM);
+  const [createFieldErrors, setCreateFieldErrors] = useState({});
+  const [editFieldErrors, setEditFieldErrors] = useState({});
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
 
@@ -195,6 +202,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   // Open the Create Employee popup.
   function openCreateDialog() {
     setCreateForm({ ...EMPTY_FORM });
+    setCreateFieldErrors({});
     setIsCustomCreate(false);
     setCustomCreateInput('');
     setCreateError('');
@@ -210,6 +218,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     if (creating) return;
 
     setShowCreateDialog(false);
+    setCreateFieldErrors({});
     setCreateError('');
     setShowCreatePassword(false);
     setShowCreateConfirmPassword(false);
@@ -218,6 +227,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   function openEditDialog(employee) {
     setError('');
     setMessage('');
+    setEditFieldErrors({});
     setShowEditPassword(false);
     setShowEditConfirmPassword(false);
     const existingDesig = employee.designation || '';
@@ -244,12 +254,21 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   }
 
   function updateCreateField(event) {
-    const { name, value } = event.target;
+    const { name } = event.target;
+    let { value } = event.target;
+    if (name === 'mobileNumber') {
+      value = sanitizeDigits(value, 10);
+    }
 
     setCreateForm((current) => ({
       ...current,
       [name]: value,
     }));
+
+    if (createFieldErrors[name]) {
+      setCreateFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+    if (createError) setCreateError('');
   }
 
   // Create a new employee.
@@ -259,22 +278,15 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     setCreateError('');
     setMessage('');
 
+    const errs = validateEmployeeForm(createForm, { requirePassword: true });
+    if (Object.keys(errs).length > 0) {
+      setCreateFieldErrors(errs);
+      setCreateError(firstErrorMessage(errs));
+      return;
+    }
+    setCreateFieldErrors({});
+
     const mobile = createForm.mobileNumber.trim();
-
-    if (!/^\d{10}$/.test(mobile)) {
-      setCreateError('Enter a valid 10-digit mobile number.');
-      return;
-    }
-
-    if (!createForm.password || createForm.password.length < 8) {
-      setCreateError('Password must be at least 8 characters long.');
-      return;
-    }
-
-    if (createForm.password !== createForm.confirmPassword) {
-      setCreateError('Passwords do not match.');
-      return;
-    }
 
     try {
       setCreating(true);
@@ -318,19 +330,15 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
     if (!editingEmployee) return;
 
-    const trimmedPassword = (editingEmployee.password || '').trim();
-    const trimmedConfirm = (editingEmployee.confirmPassword || '').trim();
-
-    if (trimmedPassword || trimmedConfirm) {
-      if (trimmedPassword.length < 8) {
-        setError('Password must be at least 8 characters long.');
-        return;
-      }
-      if (trimmedPassword !== trimmedConfirm) {
-        setError('Passwords do not match.');
-        return;
-      }
+    const errs = validateEmployeeForm(editingEmployee, { requirePassword: false });
+    if (Object.keys(errs).length > 0) {
+      setEditFieldErrors(errs);
+      setError(firstErrorMessage(errs));
+      return;
     }
+    setEditFieldErrors({});
+
+    const trimmedPassword = (editingEmployee.password || '').trim();
 
     setSaving(true);
     setError('');
@@ -723,46 +731,64 @@ export default function EmployeeListPage({ onCreateEmployee }) {
             <form
               onSubmit={handleCreateEmployee}
               className="employee-form"
+              noValidate
             >
               <label>
-                Full Name
+                Full Name *
                 <input
                   name="name"
                   type="text"
+                  maxLength={100}
+                  className={createFieldErrors.name ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(createFieldErrors.name)}
                   value={createForm.name}
                   onChange={updateCreateField}
                   placeholder="Enter employee name"
                   autoComplete="name"
                   required
                 />
+                {createFieldErrors.name && (
+                  <span className="ri-field-error">{createFieldErrors.name}</span>
+                )}
               </label>
 
               <label>
-                Email Address
+                Email Address *
                 <input
                   name="email"
                   type="email"
+                  maxLength={150}
+                  className={createFieldErrors.email ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(createFieldErrors.email)}
                   value={createForm.email}
                   onChange={updateCreateField}
                   placeholder="employee@example.com"
                   autoComplete="email"
                   required
                 />
+                {createFieldErrors.email && (
+                  <span className="ri-field-error">{createFieldErrors.email}</span>
+                )}
               </label>
 
               <label>
-                Mobile Number
+                Mobile Number *
                 <input
                   name="mobileNumber"
                   type="tel"
                   inputMode="numeric"
                   maxLength={10}
+                  className={createFieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(createFieldErrors.mobileNumber)}
                   value={createForm.mobileNumber}
                   onChange={updateCreateField}
                   placeholder="10-digit mobile number"
                   autoComplete="tel"
                   required
                 />
+                {createFieldErrors.mobileNumber && (
+                  <span className="ri-field-error">{createFieldErrors.mobileNumber}</span>
+                )}
               </label>
 
               {/* Designation Dropdown & Custom Option */}
@@ -895,16 +921,19 @@ export default function EmployeeListPage({ onCreateEmployee }) {
               </label>
 
               <label>
-                Password
+                Password *
                 <div className="employee-password-wrap">
                   <input
                     name="password"
                     type={showCreatePassword ? 'text' : 'password'}
+                    className={createFieldErrors.password ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(createFieldErrors.password)}
                     value={createForm.password}
                     onChange={updateCreateField}
-                    placeholder="Add a password"
+                    placeholder="Add a password (min 8 chars)"
                     autoComplete="new-password"
                     minLength={8}
+                    maxLength={128}
                     required
                   />
                   <button
@@ -917,19 +946,25 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     <EyeIcon visible={showCreatePassword} />
                   </button>
                 </div>
+                {createFieldErrors.password && (
+                  <span className="ri-field-error">{createFieldErrors.password}</span>
+                )}
               </label>
 
               <label>
-                Confirm Password
+                Confirm Password *
                 <div className="employee-password-wrap">
                   <input
                     name="confirmPassword"
                     type={showCreateConfirmPassword ? 'text' : 'password'}
+                    className={createFieldErrors.confirmPassword ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(createFieldErrors.confirmPassword)}
                     value={createForm.confirmPassword}
                     onChange={updateCreateField}
                     placeholder="Confirm password"
                     autoComplete="new-password"
                     minLength={8}
+                    maxLength={128}
                     required
                   />
                   <button
@@ -942,6 +977,9 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     <EyeIcon visible={showCreateConfirmPassword} />
                   </button>
                 </div>
+                {createFieldErrors.confirmPassword && (
+                  <span className="ri-field-error">{createFieldErrors.confirmPassword}</span>
+                )}
               </label>
 
               {createError && (
@@ -1012,52 +1050,75 @@ export default function EmployeeListPage({ onCreateEmployee }) {
             <form
               onSubmit={handleSaveEmployee}
               className="employee-form"
+              noValidate
             >
               <label>
-                Full Name
+                Full Name *
                 <input
                   type="text"
+                  maxLength={100}
+                  className={editFieldErrors.name ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(editFieldErrors.name)}
                   value={editingEmployee.name || ''}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setEditingEmployee({
                       ...editingEmployee,
                       name: event.target.value,
-                    })
-                  }
+                    });
+                    if (editFieldErrors.name) setEditFieldErrors((prev) => ({ ...prev, name: '' }));
+                  }}
                   required
                 />
+                {editFieldErrors.name && (
+                  <span className="ri-field-error">{editFieldErrors.name}</span>
+                )}
               </label>
 
               <label>
-                Email Address
+                Email Address *
                 <input
                   type="email"
+                  maxLength={150}
+                  className={editFieldErrors.email ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(editFieldErrors.email)}
                   value={editingEmployee.email || ''}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setEditingEmployee({
                       ...editingEmployee,
                       email: event.target.value,
-                    })
-                  }
+                    });
+                    if (editFieldErrors.email) setEditFieldErrors((prev) => ({ ...prev, email: '' }));
+                  }}
                   required
                 />
+                {editFieldErrors.email && (
+                  <span className="ri-field-error">{editFieldErrors.email}</span>
+                )}
               </label>
 
               <label>
-                Mobile Number
+                Mobile Number *
                 <input
                   type="tel"
                   inputMode="numeric"
                   maxLength={10}
+                  className={editFieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(editFieldErrors.mobileNumber)}
                   value={editingEmployee.mobileNumber || ''}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setEditingEmployee({
                       ...editingEmployee,
-                      mobileNumber: event.target.value,
-                    })
-                  }
+                      mobileNumber: sanitizeDigits(event.target.value, 10),
+                    });
+                    if (editFieldErrors.mobileNumber) {
+                      setEditFieldErrors((prev) => ({ ...prev, mobileNumber: '' }));
+                    }
+                  }}
                   required
                 />
+                {editFieldErrors.mobileNumber && (
+                  <span className="ri-field-error">{editFieldErrors.mobileNumber}</span>
+                )}
               </label>
 
               {/* Designation Dropdown & Custom Option in Edit Dialog */}
@@ -1205,16 +1266,20 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 <div className="employee-password-wrap">
                   <input
                     type={showEditPassword ? 'text' : 'password'}
+                    className={editFieldErrors.password ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(editFieldErrors.password)}
                     value={editingEmployee.password || ''}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setEditingEmployee({
                         ...editingEmployee,
                         password: event.target.value,
-                      })
-                    }
+                      });
+                      if (editFieldErrors.password) setEditFieldErrors((prev) => ({ ...prev, password: '' }));
+                    }}
                     placeholder="Enter password (leave blank to keep current)"
                     autoComplete="new-password"
                     minLength={8}
+                    maxLength={128}
                   />
                   <button
                     type="button"
@@ -1226,6 +1291,9 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     <EyeIcon visible={showEditPassword} />
                   </button>
                 </div>
+                {editFieldErrors.password && (
+                  <span className="ri-field-error">{editFieldErrors.password}</span>
+                )}
               </label>
 
               <label>
@@ -1233,16 +1301,22 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 <div className="employee-password-wrap">
                   <input
                     type={showEditConfirmPassword ? 'text' : 'password'}
+                    className={editFieldErrors.confirmPassword ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(editFieldErrors.confirmPassword)}
                     value={editingEmployee.confirmPassword || ''}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setEditingEmployee({
                         ...editingEmployee,
                         confirmPassword: event.target.value,
-                      })
-                    }
+                      });
+                      if (editFieldErrors.confirmPassword) {
+                        setEditFieldErrors((prev) => ({ ...prev, confirmPassword: '' }));
+                      }
+                    }}
                     placeholder="Confirm password"
                     autoComplete="new-password"
                     minLength={8}
+                    maxLength={128}
                   />
                   <button
                     type="button"
@@ -1254,6 +1328,9 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     <EyeIcon visible={showEditConfirmPassword} />
                   </button>
                 </div>
+                {editFieldErrors.confirmPassword && (
+                  <span className="ri-field-error">{editFieldErrors.confirmPassword}</span>
+                )}
               </label>
               {error && (
                 <div className="employee-form-error" role="alert">

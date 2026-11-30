@@ -1,6 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { getToken } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
+import {
+  sanitizeDigits,
+  validateEmployeeForm,
+  firstErrorMessage,
+} from '../utils/formValidation.js';
 import './CreateEmployeePage.css';
 
 const DEFAULT_DESIGNATIONS = [
@@ -71,6 +76,7 @@ export default function CreateEmployeePage({ onBack }) {
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -125,12 +131,21 @@ export default function CreateEmployeePage({ onBack }) {
   }, [designationDropdownOpen]);
 
   function handleChange(event) {
-    const { name, value } = event.target;
+    const { name } = event.target;
+    let { value } = event.target;
+    if (name === 'mobileNumber') {
+      value = sanitizeDigits(value, 10);
+    }
 
     setForm((prev) => ({
       ...prev,
       [name]: value,
     }));
+
+    if (fieldErrors[name]) {
+      setFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    }
+    if (error) setError('');
   }
 
   function handleSelectDesignation(title) {
@@ -147,21 +162,13 @@ export default function CreateEmployeePage({ onBack }) {
     setMessage('');
     setError('');
 
-    if (
-      !form.name ||
-      !form.email ||
-      !form.mobileNumber ||
-      !form.password ||
-      !form.confirmPassword
-    ) {
-      setError('Please fill all required fields.');
+    const errs = validateEmployeeForm(form, { requirePassword: true });
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setError(firstErrorMessage(errs));
       return;
     }
-
-    if (form.password !== form.confirmPassword) {
-      setError('Passwords do not match.');
-      return;
-    }
+    setFieldErrors({});
 
     try {
       setLoading(true);
@@ -230,44 +237,57 @@ export default function CreateEmployeePage({ onBack }) {
       </div>
 
       <div className="employee-form-card">
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           {/* Name */}
           <div className="form-group">
-            <label>Name</label>
+            <label>Name *</label>
             <input
               type="text"
               name="name"
+              maxLength={100}
+              className={fieldErrors.name ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(fieldErrors.name)}
               value={form.name}
               onChange={handleChange}
               placeholder="Enter employee name"
               required
             />
+            {fieldErrors.name && <span className="ri-field-error">{fieldErrors.name}</span>}
           </div>
 
           {/* Email */}
           <div className="form-group">
-            <label>E-mail</label>
+            <label>E-mail *</label>
             <input
               type="email"
               name="email"
+              maxLength={150}
+              className={fieldErrors.email ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(fieldErrors.email)}
               value={form.email}
               onChange={handleChange}
               placeholder="Enter employee email"
               required
             />
+            {fieldErrors.email && <span className="ri-field-error">{fieldErrors.email}</span>}
           </div>
 
           {/* Mobile Number */}
           <div className="form-group">
-            <label>Mobile Number</label>
+            <label>Mobile Number *</label>
             <input
               type="tel"
               name="mobileNumber"
+              inputMode="numeric"
+              maxLength={10}
+              className={fieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(fieldErrors.mobileNumber)}
               value={form.mobileNumber}
               onChange={handleChange}
-              placeholder="Enter mobile number"
+              placeholder="Enter 10-digit mobile number"
               required
             />
+            {fieldErrors.mobileNumber && <span className="ri-field-error">{fieldErrors.mobileNumber}</span>}
           </div>
 
           {/* Designation Row: Dropdown Button & Custom Option */}
@@ -551,15 +571,18 @@ export default function CreateEmployeePage({ onBack }) {
 
           {/* Password */}
           <div className="form-group">
-            <label>Password</label>
+            <label>Password *</label>
             <div className="employee-password-wrap">
               <input
                 type={showPassword ? 'text' : 'password'}
                 name="password"
+                className={fieldErrors.password ? 'ri-input-invalid' : ''}
+                aria-invalid={Boolean(fieldErrors.password)}
                 value={form.password}
                 onChange={handleChange}
-                placeholder="Enter password"
+                placeholder="Enter password (min 8 characters)"
                 minLength={8}
+                maxLength={128}
                 required
               />
               <button
@@ -572,19 +595,23 @@ export default function CreateEmployeePage({ onBack }) {
                 <EyeIcon visible={showPassword} />
               </button>
             </div>
+            {fieldErrors.password && <span className="ri-field-error">{fieldErrors.password}</span>}
           </div>
 
           {/* Confirm Password */}
           <div className="form-group">
-            <label>Confirm Password</label>
+            <label>Confirm Password *</label>
             <div className="employee-password-wrap">
               <input
                 type={showConfirmPassword ? 'text' : 'password'}
                 name="confirmPassword"
+                className={fieldErrors.confirmPassword ? 'ri-input-invalid' : ''}
+                aria-invalid={Boolean(fieldErrors.confirmPassword)}
                 value={form.confirmPassword}
                 onChange={handleChange}
                 placeholder="Confirm password"
                 minLength={8}
+                maxLength={128}
                 required
               />
               <button
@@ -605,6 +632,7 @@ export default function CreateEmployeePage({ onBack }) {
                 <EyeIcon visible={showConfirmPassword} />
               </button>
             </div>
+            {fieldErrors.confirmPassword && <span className="ri-field-error">{fieldErrors.confirmPassword}</span>}
           </div>
 
           {error && (

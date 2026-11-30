@@ -201,6 +201,11 @@ export async function downloadClientTemplate(format = 'xlsx') {
   }
 }
 
+function sanitizeSpreadsheetCell(value) {
+  const s = String(value ?? '');
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 /**
  * Exports an array of client objects to an Excel (.xlsx) or CSV (.csv) file.
  */
@@ -211,19 +216,19 @@ export async function exportClientsSpreadsheet(clientsList = [], format = 'xlsx'
 
   const XLSX = await import('xlsx');
   const rows = clientsList.map((client) => ({
-    id: client.id || '',
-    name: client.name || '',
-    companyName: client.companyName || '',
-    mobileNumber: client.mobileNumber || '',
-    email: client.email || '',
-    whatsappNumber: client.whatsappNumber || client.mobileNumber || '',
-    cityState: client.cityState || '',
-    address: client.address || '',
-    website: client.website || '',
+    id: sanitizeSpreadsheetCell(client.id || ''),
+    name: sanitizeSpreadsheetCell(client.name || ''),
+    companyName: sanitizeSpreadsheetCell(client.companyName || ''),
+    mobileNumber: sanitizeSpreadsheetCell(client.mobileNumber || ''),
+    email: sanitizeSpreadsheetCell(client.email || ''),
+    whatsappNumber: sanitizeSpreadsheetCell(client.whatsappNumber || client.mobileNumber || ''),
+    cityState: sanitizeSpreadsheetCell(client.cityState || ''),
+    address: sanitizeSpreadsheetCell(client.address || ''),
+    website: sanitizeSpreadsheetCell(client.website || ''),
     monthlyRental: Number(client.monthlyRental) || 0,
-    services: Array.isArray(client.services) ? client.services.join(', ') : '',
-    features: Array.isArray(client.features) ? client.features.join(', ') : '',
-    status: client.status || 'active',
+    services: sanitizeSpreadsheetCell(Array.isArray(client.services) ? client.services.join(', ') : ''),
+    features: sanitizeSpreadsheetCell(Array.isArray(client.features) ? client.features.join(', ') : ''),
+    status: sanitizeSpreadsheetCell(client.status || 'active'),
   }));
 
   const worksheet = XLSX.utils.json_to_sheet(rows);

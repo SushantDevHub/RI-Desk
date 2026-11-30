@@ -23,13 +23,19 @@ if (fs.existsSync(backendEnvPath)) {
   loadedPath = 'process.cwd()/.env';
 }
 
-// Clean up surrounding quotes and whitespace if present
-if (typeof process.env.JWT_SECRET === 'string') {
-  process.env.JWT_SECRET = process.env.JWT_SECRET.trim().replace(/^["']|["']$/g, '');
-}
-
 const cleanEnvStr = (val, fallback = '') =>
   typeof val === 'string' ? val.trim().replace(/^["']|["']$/g, '') : fallback;
+
+if (typeof process.env.JWT_SECRET === 'string') {
+  process.env.JWT_SECRET = cleanEnvStr(process.env.JWT_SECRET, '');
+}
+
+const jwtSecret = cleanEnvStr(process.env.JWT_SECRET, '');
+if (!jwtSecret || jwtSecret.includes('replace_with') || jwtSecret.length < 16) {
+  console.warn(
+    '\x1b[33m[Security Warning]\x1b[0m JWT_SECRET in backend/.env is missing, placeholder, or shorter than 16 characters.'
+  );
+}
 
 const dbHost = cleanEnvStr(process.env.DB_HOST, '127.0.0.1') || '127.0.0.1';
 const dbPort = Number(cleanEnvStr(process.env.DB_PORT, '3306')) || 3306;
@@ -38,8 +44,8 @@ const dbPassword = cleanEnvStr(process.env.DB_PASSWORD, '');
 const dbName = cleanEnvStr(process.env.DB_NAME, 'ri_desk') || 'ri_desk';
 
 export const envConfig = {
-  PORT: process.env.PORT || 4000,
-  JWT_SECRET: process.env.JWT_SECRET || 'dev_only_change_this_before_deploying_anywhere_real',
+  PORT: Number(process.env.PORT) || 4000,
+  JWT_SECRET: jwtSecret,
   DB_HOST: dbHost,
   DB_PORT: dbPort,
   DB_USER: dbUser,

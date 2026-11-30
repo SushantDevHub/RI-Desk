@@ -8,36 +8,68 @@ import {
   findUserById,
   updateUser,
 } from '../utils/userStore.js';
+import { createChannelNotification } from '../utils/notificationStore.js';
+import { authenticate } from '../middleware/verifyToken.js';
+import { createRateLimiter } from '../modules/tickets/rateLimiter.js';
+
 const router = express.Router();
 
+const loginRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 20,
+  errorMessage: (mins) =>
+    `Too many login attempts from this network. Please wait ${mins} minute(s) before trying again.`,
+});
+
+const forgotRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 5,
+  errorMessage: (mins) =>
+    `Too many password reset requests. Please wait ${mins} minute(s) before trying again.`,
+});
 
 // ==============================
 // LOGIN
 // ==============================
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginRateLimiter, async (req, res) => {
   try {
-    const { mobileNumber, password, remember = true } = req.body;
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      return res.status(500).json({ error: 'Server authentication configuration error.' });
+    }
 
-    // Check required fields
-    if (!mobileNumber || !password) {
+    const { mobileNumber, password, remember = true } = req.body || {};
+
+    if (
+      typeof mobileNumber !== 'string' ||
+      !mobileNumber.trim() ||
+      typeof password !== 'string' ||
+      !password
+    ) {
       return res.status(400).json({
         error: 'Mobile number and password are required.',
       });
     }
 
-    // Find user by mobile number
-    const user = await findUserByMobile(mobileNumber);
+    const cleanMobile = mobileNumber.trim().slice(0, 20);
+    if (password.length > 128) {
+      return res.status(401).json({
+        error: 'Invalid mobile number or password.',
+      });
+    }
 
-    // User doesn't exist
+    const user = await findUserByMobile(cleanMobile);
+
     if (!user) {
       return res.status(401).json({
         error: 'Invalid mobile number or password.',
       });
     }
 
-    // Check password (supports bcrypt hash or legacy plain text fallback)
-    const isBcrypt = user.password && (user.password.startsWith('$2a$') || user.password.startsWith('$2b$'));
+    const isBcrypt =
+      user.password &&
+      (user.password.startsWith('$2a$') || user.password.startsWith('$2b$'));
     const isPasswordValid = isBcrypt
       ? await bcrypt.compare(password, user.password)
       : password === user.password;
@@ -48,8 +80,7 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    // Check if employee account is inactive
-    if (user.role === 'employee' && user.status === 'inactive') {
+    if (user.role !== 'admin' && user.status === 'inactive') {
       return res.status(403).json({
         error: 'Your account is currently inactive. Please contact your administrator.',
       });
@@ -60,7 +91,7 @@ router.post('/login', async (req, res) => {
       const newHash = await bcrypt.hash(password, 10);
       await updateUser(user.id, { password: newHash });
     }
-    // Create JWT - 30 days if remember me is checked, 1 day if not
+
     const token = jwt.sign(
       {
         id: user.id,
@@ -68,13 +99,13 @@ router.post('/login', async (req, res) => {
         name: user.name,
         role: user.role,
       },
-      process.env.JWT_SECRET,
+      secret,
       {
+        algorithm: 'HS256',
         expiresIn: remember ? '30d' : '1d',
       }
     );
 
-    // Send login response
     return res.json({
       message: 'Login successful.',
       token,
@@ -85,168 +116,123 @@ router.post('/login', async (req, res) => {
         role: user.role,
       },
     });
-
   } catch (error) {
     console.error('Login error:', error);
-
-    return res.status(500).json({
-      error: 'Server error.',
-    });
+    return res.status(500).json({ error: 'Server error.' });
   }
 });
-
 
 // ==============================
 // GET CURRENT USER
 // ==============================
 
-router.get('/me', (req, res) => {
-  const header = req.headers.authorization || '';
-
-  const token = header.startsWith('Bearer ')
-    ? header.slice(7)
-    : null;
-
-  if (!token) {
-    return res.status(401).json({
-      error: 'No token provided.',
-    });
-  }
-
-  try {
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET
-    );
-
-    return res.json({
-      user: {
-        id: decoded.id,
-        name: decoded.name,
-        mobileNumber: decoded.mobileNumber,
-        role: decoded.role,
-      },
-    });
-
-  } catch (error) {
-    return res.status(401).json({
-      error: 'Invalid or expired token.',
-    });
-  }
-});
-
-
-// ==============================
-// FORGOT PASSWORD
-// ==============================
-
-router.post('/forgot-password', async (req, res) => {
-  try {
-    const { email, newPassword } = req.body;
-
-    if (!email || !String(email).trim()) {
-      return res.status(400).json({
-        error: 'Email address is required.',
-      });
-    }
-
-    if (!newPassword || String(newPassword).length < 4) {
-      return res.status(400).json({
-        error: 'Password must be at least 4 characters.',
-      });
-    }
-
-    const user = await findUserByEmail(String(email).trim());
-
-    if (!user) {
-      return res.status(404).json({
-        error: 'No account found with this email address.',
-      });
-    }
-
-    // Hash the new password before storing
-    const hashedPassword = await bcrypt.hash(String(newPassword), 10);
-
-    // Update the user's password
-    await updateUser(user.id, {
-      password: hashedPassword,
-    });
-
-    return res.json({
-      message: 'Password reset successful. You can now log in with your new password.',
-    });
-  } catch (error) {
-    console.error('Forgot password error:', error);
-
-    return res.status(500).json({
-      error: 'Failed to reset password.',
-    });
-  }
+router.get('/me', authenticate, (req, res) => {
+  return res.json({
+    user: {
+      id: req.user.id,
+      name: req.user.name,
+      mobileNumber: req.user.mobileNumber,
+      role: req.user.role,
+    },
+  });
 });
 
 // ==============================
-// CHANGE PASSWORD
+// FORGOT PASSWORD (Secure Reset Request -> Admin Notification)
 // ==============================
 
-router.post('/change-password', async (req, res) => {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-
-  if (!token) {
-    return res.status(401).json({
-      error: 'Authentication required.',
-    });
-  }
-
+router.post('/forgot-password', forgotRateLimiter, async (req, res) => {
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const { currentPassword, newPassword } = req.body;
+    const { email } = req.body || {};
+    const cleanEmail = typeof email === 'string' ? email.trim() : '';
 
-    if (!newPassword || String(newPassword).length < 8) {
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({
-        error: 'New password must be at least 8 characters long.',
+        error: 'Please provide a valid registered email address.',
       });
     }
 
-    const user = await findUserById(decoded.id);
-    if (!user) {
-      return res.status(404).json({
-        error: 'User not found.',
-      });
-    }
-
-    // If currentPassword is provided, verify it against existing password
-    if (currentPassword && typeof currentPassword === 'string' && currentPassword.trim()) {
-      const isBcrypt = user.password && (user.password.startsWith('$2a$') || user.password.startsWith('$2b$'));
-      const isCurrentValid = isBcrypt
-        ? await bcrypt.compare(currentPassword, user.password)
-        : currentPassword === user.password;
-
-      if (!isCurrentValid) {
-        return res.status(400).json({
-          error: 'Current password is incorrect.',
+    const user = await findUserByEmail(cleanEmail);
+    if (user) {
+      try {
+        createChannelNotification({
+          channel: 'email',
+          senderId: user.id,
+          senderName: user.name || cleanEmail,
+          senderRole: user.role || 'employee',
+          recipientName: 'Admin',
+          title: `Password reset request from ${user.name || cleanEmail}`,
+          message: `${user.name || 'User'} (${cleanEmail}) requested a password reset. Please update their password in Employee Management (or verify out-of-band).`,
+          contactInfo: cleanEmail,
         });
+      } catch (notifErr) {
+        console.error('Failed to record password reset request notification:', notifErr);
       }
     }
 
-    const hashedPassword = await bcrypt.hash(String(newPassword), 10);
-    await updateUser(user.id, {
-      password: hashedPassword,
+    // Always return generic response to prevent account email enumeration
+    // and never overwrite credentials without verified OTP/admin action.
+    return res.json({
+      message:
+        'If an account matches that email, a password reset request has been sent to your RI-Desk administrator.',
     });
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    return res.status(500).json({ error: 'Failed to process password reset request.' });
+  }
+});
+
+// ==============================
+// CHANGE PASSWORD (Authenticated + Current Password Required)
+// ==============================
+
+router.post('/change-password', authenticate, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+
+    if (typeof currentPassword !== 'string' || !currentPassword.trim()) {
+      return res.status(400).json({
+        error: 'Current password is required.',
+      });
+    }
+
+    if (
+      typeof newPassword !== 'string' ||
+      newPassword.length < 8 ||
+      newPassword.length > 128
+    ) {
+      return res.status(400).json({
+        error: 'New password must be between 8 and 128 characters long.',
+      });
+    }
+
+    const user = await findUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const isBcrypt =
+      user.password &&
+      (user.password.startsWith('$2a$') || user.password.startsWith('$2b$'));
+    const isCurrentValid = isBcrypt
+      ? await bcrypt.compare(currentPassword, user.password)
+      : currentPassword === user.password;
+
+    if (!isCurrentValid) {
+      return res.status(400).json({
+        error: 'Current password is incorrect.',
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(String(newPassword), 10);
+    await updateUser(user.id, { password: hashedPassword });
 
     return res.json({
       message: 'Password changed successfully.',
     });
   } catch (error) {
-    if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
-      return res.status(401).json({
-        error: 'Invalid or expired token.',
-      });
-    }
     console.error('Change password error:', error);
-    return res.status(500).json({
-      error: 'Failed to change password.',
-    });
+    return res.status(500).json({ error: 'Failed to change password.' });
   }
 });
 

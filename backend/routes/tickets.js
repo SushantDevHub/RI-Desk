@@ -1,9 +1,5 @@
 
 import express from 'express';
-import jwt from 'jsonwebtoken';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 
 import {
   getAllTickets,
@@ -16,48 +12,11 @@ import {
 import { syncClientsWithTickets } from '../utils/clientStore.js';
 import { getAllUsers } from '../utils/userStore.js';
 import { addNotification } from '../utils/notificationStore.js';
+import { isSafeScreenshotDataUrl } from '../modules/tickets/ticketValidation.js';
+import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
-
-// --------------------------------------------------
-// Ticket storage path
-// --------------------------------------------------
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const ticketsFile = path.join(
-  __dirname,
-  '..',
-  'data',
-  'tickets.json'
-);
-
-// --------------------------------------------------
-// Authenticate user using JWT
-// --------------------------------------------------
-
-function authenticate(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ')
-    ? header.slice(7)
-    : null;
-
-  if (!token) {
-    return res.status(401).json({
-      error: 'Authentication required.',
-    });
-  }
-
-  try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
-  } catch (error) {
-    return res.status(401).json({
-      error: 'Invalid or expired token.',
-    });
-  }
-}
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const PRIORITY_ORDER = {
   high: 1,
@@ -324,20 +283,6 @@ function getOrSynthesizeLogs(ticket) {
 }
 
 // --------------------------------------------------
-// Allow only admins
-// --------------------------------------------------
-
-function requireAdmin(req, res, next) {
-  if (req.user?.role !== 'admin') {
-    return res.status(403).json({
-      error: 'Admin access required.',
-    });
-  }
-
-  next();
-}
-
-// --------------------------------------------------
 // GET /api/tickets
 // List tickets and statistics
 // --------------------------------------------------
@@ -363,10 +308,23 @@ router.get('/', authenticate, async (req, res) => {
       ).length,
     };
 
-    const sortedTickets = [...tickets].map((t) => ({
-      ...t,
-      logs: getOrSynthesizeLogs(t),
-    })).sort((a, b) => {
+    const sortedTickets = [...tickets]
+      .filter((t) => {
+        if (req.query.status && String(t.status) !== String(req.query.status)) return false;
+        if (req.query.priority && String(t.priority) !== String(req.query.priority)) return false;
+        if (
+          req.query.assignedToId &&
+          String(t.assignedToId ?? '') !== String(req.query.assignedToId)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((t) => ({
+        ...t,
+        logs: getOrSynthesizeLogs(t),
+      }))
+      .sort((a, b) => {
       const timeA = new Date(a.createdAt || 0).getTime();
       const timeB = new Date(b.createdAt || 0).getTime();
       if (!isNaN(timeA) && !isNaN(timeB) && timeB !== timeA) {
@@ -587,13 +545,35 @@ router.post('/', authenticate, async (req, res) => {
       ],
     });
 
-    const finalClient = String(client || customer || '').trim();
-    const finalClientMobile = String(clientMobile || customerMobile || '').trim();
-    const finalEmail = String(clientEmail || customerEmail || email || '').trim();
+    const finalClient = String(client || customer || '').trim().slice(0, 150);
+    const finalClientMobile = String(clientMobile || customerMobile || '').trim().slice(0, 32);
+    const finalEmail = String(clientEmail || customerEmail || email || '').trim().slice(0, 150);
+
+    if (finalEmail && !EMAIL_REGEX.test(finalEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid client email address.' });
+    }
+
+    const rawAmount = req.body.amount;
+    let parsedAmount = null;
+    if (rawAmount !== undefined && rawAmount !== null && String(rawAmount).trim() !== '') {
+      parsedAmount = Number(rawAmount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0 || parsedAmount > 100000000) {
+        return res.status(400).json({ error: 'Amount must be a valid non-negative number.' });
+      }
+    }
+
+    const rawScreenshot = typeof req.body.screenshot === 'string' && req.body.screenshot.trim()
+      ? req.body.screenshot.trim()
+      : null;
+    if (rawScreenshot && !isSafeScreenshotDataUrl(rawScreenshot)) {
+      return res.status(400).json({
+        error: 'Invalid attachment format. Only PNG, JPG, GIF, or WEBP image data URIs up to 5MB are allowed.',
+      });
+    }
 
     const ticketSubject =
       typeof subject === 'string' && subject.trim()
-        ? subject.trim()
+        ? subject.trim().slice(0, 200)
         : description && description.trim()
         ? description.trim().slice(0, 60)
         : `${capitalize(cleanedCategory)} Request`;
@@ -601,7 +581,7 @@ router.post('/', authenticate, async (req, res) => {
     const ticket = {
       id: `TKT-${nextNumber}`,
       subject: ticketSubject,
-      userType,
+      userType: 'client',
       client: finalClient,
       customer: finalClient,
       clientMobile: finalClientMobile,
@@ -622,11 +602,11 @@ router.post('/', authenticate, async (req, res) => {
       assignedEmployeeId: employee ? employee.id : null,
       isUnassigned: !Boolean(employee),
 
-      operator: req.body.operator || req.body.providerName || null,
-      providerName: req.body.providerName || req.body.operator || null,
-      transactionId: req.body.transactionId || null,
-      amount: req.body.amount ? Number(req.body.amount) : null,
-      screenshot: req.body.screenshot || null,
+      operator: (req.body.operator || req.body.providerName) ? String(req.body.operator || req.body.providerName).trim().slice(0, 150) : null,
+      providerName: (req.body.providerName || req.body.operator) ? String(req.body.providerName || req.body.operator).trim().slice(0, 150) : null,
+      transactionId: req.body.transactionId ? String(req.body.transactionId).trim().slice(0, 100) : null,
+      amount: parsedAmount,
+      screenshot: rawScreenshot,
 
       createdAt,
       updatedAt: createdAt,
@@ -682,7 +662,6 @@ router.post('/', authenticate, async (req, res) => {
 
 router.patch(
   '/:id/assign',
-  authenticate,
   requireAdmin,
   async (req, res) => {
     try {
@@ -841,6 +820,10 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
 
     if (!existing) {
       return res.status(404).json({ error: 'Ticket not found.' });
+    }
+
+    if (existing.status === 'resolved') {
+      return res.status(400).json({ error: 'Cannot transfer a resolved ticket.' });
     }
 
     const oldEmployeeName = existing.assignedTo || null;
@@ -1058,7 +1041,10 @@ router.patch('/:id', authenticate, async (req, res) => {
     if (clientEmail !== undefined || customerEmail !== undefined || email !== undefined) {
       const incomingEmail = clientEmail !== undefined ? clientEmail : customerEmail !== undefined ? customerEmail : email;
       const oldEmail = (existing.clientEmail || existing.customerEmail || existing.email || '').trim();
-      const newEmail = incomingEmail !== undefined ? String(incomingEmail).trim() : oldEmail;
+      const newEmail = incomingEmail !== undefined ? String(incomingEmail).trim().slice(0, 150) : oldEmail;
+      if (newEmail && !EMAIL_REGEX.test(newEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
       if (oldEmail !== newEmail) {
         changes.push({
           field: 'Email',
@@ -1072,16 +1058,29 @@ router.patch('/:id', authenticate, async (req, res) => {
     }
 
     if (userType !== undefined) {
-      updates.userType = userType;
+      updates.userType = 'client';
     }
 
     if (assignedToId !== undefined) {
-      if (
+      const requestedNorm =
         assignedToId === null ||
         assignedToId === '' ||
         assignedToId === 0 ||
         String(assignedToId).trim().toLowerCase() === 'unassigned'
-      ) {
+          ? ''
+          : String(assignedToId).trim();
+      const existingNorm =
+        existing.assignedToId === null || existing.assignedToId === undefined || existing.assignedToId === 0
+          ? ''
+          : String(existing.assignedToId).trim();
+
+      if (requestedNorm !== existingNorm && req.user.role !== 'admin') {
+        return res.status(403).json({
+          error: 'Only administrators can reassign tickets directly. Use Transfer to hand off tickets.',
+        });
+      }
+
+      if (!requestedNorm) {
         updates.assignedToId = null;
         updates.assignedTo = null;
         newAssignedTo = null;
@@ -1091,12 +1090,13 @@ router.patch('/:id', authenticate, async (req, res) => {
         const emp = allUsers.find(
           (u) => String(u.id) === String(assignedToId) && u.role === 'employee'
         );
-        if (emp) {
-          updates.assignedToId = emp.id;
-          updates.assignedTo = emp.name;
-          newAssignedTo = emp.name;
-          newIsAssigned = true;
+        if (!emp) {
+          return res.status(400).json({ error: 'Selected employee was not found.' });
         }
+        updates.assignedToId = emp.id;
+        updates.assignedTo = emp.name;
+        newAssignedTo = emp.name;
+        newIsAssigned = true;
       }
 
       if (newAssignedTo !== employeeName || newIsAssigned !== isAssigned) {
@@ -1365,6 +1365,17 @@ router.put('/:id', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Ticket not found.' });
     }
 
+    const requestedAssigneeNorm = employee ? String(employee.id) : '';
+    const existingAssigneeNorm =
+      existing.assignedToId !== null && existing.assignedToId !== undefined && existing.assignedToId !== 0
+        ? String(existing.assignedToId)
+        : '';
+    if (requestedAssigneeNorm !== existingAssigneeNorm && req.user.role !== 'admin') {
+      return res.status(403).json({
+        error: 'Only administrators can reassign tickets directly. Use Transfer to hand off tickets.',
+      });
+    }
+
     // Security constraint: Once a ticket is resolved, only admins can change its status
     if (
       existing.status === 'resolved' &&
@@ -1462,7 +1473,10 @@ router.put('/:id', authenticate, async (req, res) => {
 
     const incomingEmail = clientEmail !== undefined ? clientEmail : customerEmail !== undefined ? customerEmail : email;
     const oldEmail = (existing.clientEmail || existing.customerEmail || existing.email || '').trim();
-    const newEmail = incomingEmail !== undefined ? String(incomingEmail).trim() : oldEmail;
+    const newEmail = incomingEmail !== undefined ? String(incomingEmail).trim().slice(0, 150) : oldEmail;
+    if (newEmail && !EMAIL_REGEX.test(newEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid client email address.' });
+    }
     if (oldEmail !== newEmail) {
       changes.push({
         field: 'Email',

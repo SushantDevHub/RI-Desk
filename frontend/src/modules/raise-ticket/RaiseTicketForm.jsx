@@ -110,7 +110,11 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
 
   // Field change handler
   function handleChange(e) {
-    const { name, value } = e.target;
+    const { name } = e.target;
+    let value = e.target.value;
+    if (name === 'mobileNumber') {
+      value = value.replace(/\D/g, '').slice(0, 10);
+    }
 
     setFormData((prev) => ({
       ...prev,
@@ -209,9 +213,14 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
   // Client-side validation before hitting API
   function validateForm() {
     const errors = {};
+    const trimmedName = (formData.name || '').trim();
+    const trimmedSubject = (formData.subject || '').trim();
+    const trimmedDesc = (formData.description || '').trim();
 
-    if (!formData.name || formData.name.trim().length < 2) {
+    if (!trimmedName || trimmedName.length < 2) {
       errors.name = 'Please enter your client or company name (minimum 2 characters).';
+    } else if (trimmedName.length > 100) {
+      errors.name = 'Client name cannot exceed 100 characters.';
     }
 
     const cleanMobile = formData.mobileNumber.replace(/\D/g, '');
@@ -223,28 +232,39 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
 
     if (!formData.category) {
       errors.category = 'Please select a category.';
+    } else if (formData.category.trim().length > 75) {
+      errors.category = 'Category cannot exceed 75 characters.';
     }
 
-    if (!formData.subject || formData.subject.trim().length < 3) {
+    if (!trimmedSubject || trimmedSubject.length < 3) {
       errors.subject = 'Subject is required (minimum 3 characters).';
+    } else if (trimmedSubject.length > 150) {
+      errors.subject = 'Subject cannot exceed 150 characters.';
     }
 
-    if (!formData.description || formData.description.trim().length < 5) {
+    if (!trimmedDesc || trimmedDesc.length < 5) {
       errors.description = 'Please provide a detailed description (minimum 5 characters).';
-    } else if (formData.description.length > DESCRIPTION_MAX_LENGTH) {
+    } else if (trimmedDesc.length > DESCRIPTION_MAX_LENGTH) {
       errors.description = `Description cannot exceed ${DESCRIPTION_MAX_LENGTH} characters.`;
     }
 
     // Conditional transaction validation
     if (showTxnFields) {
-      if (!formData.transactionId || formData.transactionId.trim().length === 0) {
+      const cleanTxn = (formData.transactionId || '').trim();
+      if (!cleanTxn) {
         errors.transactionId = 'Transaction ID / UTR is required for this category.';
+      } else if (cleanTxn.length > 100) {
+        errors.transactionId = 'Transaction ID cannot exceed 100 characters.';
       }
+
+      const numAmt = Number(formData.amount);
       if (
         formData.amount === undefined ||
         formData.amount === null ||
         formData.amount === '' ||
-        Number(formData.amount) <= 0
+        !Number.isFinite(numAmt) ||
+        numAmt <= 0 ||
+        numAmt > 100000000
       ) {
         errors.amount = 'Please enter a valid transaction amount greater than ₹0.';
       }
@@ -255,10 +275,11 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       if (!formData.provider || !formData.provider.trim()) {
         errors.provider = `Please select a ${providerConfig?.label?.toLowerCase() || 'provider'}.`;
       } else if (formData.provider === 'Other') {
-        if (!formData.customProvider || !formData.customProvider.trim()) {
+        const cleanCustom = (formData.customProvider || '').trim();
+        if (!cleanCustom) {
           errors.customProvider = 'Please enter your provider / board name.';
-        } else if (formData.customProvider.trim().length < 2) {
-          errors.customProvider = 'Provider name must be at least 2 characters.';
+        } else if (cleanCustom.length < 2 || cleanCustom.length > 150) {
+          errors.customProvider = 'Provider name must be between 2 and 150 characters.';
         }
       }
     } else if (showTxnFields) {

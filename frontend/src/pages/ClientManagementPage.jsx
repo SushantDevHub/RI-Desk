@@ -7,6 +7,11 @@ import {
   downloadClientTemplate,
   exportClientsSpreadsheet,
 } from '../utils/clientImportParser.js';
+import {
+  sanitizeDigits,
+  validateClientForm,
+  firstErrorMessage,
+} from '../utils/formValidation.js';
 import './ClientManagementPage.css';
 import './TicketManagementPage.css';
 
@@ -191,6 +196,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
   const [customFeatureInput, setCustomFeatureInput] = useState('');
   const [showCustomFeature, setShowCustomFeature] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -276,6 +282,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
     setCustomFeatureInput('');
     setShowCustomFeature(false);
     setFormError('');
+    setFieldErrors({});
     setDialogOpen(true);
   }
 
@@ -306,11 +313,20 @@ export default function ClientManagementPage({ isAdmin = true }) {
     setCustomFeatureInput('');
     setShowCustomFeature(false);
     setFormError('');
+    setFieldErrors({});
     setDialogOpen(true);
   }
 
   function handleFormChange(field, value) {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    let nextVal = value;
+    if (field === 'mobileNumber' || field === 'whatsappNumber') {
+      nextVal = sanitizeDigits(value, 15);
+    }
+    setForm((prev) => ({ ...prev, [field]: nextVal }));
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+    if (formError) setFormError('');
   }
 
   function handleSameAsMobile() {
@@ -383,22 +399,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
     e.preventDefault();
     setFormError('');
 
+    const errs = validateClientForm(form);
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setFormError(firstErrorMessage(errs));
+      return;
+    }
+    setFieldErrors({});
+
     const trimmedName = form.name.trim();
     const trimmedCompany = form.companyName.trim();
     const trimmedMobile = form.mobileNumber.trim();
-
-    if (!trimmedName) {
-      setFormError('Contact person name is required.');
-      return;
-    }
-    if (!trimmedCompany) {
-      setFormError('Company name is required.');
-      return;
-    }
-    if (!trimmedMobile) {
-      setFormError('Mobile number is required.');
-      return;
-    }
 
     try {
       setSaving(true);
@@ -1656,7 +1667,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
               </button>
             </div>
 
-            <form onSubmit={handleSaveClient} className="client-modal-form">
+            <form onSubmit={handleSaveClient} className="client-modal-form" noValidate>
               {formError && (
                 <div className="client-form-error" role="alert">
                   {formError}
@@ -1672,11 +1683,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <input
                     id="client-company-name"
                     type="text"
+                    maxLength={150}
+                    className={fieldErrors.companyName ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.companyName)}
                     required
                     placeholder="e.g. Acme Corp"
                     value={form.companyName}
                     onChange={(e) => handleFormChange('companyName', e.target.value)}
                   />
+                  {fieldErrors.companyName && (
+                    <span className="ri-field-error">{fieldErrors.companyName}</span>
+                  )}
                 </div>
 
                 <div className="client-form-field">
@@ -1686,11 +1703,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <input
                     id="client-contact-name"
                     type="text"
+                    maxLength={150}
+                    className={fieldErrors.name ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.name)}
                     required
                     placeholder="e.g. Rahul Sharma"
                     value={form.name}
                     onChange={(e) => handleFormChange('name', e.target.value)}
                   />
+                  {fieldErrors.name && (
+                    <span className="ri-field-error">{fieldErrors.name}</span>
+                  )}
                 </div>
               </div>
 
@@ -1703,11 +1726,18 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <input
                     id="client-mobile"
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={15}
+                    className={fieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.mobileNumber)}
                     required
                     placeholder="e.g. 9823456789"
                     value={form.mobileNumber}
                     onChange={(e) => handleFormChange('mobileNumber', e.target.value)}
                   />
+                  {fieldErrors.mobileNumber && (
+                    <span className="ri-field-error">{fieldErrors.mobileNumber}</span>
+                  )}
                 </div>
 
                 <div className="client-form-field">
@@ -1723,10 +1753,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <input
                     id="client-whatsapp"
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={15}
+                    className={fieldErrors.whatsappNumber ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.whatsappNumber)}
                     placeholder="e.g. 9823456789"
                     value={form.whatsappNumber}
                     onChange={(e) => handleFormChange('whatsappNumber', e.target.value)}
                   />
+                  {fieldErrors.whatsappNumber && (
+                    <span className="ri-field-error">{fieldErrors.whatsappNumber}</span>
+                  )}
                 </div>
               </div>
 
@@ -1737,10 +1774,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <input
                     id="client-email"
                     type="email"
+                    maxLength={150}
+                    className={fieldErrors.email ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.email)}
                     placeholder="e.g. contact@company.com"
                     value={form.email}
                     onChange={(e) => handleFormChange('email', e.target.value)}
                   />
+                  {fieldErrors.email && (
+                    <span className="ri-field-error">{fieldErrors.email}</span>
+                  )}
                 </div>
 
                 <div className="client-form-field">
@@ -1748,10 +1791,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <input
                     id="client-website"
                     type="url"
+                    maxLength={500}
+                    className={fieldErrors.website ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.website)}
                     placeholder="e.g. https://company.com"
                     value={form.website}
                     onChange={(e) => handleFormChange('website', e.target.value)}
                   />
+                  {fieldErrors.website && (
+                    <span className="ri-field-error">{fieldErrors.website}</span>
+                  )}
                 </div>
               </div>
 
@@ -1762,10 +1811,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <input
                     id="client-city-state"
                     type="text"
+                    maxLength={150}
+                    className={fieldErrors.cityState ? 'ri-input-invalid' : ''}
                     placeholder="e.g. Noida, Uttar Pradesh"
                     value={form.cityState}
                     onChange={(e) => handleFormChange('cityState', e.target.value)}
                   />
+                  {fieldErrors.cityState && (
+                    <span className="ri-field-error">{fieldErrors.cityState}</span>
+                  )}
                 </div>
 
                 <div className="client-form-field">
@@ -1776,11 +1830,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     id="client-monthly-rental"
                     type="number"
                     min="0"
+                    max="100000000"
                     step="500"
+                    className={fieldErrors.monthlyRental ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.monthlyRental)}
                     placeholder="e.g. 18500"
                     value={form.monthlyRental}
                     onChange={(e) => handleFormChange('monthlyRental', e.target.value)}
                   />
+                  {fieldErrors.monthlyRental && (
+                    <span className="ri-field-error">{fieldErrors.monthlyRental}</span>
+                  )}
                 </div>
               </div>
 
@@ -1790,10 +1850,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 <input
                   id="client-address"
                   type="text"
+                  maxLength={500}
+                  className={fieldErrors.address ? 'ri-input-invalid' : ''}
                   placeholder="e.g. 4th Floor, Infinity Tower, Sector 62"
                   value={form.address}
                   onChange={(e) => handleFormChange('address', e.target.value)}
                 />
+                {fieldErrors.address && (
+                  <span className="ri-field-error">{fieldErrors.address}</span>
+                )}
               </div>
 
               {/* Client Status Dropdown */}
@@ -1821,7 +1886,8 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   </label>
                   <select
                     id="client-services-select"
-                    className="client-form-select"
+                    className={`client-form-select ${fieldErrors.services ? 'ri-input-invalid' : ''}`}
+                    aria-invalid={Boolean(fieldErrors.services)}
                     value={Array.isArray(form.services) && form.services.length > 0 ? form.services[0] : ''}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1829,6 +1895,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                         ...prev,
                         services: val ? [val] : [],
                       }));
+                      if (fieldErrors.services) setFieldErrors((prev) => ({ ...prev, services: '' }));
                     }}
                     required
                   >
@@ -1839,6 +1906,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       </option>
                     ))}
                   </select>
+                  {fieldErrors.services && (
+                    <span className="ri-field-error">{fieldErrors.services}</span>
+                  )}
                 </div>
 
                 {/* ── Features Dropdown (WhatsApp, Email, Custom) ── */}
@@ -2107,22 +2177,37 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <div className="client-view-field">
                     <span className="client-field-label">Website</span>
                     <span className="client-field-value">
-                      {viewingClient.website ? (
-                        <a
-                          href={
-                            viewingClient.website.startsWith('http')
-                              ? viewingClient.website
-                              : `https://${viewingClient.website}`
+                      {(() => {
+                        const rawSite = String(viewingClient.website || '').trim();
+                        if (!rawSite) return '—';
+                        const lower = rawSite.toLowerCase();
+                        if (
+                          lower.startsWith('javascript:') ||
+                          lower.startsWith('data:') ||
+                          lower.startsWith('vbscript:')
+                        ) {
+                          return rawSite;
+                        }
+                        const candidate = /^https?:\/\//i.test(rawSite) ? rawSite : `https://${rawSite}`;
+                        try {
+                          const parsed = new URL(candidate);
+                          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+                            return rawSite;
                           }
-                          target="_blank"
-                          rel="noreferrer"
-                          className="client-link"
-                        >
-                          {viewingClient.website} ↗
-                        </a>
-                      ) : (
-                        '—'
-                      )}
+                          return (
+                            <a
+                              href={parsed.toString()}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="client-link"
+                            >
+                              {rawSite} ↗
+                            </a>
+                          );
+                        } catch {
+                          return rawSite;
+                        }
+                      })()}
                     </span>
                   </div>
                 </div>

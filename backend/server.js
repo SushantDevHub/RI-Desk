@@ -21,8 +21,19 @@ app.disable('x-powered-by');
 const PORT = process.env.PORT || 4000;
 
 // Respect X-Forwarded-For behind reverse proxies (Nginx, Cloudflare, Render, etc.)
-// so rateLimiter.js identifies real visitor IPs instead of the proxy IP.
 app.set('trust proxy', 1);
+
+// HTTP Security Headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  next();
+});
 
 const allowedOrigins = (
   process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173'
@@ -34,17 +45,30 @@ const allowedOrigins = (
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow requests without an Origin header (e.g. PHP server cURL, curl, health checks)
-      // or explicitly listed browser origins.
-      if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin.replace(/\/+$/, ''))) {
+      if (
+        !origin ||
+        allowedOrigins.includes('*') ||
+        allowedOrigins.includes(origin.replace(/\/+$/, ''))
+      ) {
         return callback(null, true);
       }
-      return callback(new Error(`Origin ${origin} not allowed by CORS`));
+      const corsErr = new Error('Origin not allowed by CORS');
+      corsErr.status = 403;
+      return callback(corsErr);
     },
     credentials: true,
   })
 );
-app.use(express.json({ limit: '10mb' }));
+
+// Scoped JSON payload limits (8mb for ticket screenshots, 5mb for bulk imports, 256kb default)
+const largeTicketJson = express.json({ limit: '8mb' });
+const mediumBulkJson = express.json({ limit: '5mb' });
+const defaultJson = express.json({ limit: '256kb' });
+
+app.use('/api/tickets', largeTicketJson);
+app.use('/api/clients/bulk', mediumBulkJson);
+app.use(defaultJson);
+
 app.use('/api/tickets', raiseTicketRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/tickets', ticketsRoutes);
@@ -54,24 +78,41 @@ app.use('/api/clients', clientsRoutes);
 app.use('/api/announcements', announcementsRoutes);
 app.use('/api/notifications', notificationsRoutes);
 
-// Health check endpoint with database status
+// Health check endpoint with database status (without leaking internal host/IP)
 app.get('/api/health', (req, res) => {
   const isDbConnected = isDatabaseConnected();
   const dbInfo = getDbConfigInfo();
   return res.json({
     status: 'ok',
     database: isDbConnected ? 'connected' : 'disconnected',
-    databaseHost: isDbConnected ? `${dbInfo.host}:${dbInfo.port}` : null,
     databaseName: isDbConnected ? dbInfo.database : null,
     storageMode: isDbConnected ? 'mysql' : 'json-fallback',
     timestamp: new Date().toISOString(),
   });
 });
 
-/**
- * Connect to MySQL first, then start Express server.
- * Handles database connection errors properly.
- */
+// Unknown API routes -> JSON 404
+app.use('/api', (req, res) => {
+  return res.status(404).json({ error: 'API endpoint not found.' });
+});
+
+// Centralized Express error handler (prevents stack trace/HTML leaks)
+app.use((err, req, res, next) => {
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request payload is too large.' });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
+  }
+  if (err?.status === 403) {
+    return res.status(403).json({ error: err.message || 'Forbidden.' });
+  }
+  console.error('Unhandled API error:', err);
+  return res.status(err?.status || 500).json({
+    error: 'Internal server error.',
+  });
+});
+
 async function startServer() {
   try {
     console.log('[Startup] Initializing MySQL database connection...');
@@ -85,7 +126,6 @@ async function startServer() {
       console.log(`Auth API (JWT) listening on http://localhost:${PORT}`);
     });
 
-    // Graceful shutdown
     process.on('SIGTERM', async () => {
       console.log('SIGTERM signal received. Closing HTTP server and MySQL pool...');
       server.close(async () => {
