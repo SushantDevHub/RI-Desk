@@ -1,9 +1,118 @@
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const MOBILE_10_REGEX = /^\d{10}$/;
+export const AADHAAR_REGEX = /^\d{12}$/;
+export const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+export const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+export function sanitizeAlphanumericUpper(value, maxLength = 15) {
+  return String(value ?? '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, maxLength);
+}
 
 export function firstErrorMessage(errors = {}) {
   const vals = Object.values(errors).filter(Boolean);
   return vals.length > 0 ? vals[0] : '';
+}
+
+export function isDeleteConfirmMatched(value) {
+  return String(value ?? '').trim().toLowerCase() === 'delete';
+}
+
+export const INDIA_STATES = [
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+];
+
+export function normalizeStateName(value = '') {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/\s*&\s*/g, ' and ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export const CLIENT_STATUS_OPTIONS = [
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+  { value: 'suspended', label: 'Suspended' },
+  { value: 'terminated', label: 'Terminated' },
+];
+
+const VALID_CLIENT_STATUS_SET = new Set(CLIENT_STATUS_OPTIONS.map((o) => o.value));
+
+export function normalizeClientStatus(value) {
+  const norm = String(value || 'active').trim().toLowerCase();
+  return VALID_CLIENT_STATUS_SET.has(norm) ? norm : 'active';
+}
+
+export function getClientStatusLabel(value) {
+  const norm = normalizeClientStatus(value);
+  return (
+    CLIENT_STATUS_OPTIONS.find((opt) => opt.value === norm)?.label || 'Active'
+  );
+}
+
+export function toggleSelectionItem(list = [], item) {
+  const current = Array.isArray(list) ? list : [];
+  const val = String(item || '').trim();
+  if (!val) return current;
+  return current.includes(val)
+    ? current.filter((entry) => entry !== val)
+    : [...current, val];
+}
+
+export function matchesClientSearch(client = {}, query = '', formattedRegDate = '') {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return true;
+
+  const searchableValues = [
+    client.id,
+    client.companyName,
+    client.name,
+    client.mobileNumber,
+    client.whatsappNumber,
+    client.email,
+    client.website,
+    client.address,
+    client.monthlyRental,
+    client.registrationDate,
+    formattedRegDate,
+    client.aadhaarNumber,
+    client.panNumber,
+    client.gstNumber,
+  ];
+
+  return searchableValues.some((val) =>
+    String(val ?? '').toLowerCase().includes(q)
+  );
 }
 
 export function sanitizeDigits(value, maxLength = 15) {
@@ -15,6 +124,51 @@ export function sanitizeDigits(value, maxLength = 15) {
 export function isValidEmail(value) {
   const s = String(value || '').trim();
   return s.length > 0 && s.length <= 150 && EMAIL_REGEX.test(s);
+}
+
+export function splitCityState(cityState = '') {
+  const raw = String(cityState || '').trim();
+  if (!raw) {
+    return { city: '', state: '' };
+  }
+  const commaIdx = raw.indexOf(',');
+  if (commaIdx === -1) {
+    return { city: raw, state: '' };
+  }
+  return {
+    city: raw.slice(0, commaIdx).trim(),
+    state: raw.slice(commaIdx + 1).trim(),
+  };
+}
+
+export function extractClientState(cityState = '') {
+  const raw = String(cityState || '').trim();
+  if (!raw) return '';
+  const commaIdx = raw.indexOf(',');
+  return commaIdx === -1 ? raw : raw.slice(commaIdx + 1).trim();
+}
+
+export function joinCityState(city = '', state = '') {
+  const cleanCity = String(city || '').trim();
+  const cleanState = String(state || '').trim();
+  if (cleanCity && cleanState) {
+    return `${cleanCity}, ${cleanState}`;
+  }
+  return cleanCity || cleanState;
+}
+
+export function isValidCalendarDate(value) {
+  const s = String(value || '').trim();
+  if (!s) return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [year, month, day] = s.split('-').map(Number);
+  if (year < 1900 || year > 2100) return false;
+  const d = new Date(year, month - 1, day);
+  return (
+    d.getFullYear() === year &&
+    d.getMonth() + 1 === month &&
+    d.getDate() === day
+  );
 }
 
 export function isValidWebsiteUrl(value) {
@@ -167,10 +321,14 @@ export function validateClientForm(data = {}) {
   const mobileRaw = String(data.mobileNumber || '').trim();
   const mobileDigits = mobileRaw.replace(/\D/g, '');
   const waRaw = String(data.whatsappNumber || '').trim();
-  const waDigits = waRaw.replace(/\D/g, '');
   const email = String(data.email || '').trim();
   const website = String(data.website || '').trim();
-  const cityState = String(data.cityState || '').trim();
+  const city = String(data.city || '').trim();
+  const state = String(data.state || '').trim();
+  const cityState =
+    data.city !== undefined || data.state !== undefined
+      ? joinCityState(city, state)
+      : String(data.cityState || '').trim();
   const address = String(data.address || '').trim();
   const services = Array.isArray(data.services) ? data.services.filter(Boolean) : [];
 
@@ -192,8 +350,8 @@ export function validateClientForm(data = {}) {
     errors.mobileNumber = 'Enter a valid mobile number (7–15 digits).';
   }
 
-  if (waRaw && (waDigits.length < 7 || waDigits.length > 15)) {
-    errors.whatsappNumber = 'WhatsApp number must contain 7–15 digits.';
+  if (waRaw && !MOBILE_10_REGEX.test(waRaw)) {
+    errors.whatsappNumber = 'Enter a valid 10-digit WhatsApp number.';
   }
 
   if (email && !isValidEmail(email)) {
@@ -202,6 +360,14 @@ export function validateClientForm(data = {}) {
 
   if (website && !isValidWebsiteUrl(website)) {
     errors.website = 'Enter a valid website URL (e.g. https://company.com).';
+  }
+
+  if (city.length > 74) {
+    errors.city = 'City cannot exceed 74 characters.';
+  }
+
+  if (state.length > 74) {
+    errors.state = 'State cannot exceed 74 characters.';
   }
 
   if (cityState.length > 150) {
@@ -221,6 +387,31 @@ export function validateClientForm(data = {}) {
     if (!Number.isFinite(rental) || rental < 0 || rental > 100000000) {
       errors.monthlyRental = 'Monthly rental must be a valid amount between ₹0 and ₹10,00,00,000.';
     }
+  }
+
+  if (
+    data.registrationDate !== undefined &&
+    data.registrationDate !== null &&
+    String(data.registrationDate).trim() !== '' &&
+    !isValidCalendarDate(data.registrationDate)
+  ) {
+    errors.registrationDate = 'Please enter a valid registration date.';
+  }
+
+  const aadhaarRaw = String(data.aadhaarNumber || '').trim();
+  const panRaw = String(data.panNumber || '').trim().toUpperCase();
+  const gstRaw = String(data.gstNumber || '').trim().toUpperCase();
+
+  if (aadhaarRaw && !AADHAAR_REGEX.test(aadhaarRaw)) {
+    errors.aadhaarNumber = 'Enter a valid 12-digit Aadhaar number.';
+  }
+
+  if (panRaw && !PAN_REGEX.test(panRaw)) {
+    errors.panNumber = 'Enter a valid 10-character PAN number (e.g. ABCDE1234F).';
+  }
+
+  if (gstRaw && !GST_REGEX.test(gstRaw)) {
+    errors.gstNumber = 'Enter a valid 15-character GST number (e.g. 24ABCDE1234F1Z5).';
   }
 
   if (services.length === 0) {

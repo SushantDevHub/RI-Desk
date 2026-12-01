@@ -18,11 +18,13 @@ import TicketLogsDialog from '../components/TicketLogsDialog.jsx';
 import TransferTicketDialog from '../components/TransferTicketDialog.jsx';
 import AskAdminDialog from '../components/AskAdminDialog.jsx';
 import AskEmployeeDialog from '../components/AskEmployeeDialog.jsx';
+import DeleteConfirmDialog from '../components/DeleteConfirmDialog.jsx';
 import {
   validateTicketFields,
   validateChangePasswordForm,
   firstErrorMessage,
 } from '../utils/formValidation.js';
+import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 
 const EmployeeListPage = lazy(() => import('./EmployeeListPage.jsx'));
 const CreateEmployeePage = lazy(() => import('./CreateEmployeePage.jsx'));
@@ -1850,89 +1852,75 @@ export default function DashboardPage({
                   </td>
 
                   <td className="ticket-actions-cell" style={{ textAlign: 'center' }}>
-                    <div className="ticket-row-actions" style={{ justifyContent: 'center' }}>
-                      {/* Column 1: View & Transfer History (Log) */}
-                      <div className="ticket-action-col">
+                    <div className="ticket-row-actions">
+                      {/* 1. View (Transfer History / Logs) */}
+                      <button
+                        type="button"
+                        className="ticket-icon-button ticket-log-icon"
+                        title="View Transfer History"
+                        aria-label={`View transfer history for ticket ${ticket.id}`}
+                        onClick={() => setViewingLogsTicket(ticket)}
+                      >
+                        <TicketIcon type="view" />
+                      </button>
+
+                      {/* 2. Edit */}
+                      <button
+                        type="button"
+                        className="ticket-icon-button ticket-edit-icon"
+                        title="Edit ticket"
+                        aria-label={`Edit ticket ${ticket.id}`}
+                        onClick={() => openEditTicket(ticket)}
+                      >
+                        <TicketIcon type="edit" />
+                      </button>
+
+                      {/* 3. Transfer (Employees only) */}
+                      {!isAdmin && (
                         <button
                           type="button"
-                          className="ticket-icon-button ticket-view-icon"
-                          title="View ticket details"
-                          aria-label={`View ticket ${ticket.id} details`}
-                          onClick={() => setViewingTicket(ticket)}
+                          className="ticket-icon-button ticket-transfer-icon"
+                          title="Transfer To"
+                          aria-label={`Transfer ticket ${ticket.id} to another employee`}
+                          onClick={() => setTransferringTicket(ticket)}
                         >
-                          <TicketIcon type="view" />
+                          <TicketIcon type="transfer" />
                         </button>
+                      )}
 
+                      {/* 4. Query / Communication */}
+                      {!isAdmin ? (
                         <button
                           type="button"
-                          className="ticket-icon-button ticket-log-icon"
-                          title="View Transfer History"
-                          aria-label={`View transfer history for ticket ${ticket.id}`}
-                          onClick={() => setViewingLogsTicket(ticket)}
+                          className="ticket-icon-button ticket-ask-admin-icon"
+                          title="Ask Admin for Help"
+                          aria-label={`Ask admin for help on ticket ${ticket.id}`}
+                          onClick={() => setAskAdminTicket(ticket)}
                         >
-                          <TicketIcon type="log" />
+                          <TicketIcon type="ask-admin" />
                         </button>
-                      </div>
-
-                      {/* Column 2: Edit & Delete */}
-                      <div className="ticket-action-col">
+                      ) : (
                         <button
                           type="button"
-                          className="ticket-icon-button ticket-edit-icon"
-                          title="Edit ticket"
-                          aria-label={`Edit ticket ${ticket.id}`}
-                          onClick={() => openEditTicket(ticket)}
+                          className="ticket-icon-button ticket-ask-employee-icon"
+                          title="Ask Employee / Query"
+                          aria-label={`Ask employee on ticket ${ticket.id}`}
+                          onClick={() => setAskEmployeeTicket(ticket)}
                         >
-                          <TicketIcon type="edit" />
+                          <TicketIcon type="ask-admin" />
                         </button>
+                      )}
 
-                        <button
-                          type="button"
-                          className="ticket-icon-button ticket-delete-icon"
-                          title="Delete ticket"
-                          aria-label={`Delete ticket ${ticket.id}`}
-                          onClick={() => openDeleteTicket(ticket)}
-                        >
-                          <TicketIcon type="delete" />
-                        </button>
-                      </div>
-
-                      {/* Column 3: Query & Transfer */}
-                      <div className="ticket-action-col">
-                        {!isAdmin ? (
-                          <button
-                            type="button"
-                            className="ticket-icon-button ticket-ask-admin-icon"
-                            title="Ask Admin for Help"
-                            aria-label={`Ask admin for help on ticket ${ticket.id}`}
-                            onClick={() => setAskAdminTicket(ticket)}
-                          >
-                            <TicketIcon type="ask-admin" />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="ticket-icon-button ticket-ask-employee-icon"
-                            title="Ask Employee / Query"
-                            aria-label={`Ask employee on ticket ${ticket.id}`}
-                            onClick={() => setAskEmployeeTicket(ticket)}
-                          >
-                            <TicketIcon type="ask-admin" />
-                          </button>
-                        )}
-
-                        {!isAdmin && (
-                          <button
-                            type="button"
-                            className="ticket-icon-button ticket-transfer-icon"
-                            title="Transfer To"
-                            aria-label={`Transfer ticket ${ticket.id} to another employee`}
-                            onClick={() => setTransferringTicket(ticket)}
-                          >
-                            <TicketIcon type="transfer" />
-                          </button>
-                        )}
-                      </div>
+                      {/* 5. Delete (destructive action last) */}
+                      <button
+                        type="button"
+                        className="ticket-icon-button ticket-delete-icon"
+                        title="Delete ticket"
+                        aria-label={`Delete ticket ${ticket.id}`}
+                        onClick={() => openDeleteTicket(ticket)}
+                      >
+                        <TicketIcon type="delete" />
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -3584,7 +3572,7 @@ export default function DashboardPage({
               </div>
             )}
 
-            <form onSubmit={handleUpdateTicket} noValidate>
+            <form onSubmit={handleUpdateTicket} onKeyDown={handleFormEnterKeyDown} noValidate>
               <TicketFormFields
                 idPrefix="db-edit"
                 values={editingTicket}
@@ -3621,53 +3609,22 @@ export default function DashboardPage({
           DELETE CONFIRMATION DIALOG
       ═══════════════════════════════════════ */}
       {ticketToDelete && (
-        <div className="ticket-dialog-overlay" onClick={closeDeleteTicket}>
-          <section
-            className="ticket-delete-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dashboard-delete-ticket-title"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="ticket-delete-symbol">
-              <TicketIcon type="delete" />
-            </div>
-
-            <h2 id="dashboard-delete-ticket-title">Delete Ticket?</h2>
-
-            <p>
-              Are you sure you want to delete ticket{' '}
-              <strong>#{ticketToDelete.id}</strong>?{' '}
-              This action cannot be undone.
-            </p>
-
-            {deleteActionError && (
-              <div className="ticket-dialog-error" role="alert">
-                {deleteActionError}
-              </div>
-            )}
-
-            <div className="ticket-dialog-actions">
-              <button
-                type="button"
-                className="ticket-cancel-button"
-                onClick={closeDeleteTicket}
-                disabled={deletingTicket}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                className="ticket-confirm-delete"
-                onClick={handleDeleteTicket}
-                disabled={deletingTicket}
-              >
-                {deletingTicket ? 'Deleting...' : 'Yes, Delete'}
-              </button>
-            </div>
-          </section>
-        </div>
+        <DeleteConfirmDialog
+          open
+          titleId="dashboard-delete-ticket-title"
+          title="Delete Ticket?"
+          icon={<TicketIcon type="delete" />}
+          error={deleteActionError}
+          loading={deletingTicket}
+          onCancel={closeDeleteTicket}
+          onConfirm={handleDeleteTicket}
+        >
+          <p>
+            Are you sure you want to delete ticket{' '}
+            <strong>#{ticketToDelete.id}</strong>?{' '}
+            This action cannot be undone.
+          </p>
+        </DeleteConfirmDialog>
       )}
       {/* ═══════════════════════════════════════
           CHANGE PASSWORD POP-UP DIALOG
@@ -3725,7 +3682,7 @@ export default function DashboardPage({
               </button>
             </div>
 
-            <form onSubmit={handleChangePassword} className="pwd-dialog-form" noValidate>
+            <form onSubmit={handleChangePassword} onKeyDown={handleFormEnterKeyDown} className="pwd-dialog-form" noValidate>
               {passwordError && (
                 <div className="pwd-dialog-notice error" role="alert">
                   {passwordError}

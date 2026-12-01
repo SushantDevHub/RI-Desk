@@ -933,6 +933,7 @@
 
 .ticket-row-actions {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -1180,7 +1181,7 @@
   cursor: pointer;
 }
 
-.ticket-confirm-delete:hover {
+.ticket-confirm-delete:hover:not(:disabled) {
   background: #b91c1c;
 }
 
@@ -2153,22 +2154,6 @@
   background: #d1fae5;
   border-color: #6ee7b7;
   color: #047857;
-}
-
-.ticket-log-l-symbol {
-  font-family: 'IBM Plex Mono', monospace, -apple-system, BlinkMacSystemFont, sans-serif;
-  font-weight: 700;
-  font-size: 14.5px;
-  line-height: 1;
-  color: #2b24b7;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  user-select: none;
-}
-
-.ticket-log-icon:hover .ticket-log-l-symbol {
-  color: #3730a3;
 }
 
 /* ── Rows Filter Bar & Pagination ── */

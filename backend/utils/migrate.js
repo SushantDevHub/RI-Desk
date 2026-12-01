@@ -148,9 +148,10 @@ export async function migrateFromJSON() {
           const [res] = await pool.execute(
             `INSERT IGNORE INTO clients
               (id, name, companyName, address, website, mobileNumber, email, whatsappNumber,
-               cityState, monthlyRental, services, features, servicesFeatures, status,
+               cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
+               services, features, servicesFeatures, status,
                createdBy, ticketCount, tickets, createdAt, updatedAt)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               String(c.id),
               String(c.name || ''),
@@ -162,10 +163,18 @@ export async function migrateFromJSON() {
               String(c.whatsappNumber || ''),
               String(c.cityState || ''),
               Number.isFinite(Number(c.monthlyRental)) ? Number(c.monthlyRental) : 0,
+              String(c.registrationDate || ''),
+              String(c.aadhaarNumber || ''),
+              String(c.panNumber || ''),
+              String(c.gstNumber || ''),
               serializeJson(c.services, []),
               serializeJson(c.features, []),
               serializeJson(c.servicesFeatures, []),
-              c.status === 'inactive' ? 'inactive' : 'active',
+              ['active', 'inactive', 'suspended', 'terminated'].includes(
+                String(c.status || '').trim().toLowerCase()
+              )
+                ? String(c.status).trim().toLowerCase()
+                : 'active',
               String(c.createdBy || 'Admin User'),
               Number.isFinite(Number(c.ticketCount)) ? Number(c.ticketCount) : 0,
               serializeJson(c.tickets, []),

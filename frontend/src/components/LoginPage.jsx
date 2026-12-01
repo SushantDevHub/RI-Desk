@@ -7,6 +7,7 @@ import {
   validateForgotPasswordForm,
   firstErrorMessage,
 } from '../utils/formValidation.js';
+import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import '../styles/base.css';
 import '../styles/login.css';
 
@@ -159,7 +160,7 @@ export default function LoginPage({ onLogin, error, loading }) {
               )}
 
               {/* ── Login Form ── */}
-              <form onSubmit={handleLoginSubmit} className="ri-login-form" noValidate>
+              <form onSubmit={handleLoginSubmit} onKeyDown={handleFormEnterKeyDown} className="ri-login-form" noValidate>
                 {/* Mobile No Input */}
                 <div className="ri-field-wrap">
                   <input
@@ -321,7 +322,7 @@ export default function LoginPage({ onLogin, error, loading }) {
                 </div>
               )}
 
-              <form onSubmit={handleForgotSubmit} className="ri-login-form" noValidate>
+              <form onSubmit={handleForgotSubmit} onKeyDown={handleFormEnterKeyDown} className="ri-login-form" noValidate>
                 <div className="ri-field-wrap">
                   <input
                     id="forgot-email"

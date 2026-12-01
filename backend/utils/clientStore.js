@@ -62,6 +62,18 @@ function toIsoString(val, fallback = null) {
   return String(val);
 }
 
+export const VALID_CLIENT_STATUSES = new Set([
+  'active',
+  'inactive',
+  'suspended',
+  'terminated',
+]);
+
+export function normalizeClientStatus(value) {
+  const norm = String(value || 'active').trim().toLowerCase();
+  return VALID_CLIENT_STATUSES.has(norm) ? norm : 'active';
+}
+
 function mapClientRow(row) {
   if (!row) return null;
   return {
@@ -75,10 +87,14 @@ function mapClientRow(row) {
     whatsappNumber: row.whatsappNumber || '',
     cityState: row.cityState || '',
     monthlyRental: Number.isFinite(Number(row.monthlyRental)) ? Number(row.monthlyRental) : 0,
+    registrationDate: row.registrationDate || '',
+    aadhaarNumber: row.aadhaarNumber || '',
+    panNumber: row.panNumber || '',
+    gstNumber: row.gstNumber || '',
     services: parseJsonColumn(row.services, []),
     features: parseJsonColumn(row.features, []),
     servicesFeatures: parseJsonColumn(row.servicesFeatures, []),
-    status: row.status === 'inactive' ? 'inactive' : 'active',
+    status: normalizeClientStatus(row.status),
     createdBy: row.createdBy || 'Admin User',
     ticketCount: Number.isFinite(Number(row.ticketCount)) ? Number(row.ticketCount) : 0,
     tickets: parseJsonColumn(row.tickets, []),
@@ -100,10 +116,14 @@ function buildClientDbParams(c) {
     String(c.whatsappNumber || ''),
     String(c.cityState || ''),
     Number.isFinite(Number(c.monthlyRental)) ? Number(c.monthlyRental) : 0,
+    String(c.registrationDate || ''),
+    String(c.aadhaarNumber || ''),
+    String(c.panNumber || ''),
+    String(c.gstNumber || ''),
     serializeJson(c.services, []),
     serializeJson(c.features, []),
     serializeJson(c.servicesFeatures, []),
-    c.status === 'inactive' ? 'inactive' : 'active',
+    normalizeClientStatus(c.status),
     String(c.createdBy || 'Admin User'),
     Number.isFinite(Number(c.ticketCount)) ? Number(c.ticketCount) : 0,
     serializeJson(c.tickets, []),
@@ -381,9 +401,10 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
 const CLIENT_UPSERT_SQL = `
   INSERT INTO clients
     (id, name, companyName, address, website, mobileNumber, email, whatsappNumber,
-     cityState, monthlyRental, services, features, servicesFeatures, status,
+     cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
+     services, features, servicesFeatures, status,
      createdBy, ticketCount, tickets, createdAt, updatedAt)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON DUPLICATE KEY UPDATE
     name = VALUES(name),
     companyName = VALUES(companyName),
@@ -394,6 +415,10 @@ const CLIENT_UPSERT_SQL = `
     whatsappNumber = VALUES(whatsappNumber),
     cityState = VALUES(cityState),
     monthlyRental = VALUES(monthlyRental),
+    registrationDate = VALUES(registrationDate),
+    aadhaarNumber = VALUES(aadhaarNumber),
+    panNumber = VALUES(panNumber),
+    gstNumber = VALUES(gstNumber),
     services = VALUES(services),
     features = VALUES(features),
     servicesFeatures = VALUES(servicesFeatures),
@@ -483,6 +508,10 @@ const CLIENT_UPDATABLE_COLUMNS = new Set([
   'whatsappNumber',
   'cityState',
   'monthlyRental',
+  'registrationDate',
+  'aadhaarNumber',
+  'panNumber',
+  'gstNumber',
   'services',
   'features',
   'servicesFeatures',
@@ -516,7 +545,7 @@ export async function updateClient(id, updates) {
         return Number.isFinite(Number(val)) ? Number(val) : 0;
       }
       if (key === 'status') {
-        return val === 'inactive' ? 'inactive' : 'active';
+        return normalizeClientStatus(val);
       }
       return val === undefined ? null : val;
     });
@@ -630,9 +659,13 @@ export async function bulkUpsertClients(
 
     const parsedRental = Number(String(raw.monthlyRental ?? 0).replace(/[^0-9.-]/g, ''));
     const monthlyRental = Number.isFinite(parsedRental) && parsedRental >= 0 ? parsedRental : 0;
-    const rawStatus = String(raw.status || 'active').trim().toLowerCase();
-    const status = rawStatus === 'inactive' ? 'inactive' : 'active';
-    const whatsapp = String(raw.whatsappNumber || '').replace(/\D/g, '') || digitsMobile;
+    const status = normalizeClientStatus(raw.status);
+    const rawWa = String(raw.whatsappNumber || '').trim();
+    if (rawWa && !/^\d{10}$/.test(rawWa)) {
+      errors.push({ row: rowNumber, reason: 'WhatsApp number must contain exactly 10 digits.' });
+      return;
+    }
+    const whatsapp = rawWa || (/^\d{10}$/.test(digitsMobile) ? digitsMobile : '');
 
     const existing = byMobile.get(digitsMobile);
     if (existing) {
@@ -648,6 +681,22 @@ export async function bulkUpsertClients(
           whatsappNumber: whatsapp,
           cityState: raw.cityState !== undefined ? String(raw.cityState).trim() : existing.cityState || '',
           monthlyRental: raw.monthlyRental !== undefined && raw.monthlyRental !== '' ? monthlyRental : existing.monthlyRental || 0,
+          registrationDate:
+            raw.registrationDate !== undefined
+              ? String(raw.registrationDate).trim()
+              : existing.registrationDate || '',
+          aadhaarNumber:
+            raw.aadhaarNumber !== undefined
+              ? String(raw.aadhaarNumber).replace(/\D/g, '')
+              : existing.aadhaarNumber || '',
+          panNumber:
+            raw.panNumber !== undefined
+              ? String(raw.panNumber).trim().toUpperCase()
+              : existing.panNumber || '',
+          gstNumber:
+            raw.gstNumber !== undefined
+              ? String(raw.gstNumber).trim().toUpperCase()
+              : existing.gstNumber || '',
           services: cleanedServices.length > 0 ? cleanedServices : existing.services || [],
           features: cleanedFeatures.length > 0 ? cleanedFeatures : existing.features || [],
           servicesFeatures:
@@ -676,6 +725,10 @@ export async function bulkUpsertClients(
       whatsappNumber: whatsapp,
       cityState: String(raw.cityState || '').trim(),
       monthlyRental,
+      registrationDate: String(raw.registrationDate || '').trim(),
+      aadhaarNumber: String(raw.aadhaarNumber || '').replace(/\D/g, ''),
+      panNumber: String(raw.panNumber || '').trim().toUpperCase(),
+      gstNumber: String(raw.gstNumber || '').trim().toUpperCase(),
       services: cleanedServices,
       features: cleanedFeatures,
       servicesFeatures: mergedServicesFeatures,

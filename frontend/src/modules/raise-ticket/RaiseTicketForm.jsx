@@ -10,6 +10,7 @@ import {
 } from './fieldConfig.js';
 import SearchableProviderSelect from './SearchableProviderSelect.jsx';
 import { submitRaiseTicket } from './raiseTicketApi.js';
+import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import './raise-ticket.css';
 
 /**
@@ -544,7 +545,7 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
         </div>
       )}
 
-      <form className="rt-form" onSubmit={handleSubmit} noValidate>
+      <form className="rt-form" onSubmit={handleSubmit} onKeyDown={handleFormEnterKeyDown} noValidate>
         {/* Client Name and Mobile Number */}
         <div className="rt-form-grid">
           <div className="rt-field">

@@ -116,7 +116,7 @@ app.use((err, req, res, next) => {
 async function startServer() {
   try {
     console.log('[Startup] Initializing MySQL database connection...');
-    await connectDB();
+    await connectDB({ autoReconnect: true });
     const isDbConnected = isDatabaseConnected();
     console.log(
       `[Startup] Database initialized (${isDbConnected ? 'MySQL (ri_desk)' : 'Local JSON Fallback Mode'}).`

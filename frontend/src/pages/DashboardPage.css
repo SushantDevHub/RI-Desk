@@ -3905,6 +3905,7 @@ background: linear-gradient(#312b9b, #4f46e5);}
 
 .ticket-row-actions {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -4016,18 +4017,6 @@ background: linear-gradient(#312b9b, #4f46e5);}
   background: #d1fae5;
   border-color: #6ee7b7;
   color: #047857;
-}
-
-.ticket-log-l-symbol {
-  font-family: 'IBM Plex Mono', monospace, -apple-system, BlinkMacSystemFont, sans-serif;
-  font-weight: 700;
-  font-size: 13px;
-  line-height: 1;
-  color: inherit;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  user-select: none;
 }
 
 /* ─────────────────────────────────────────────

@@ -365,6 +365,10 @@
   border-left: 3px solid #6366f1;
 }
 
+.select-state-filter {
+  border-left: 3px solid #f59e0b;
+}
+
 .select-services-filter,
 .select-category-filter {
   border-left: 3px solid #3b82f6;
@@ -430,13 +434,13 @@
   font-weight: 700;
   font-size: 12px;
   letter-spacing: 0.01em;
-  padding: 9px 8px;
+  padding: 12px 14px;
   border-bottom: 2px solid #cbd5e1;
   white-space: nowrap;
 }
 
 .client-table tbody td {
-  padding: 7px 8px;
+  padding: 11px 14px;
   border-bottom: 1px solid #f1f5f9;
   vertical-align: middle;
 }
@@ -461,8 +465,8 @@
 .client-company-cell {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  max-width: 180px;
+  gap: 4px;
+  max-width: 210px;
 }
 
 .client-name-btn {
@@ -493,7 +497,7 @@
   color: #64748b;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -517,15 +521,15 @@
 .client-contacts-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-width: 155px;
+  gap: 5px;
+  max-width: 190px;
 }
 
 .client-phone-btn,
 .client-email-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   font-size: 11.5px;
   color: #2563eb;
   text-decoration: none;
@@ -565,7 +569,7 @@
   font-size: 12px;
   color: #334155;
   font-weight: 500;
-  max-width: 90px;
+  max-width: 130px;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -576,7 +580,7 @@
 .client-rental-cell {
   display: inline-flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 3px;
   font-size: 12.5px;
   font-weight: 600;
   color: #0f172a;
@@ -593,8 +597,8 @@
 .client-tags-cell-block {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
-  max-width: 145px;
+  gap: 5px;
+  max-width: 210px;
 }
 
 .client-tag-pill,
@@ -608,7 +612,7 @@
   background: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: 2px 7px;
   white-space: nowrap;
   line-height: 1.3;
 }
@@ -620,7 +624,7 @@
   color: #64748b;
   border-color: #e2e8f0;
   font-weight: 600;
-  cursor: help;
+  cursor: pointer;
 }
 
 .client-no-items {
@@ -672,12 +676,34 @@
 }
 
 .client-status-badge-select.status-inactive {
+  background-color: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.client-status-badge-select.status-inactive:hover {
+  background-color: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+.client-status-badge-select.status-suspended {
+  background-color: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+.client-status-badge-select.status-suspended:hover {
+  background-color: #fef3c7;
+  border-color: #fcd34d;
+}
+
+.client-status-badge-select.status-terminated {
   background-color: #fef2f2;
   color: #991b1b;
   border-color: #fecaca;
 }
 
-.client-status-badge-select.status-inactive:hover {
+.client-status-badge-select.status-terminated:hover {
   background-color: #fee2e2;
   border-color: #fca5a5;
 }
@@ -695,8 +721,20 @@
 
 .client-status-badge.status-inactive {
   background: #f1f5f9;
-  color: #64748b;
+  color: #475569;
   border: 1px solid #cbd5e1;
+}
+
+.client-status-badge.status-suspended {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.client-status-badge.status-terminated {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
 }
 
 .client-status-dot {
@@ -713,12 +751,20 @@
   background: #94a3b8;
 }
 
+.status-suspended .client-status-dot {
+  background: #f59e0b;
+}
+
+.status-terminated .client-status-dot {
+  background: #dc2626;
+}
+
 /* ── Action Buttons ── */
 .client-row-actions {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 8px;
   white-space: nowrap;
 }
 
@@ -969,6 +1015,7 @@
 .client-form-field input[type='email'],
 .client-form-field input[type='url'],
 .client-form-field input[type='number'],
+.client-form-field input[type='date'],
 .client-form-field select,
 .client-form-select {
   height: 38px;
@@ -988,6 +1035,78 @@
   background-color: #ffffff;
   color: #1e293b;
   font-weight: 500;
+}
+
+.client-multi-wrap {
+  position: relative;
+}
+
+.client-multi-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.client-multi-trigger > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.client-multi-placeholder {
+  color: #64748b;
+  font-weight: 400;
+}
+
+.client-multi-caret {
+  font-size: 11px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.client-multi-menu {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  max-height: 210px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+  padding: 4px;
+}
+
+.client-multi-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.client-multi-option:hover,
+.client-multi-option.is-selected {
+  background: #f1f5f9;
+}
+
+.client-multi-custom {
+  color: #4f46e5;
+  font-weight: 600;
+  border-top: 1px solid #e2e8f0;
+  border-radius: 0 0 6px 6px;
+  margin-top: 4px;
 }
 
 .client-form-field input:focus,
@@ -1549,7 +1668,7 @@
 .client-metric-lbl {
   font-size: 11px;
   font-weight: 600;
-  color: #64748b;
+  color: #0f172a;
   text-transform: uppercase;
 }
 
@@ -1576,7 +1695,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #475569;
+  color: #0f172a;
   border-bottom: 1px solid #f1f5f9;
   padding-bottom: 6px;
   display: flex;
@@ -1602,8 +1721,8 @@
 
 .client-field-label {
   font-size: 11px;
-  color: #94a3b8;
-  font-weight: 500;
+  color: #0f172a;
+  font-weight: 600;
 }
 
 .client-field-value {
@@ -1662,6 +1781,15 @@
 .client-view-feature-chip .chip-bullet {
   color: #10b981;
   font-size: 10px;
+}
+
+.client-view-chip-remove {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  padding: 0 2px;
+  cursor: pointer;
 }
 
 /* Associated Tickets in View Modal */

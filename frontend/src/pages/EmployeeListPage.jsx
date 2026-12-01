@@ -3,11 +3,13 @@ import { useEffect, useState, useRef } from 'react';
 import { getToken } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
 import ContactClientDialog from '../components/ContactClientDialog.jsx';
+import DeleteConfirmDialog from '../components/DeleteConfirmDialog.jsx';
 import {
   sanitizeDigits,
   validateEmployeeForm,
   firstErrorMessage,
 } from '../utils/formValidation.js';
+import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import '../pages/DashboardPage.css';
 
 const API_URL = `${API_BASE}/users`;
@@ -350,7 +352,6 @@ export default function EmployeeListPage({ onCreateEmployee }) {
         email: (editingEmployee.email || '').trim(),
         mobileNumber: String(editingEmployee.mobileNumber || '').trim(),
         designation: (editingEmployee.designation || '').trim(),
-        status: editingEmployee.status || 'active',
       };
       if (trimmedPassword) {
         updatePayload.password = trimmedPassword;
@@ -730,6 +731,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
             <form
               onSubmit={handleCreateEmployee}
+              onKeyDown={handleFormEnterKeyDown}
               className="employee-form"
               noValidate
             >
@@ -749,45 +751,6 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 />
                 {createFieldErrors.name && (
                   <span className="ri-field-error">{createFieldErrors.name}</span>
-                )}
-              </label>
-
-              <label>
-                Email Address *
-                <input
-                  name="email"
-                  type="email"
-                  maxLength={150}
-                  className={createFieldErrors.email ? 'ri-input-invalid' : ''}
-                  aria-invalid={Boolean(createFieldErrors.email)}
-                  value={createForm.email}
-                  onChange={updateCreateField}
-                  placeholder="employee@example.com"
-                  autoComplete="email"
-                  required
-                />
-                {createFieldErrors.email && (
-                  <span className="ri-field-error">{createFieldErrors.email}</span>
-                )}
-              </label>
-
-              <label>
-                Mobile Number *
-                <input
-                  name="mobileNumber"
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  className={createFieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
-                  aria-invalid={Boolean(createFieldErrors.mobileNumber)}
-                  value={createForm.mobileNumber}
-                  onChange={updateCreateField}
-                  placeholder="10-digit mobile number"
-                  autoComplete="tel"
-                  required
-                />
-                {createFieldErrors.mobileNumber && (
-                  <span className="ri-field-error">{createFieldErrors.mobileNumber}</span>
                 )}
               </label>
 
@@ -906,18 +869,43 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </div>
 
-              {/* Employee Status in Create Dialog */}
               <label>
-                Employee Status
-                <select
-                  name="status"
-                  className="employee-form-select"
-                  value={createForm.status || 'active'}
+                Mobile Number *
+                <input
+                  name="mobileNumber"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  className={createFieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(createFieldErrors.mobileNumber)}
+                  value={createForm.mobileNumber}
                   onChange={updateCreateField}
-                >
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </select>
+                  placeholder="10-digit mobile number"
+                  autoComplete="tel"
+                  required
+                />
+                {createFieldErrors.mobileNumber && (
+                  <span className="ri-field-error">{createFieldErrors.mobileNumber}</span>
+                )}
+              </label>
+
+              <label>
+                Email Address *
+                <input
+                  name="email"
+                  type="email"
+                  maxLength={150}
+                  className={createFieldErrors.email ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(createFieldErrors.email)}
+                  value={createForm.email}
+                  onChange={updateCreateField}
+                  placeholder="employee@example.com"
+                  autoComplete="email"
+                  required
+                />
+                {createFieldErrors.email && (
+                  <span className="ri-field-error">{createFieldErrors.email}</span>
+                )}
               </label>
 
               <label>
@@ -1049,6 +1037,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
             <form
               onSubmit={handleSaveEmployee}
+              onKeyDown={handleFormEnterKeyDown}
               className="employee-form"
               noValidate
             >
@@ -1071,53 +1060,6 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 />
                 {editFieldErrors.name && (
                   <span className="ri-field-error">{editFieldErrors.name}</span>
-                )}
-              </label>
-
-              <label>
-                Email Address *
-                <input
-                  type="email"
-                  maxLength={150}
-                  className={editFieldErrors.email ? 'ri-input-invalid' : ''}
-                  aria-invalid={Boolean(editFieldErrors.email)}
-                  value={editingEmployee.email || ''}
-                  onChange={(event) => {
-                    setEditingEmployee({
-                      ...editingEmployee,
-                      email: event.target.value,
-                    });
-                    if (editFieldErrors.email) setEditFieldErrors((prev) => ({ ...prev, email: '' }));
-                  }}
-                  required
-                />
-                {editFieldErrors.email && (
-                  <span className="ri-field-error">{editFieldErrors.email}</span>
-                )}
-              </label>
-
-              <label>
-                Mobile Number *
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  className={editFieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
-                  aria-invalid={Boolean(editFieldErrors.mobileNumber)}
-                  value={editingEmployee.mobileNumber || ''}
-                  onChange={(event) => {
-                    setEditingEmployee({
-                      ...editingEmployee,
-                      mobileNumber: sanitizeDigits(event.target.value, 10),
-                    });
-                    if (editFieldErrors.mobileNumber) {
-                      setEditFieldErrors((prev) => ({ ...prev, mobileNumber: '' }));
-                    }
-                  }}
-                  required
-                />
-                {editFieldErrors.mobileNumber && (
-                  <span className="ri-field-error">{editFieldErrors.mobileNumber}</span>
                 )}
               </label>
 
@@ -1242,23 +1184,51 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </div>
 
-              {/* Employee Status in Edit Dialog */}
               <label>
-                Employee Status
-                <select
-                  name="status"
-                  className="employee-form-select"
-                  value={editingEmployee.status || 'active'}
-                  onChange={(e) =>
+                Mobile Number *
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  className={editFieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(editFieldErrors.mobileNumber)}
+                  value={editingEmployee.mobileNumber || ''}
+                  onChange={(event) => {
                     setEditingEmployee({
                       ...editingEmployee,
-                      status: e.target.value,
-                    })
-                  }
-                >
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </select>
+                      mobileNumber: sanitizeDigits(event.target.value, 10),
+                    });
+                    if (editFieldErrors.mobileNumber) {
+                      setEditFieldErrors((prev) => ({ ...prev, mobileNumber: '' }));
+                    }
+                  }}
+                  required
+                />
+                {editFieldErrors.mobileNumber && (
+                  <span className="ri-field-error">{editFieldErrors.mobileNumber}</span>
+                )}
+              </label>
+
+              <label>
+                Email Address *
+                <input
+                  type="email"
+                  maxLength={150}
+                  className={editFieldErrors.email ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(editFieldErrors.email)}
+                  value={editingEmployee.email || ''}
+                  onChange={(event) => {
+                    setEditingEmployee({
+                      ...editingEmployee,
+                      email: event.target.value,
+                    });
+                    if (editFieldErrors.email) setEditFieldErrors((prev) => ({ ...prev, email: '' }));
+                  }}
+                  required
+                />
+                {editFieldErrors.email && (
+                  <span className="ri-field-error">{editFieldErrors.email}</span>
+                )}
               </label>
 
               <label>
@@ -1363,74 +1333,21 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
       {/* Delete confirmation popup */}
       {employeeToDelete && (
-        <div
-          className="delete-dialog-overlay"
-          onMouseDown={(event) => {
-            if (
-              event.target === event.currentTarget &&
-              !deleting
-            ) {
-              setEmployeeToDelete(null);
-            }
-          }}
+        <DeleteConfirmDialog
+          open
+          variant="employee"
+          titleId="delete-dialog-title"
+          title="Delete Employee?"
+          loading={deleting}
+          onCancel={() => !deleting && setEmployeeToDelete(null)}
+          onConfirm={handleDeleteEmployee}
         >
-          <section
-            className="delete-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-dialog-title"
-          >
-            <div className="delete-dialog-icon" aria-hidden="true">
-              <svg
-                viewBox="0 0 24 24"
-                width="28"
-                height="28"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M3 6h18" />
-                <path d="M8 6V4h8v2" />
-                <path d="m19 6-1 14H6L5 6" />
-                <path d="M10 11v5M14 11v5" />
-              </svg>
-            </div>
-
-            <h2 id="delete-dialog-title">
-              Delete Employee?
-            </h2>
-
-            <p>
-              Are you sure you want to delete{' '}
-              <strong>{employeeToDelete.name}</strong>?
-              This action cannot be undone.
-            </p>
-
-            <div className="delete-dialog-actions">
-              <button
-                type="button"
-                className="delete-cancel-btn"
-                onClick={() =>
-                  !deleting && setEmployeeToDelete(null)
-                }
-                disabled={deleting}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                className="delete-confirm-btn"
-                onClick={handleDeleteEmployee}
-                disabled={deleting}
-              >
-                {deleting ? 'Deleting...' : 'Yes, Delete'}
-              </button>
-            </div>
-          </section>
-        </div>
+          <p>
+            Are you sure you want to delete{' '}
+            <strong>{employeeToDelete.name}</strong>?{' '}
+            This action cannot be undone.
+          </p>
+        </DeleteConfirmDialog>
       )}
 
       {/* Contact Employee Popup (Phone Call & WhatsApp) */}

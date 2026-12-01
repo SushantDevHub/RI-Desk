@@ -6,6 +6,8 @@ import {
   deleteAnnouncement,
 } from '../api/announcementApi.js';
 import { validateAnnouncementForm, firstErrorMessage } from '../utils/formValidation.js';
+import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
+import DeleteConfirmDialog from '../components/DeleteConfirmDialog.jsx';
 import './ExtrasPage.css';
 import './DashboardPage.css';
 import './TicketManagementPage.css';
@@ -249,7 +251,7 @@ export default function ExtrasPage({
           <div className="extras-screenshot-container">
             <h1 className="extras-screenshot-title">Add News</h1>
 
-            <form onSubmit={handlePublishNews} noValidate>
+            <form onSubmit={handlePublishNews} onKeyDown={handleFormEnterKeyDown} noValidate>
               <div className="extras-screenshot-card">
                 <h2 className="extras-screenshot-subtitle">News's Details</h2>
 
@@ -482,80 +484,26 @@ export default function ExtrasPage({
           DELETE CONFIRMATION DIALOG (UNIFIED SYSTEM DELETE DIALOG)
       ──────────────────────────────────────────────────────── */}
       {announcementToDelete && (
-        <div
-          className="ticket-dialog-overlay"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !deletingAnnouncement) {
-              setAnnouncementToDelete(null);
-              setDeleteError('');
-            }
+        <DeleteConfirmDialog
+          open
+          titleId="delete-announcement-title"
+          title="Delete Announcement?"
+          error={deleteError}
+          loading={deletingAnnouncement}
+          onCancel={() => {
+            setAnnouncementToDelete(null);
+            setDeleteError('');
           }}
+          onConfirm={confirmDeleteAnnouncement}
         >
-          <section
-            className="ticket-delete-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-announcement-title"
-          >
-            <div className="ticket-delete-symbol">
-              <svg
-                width={18}
-                height={18}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 6h18" />
-                <path d="M8 6V4h8v2" />
-                <path d="M19 6l-1 14H6L5 6" />
-                <path d="M10 11v5M14 11v5" />
-              </svg>
-            </div>
-
-            <h2 id="delete-announcement-title">Delete Announcement?</h2>
-
-            <p>
-              Are you sure you want to delete announcement{' '}
-              <strong>
-                "{announcementToDelete.title || announcementToDelete.content?.slice(0, 40) || 'this announcement'}"
-              </strong>?{' '}
-              This action cannot be undone.
-            </p>
-
-            {deleteError && (
-              <div className="ticket-dialog-error" role="alert" style={{ marginBottom: 16 }}>
-                {deleteError}
-              </div>
-            )}
-
-            <div className="ticket-dialog-actions">
-              <button
-                type="button"
-                className="ticket-cancel-button"
-                onClick={() => {
-                  setAnnouncementToDelete(null);
-                  setDeleteError('');
-                }}
-                disabled={deletingAnnouncement}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                className="ticket-confirm-delete"
-                onClick={confirmDeleteAnnouncement}
-                disabled={deletingAnnouncement}
-              >
-                {deletingAnnouncement ? 'Deleting...' : 'Yes, Delete'}
-              </button>
-            </div>
-          </section>
-        </div>
+          <p>
+            Are you sure you want to delete announcement{' '}
+            <strong>
+              "{announcementToDelete.title || announcementToDelete.content?.slice(0, 40) || 'this announcement'}"
+            </strong>?{' '}
+            This action cannot be undone.
+          </p>
+        </DeleteConfirmDialog>
       )}
     </div>
   );

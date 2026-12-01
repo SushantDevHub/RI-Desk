@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { getToken } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
 import { validateTransferForm, firstErrorMessage } from '../utils/formValidation.js';
+import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import './TransferTicketDialog.css';
 
 const API = API_BASE;
@@ -221,7 +222,7 @@ export default function TransferTicketDialog({ ticket, currentUser, onClose, onS
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit} onKeyDown={handleFormEnterKeyDown} noValidate>
           <div className="transfer-dialog-body">
             {/* Context Card */}
             <div className="transfer-ticket-info-card">

@@ -40,6 +40,17 @@ const HEADER_ALIASES = {
   address: ['address', 'fulladdress', 'streetaddress', 'officeaddress'],
   website: ['website', 'web', 'url', 'site', 'domain'],
   monthlyRental: ['monthlyrental', 'rental', 'rent', 'monthlyrent', 'amount', 'planamount', 'fee'],
+  registrationDate: [
+    'registrationdate',
+    'clientregistrationdate',
+    'regdate',
+    'joineddate',
+    'joiningdate',
+    'clientsince',
+  ],
+  aadhaarNumber: ['aadhaarnumber', 'aadhaar', 'aadhar', 'aadharnumber', 'aadhaarcard', 'aadharcard'],
+  panNumber: ['pannumber', 'pan', 'pancard', 'panno'],
+  gstNumber: ['gstnumber', 'gst', 'gstin', 'gstno'],
   services: ['services', 'service', 'subscribedservices', 'categories', 'category'],
   features: ['features', 'feature', 'activefeatures'],
   status: ['status', 'clientstatus', 'accountstatus'],
@@ -111,6 +122,10 @@ export async function parseClientSpreadsheet(file) {
       address: '',
       website: '',
       monthlyRental: 0,
+      registrationDate: '',
+      aadhaarNumber: '',
+      panNumber: '',
+      gstNumber: '',
       services: [],
       features: [],
       status: 'active',
@@ -130,10 +145,19 @@ export async function parseClientSpreadsheet(file) {
       } else if (canonical === 'monthlyRental') {
         const cleaned = Number(valStr.replace(/[^0-9.-]/g, ''));
         mapped.monthlyRental = Number.isFinite(cleaned) && cleaned >= 0 ? cleaned : 0;
-      } else if (canonical === 'mobileNumber' || canonical === 'whatsappNumber') {
+      } else if (
+        canonical === 'mobileNumber' ||
+        canonical === 'whatsappNumber' ||
+        canonical === 'aadhaarNumber'
+      ) {
         mapped[canonical] = valStr.replace(/\D/g, '');
+      } else if (canonical === 'panNumber' || canonical === 'gstNumber') {
+        mapped[canonical] = valStr.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       } else if (canonical === 'status') {
-        mapped.status = valStr.toLowerCase() === 'inactive' ? 'inactive' : 'active';
+        const cleanStatus = valStr.toLowerCase();
+        mapped.status = ['active', 'inactive', 'suspended', 'terminated'].includes(cleanStatus)
+          ? cleanStatus
+          : 'active';
       } else {
         mapped[canonical] = valStr;
       }
@@ -141,7 +165,7 @@ export async function parseClientSpreadsheet(file) {
 
     if (!hasAnyValue) return;
 
-    if (!mapped.whatsappNumber && mapped.mobileNumber) {
+    if (!mapped.whatsappNumber && mapped.mobileNumber && /^\d{10}$/.test(mapped.mobileNumber)) {
       mapped.whatsappNumber = mapped.mobileNumber;
     }
 
@@ -153,6 +177,17 @@ export async function parseClientSpreadsheet(file) {
       validationError = 'Missing Company Name';
     } else if (!mapped.mobileNumber || mapped.mobileNumber.length < 7) {
       validationError = 'Invalid/Missing Mobile Number';
+    } else if (mapped.whatsappNumber && !/^\d{10}$/.test(mapped.whatsappNumber)) {
+      validationError = 'Invalid WhatsApp Number (must be 10 digits)';
+    } else if (mapped.aadhaarNumber && !/^\d{12}$/.test(mapped.aadhaarNumber)) {
+      validationError = 'Invalid Aadhaar Number (must be 12 digits)';
+    } else if (mapped.panNumber && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(mapped.panNumber)) {
+      validationError = 'Invalid PAN Number';
+    } else if (
+      mapped.gstNumber &&
+      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(mapped.gstNumber)
+    ) {
+      validationError = 'Invalid GST Number';
     }
 
     parsedRows.push({
@@ -184,6 +219,10 @@ export async function downloadClientTemplate(format = 'xlsx') {
       address: '102 Sunrise Complex, CG Road',
       website: 'https://sharmarecharge.in',
       monthlyRental: 1500,
+      registrationDate: '2026-01-15',
+      aadhaarNumber: '123456789012',
+      panNumber: 'ABCDE1234F',
+      gstNumber: '24ABCDE1234F1Z5',
       services: 'Recharge, DTH, Electricity',
       features: 'WhatsApp, Email',
       status: 'active',
@@ -226,6 +265,10 @@ export async function exportClientsSpreadsheet(clientsList = [], format = 'xlsx'
     address: sanitizeSpreadsheetCell(client.address || ''),
     website: sanitizeSpreadsheetCell(client.website || ''),
     monthlyRental: Number(client.monthlyRental) || 0,
+    registrationDate: sanitizeSpreadsheetCell(client.registrationDate || ''),
+    aadhaarNumber: sanitizeSpreadsheetCell(client.aadhaarNumber || ''),
+    panNumber: sanitizeSpreadsheetCell(client.panNumber || ''),
+    gstNumber: sanitizeSpreadsheetCell(client.gstNumber || ''),
     services: sanitizeSpreadsheetCell(Array.isArray(client.services) ? client.services.join(', ') : ''),
     features: sanitizeSpreadsheetCell(Array.isArray(client.features) ? client.features.join(', ') : ''),
     status: sanitizeSpreadsheetCell(client.status || 'active'),

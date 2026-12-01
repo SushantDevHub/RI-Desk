@@ -1,0 +1,160 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+/**
+ * Reusable checkbox multi-select dropdown with selected pill chips below.
+ * Keeps the menu open while toggling multiple options and closes on outside click or Escape.
+ */
+export default function MultiSelectDropdown({
+  id,
+  options = [],
+  selectedValues = [],
+  onToggle,
+  onRemove,
+  placeholder = 'Select options',
+  invalid = false,
+  tagsBoxClass = '',
+  pillClass = '',
+  pillDot = '◆',
+  itemLabel = 'item',
+  customActionLabel = '',
+  onCustomAction,
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  const selected = useMemo(
+    () => (Array.isArray(selectedValues) ? selectedValues.filter(Boolean) : []),
+    [selectedValues]
+  );
+
+  const mergedOptions = useMemo(
+    () => Array.from(new Set([...options, ...selected])),
+    [options, selected]
+  );
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    menuRef.current?.scrollIntoView({ block: 'nearest' });
+
+    function handleOutsideMouseDown(event) {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    }
+
+    function handleEscapeCapture(event) {
+      if (event.key === 'Escape') {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handleOutsideMouseDown);
+    window.addEventListener('keydown', handleEscapeCapture, true);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideMouseDown);
+      window.removeEventListener('keydown', handleEscapeCapture, true);
+    };
+  }, [open]);
+
+  const summaryText =
+    selected.length === 0
+      ? placeholder
+      : selected.length <= 2
+      ? selected.join(', ')
+      : `${selected.slice(0, 2).join(', ')} +${selected.length - 2} more`;
+
+  return (
+    <div ref={containerRef} className="client-multi-wrap">
+      <button
+        id={id}
+        type="button"
+        className={`client-form-select client-multi-trigger${
+          invalid ? ' ri-input-invalid' : ''
+        }`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-invalid={invalid}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className={selected.length === 0 ? 'client-multi-placeholder' : ''}>
+          {summaryText}
+        </span>
+        <span className="client-multi-caret" aria-hidden="true">
+          {open ? '▴' : '▾'}
+        </span>
+      </button>
+
+      {open && (
+        <div
+          ref={menuRef}
+          className="client-multi-menu"
+          role="listbox"
+          aria-multiselectable="true"
+        >
+          {mergedOptions.map((option) => {
+            const isSelected = selected.includes(option);
+            return (
+              <button
+                key={option}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`client-multi-option${isSelected ? ' is-selected' : ''}`}
+                onClick={() => onToggle?.(option)}
+              >
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  tabIndex={-1}
+                  readOnly
+                  aria-hidden="true"
+                />
+                <span>{option}</span>
+              </button>
+            );
+          })}
+
+          {customActionLabel && onCustomAction && (
+            <button
+              type="button"
+              className="client-multi-option client-multi-custom"
+              onClick={() => {
+                setOpen(false);
+                onCustomAction();
+              }}
+            >
+              <span>{customActionLabel}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {selected.length > 0 && (
+        <div
+          className={`client-selected-tags-box ${tagsBoxClass}`}
+          style={{ minHeight: 'auto', padding: '6px 8px', marginTop: 6 }}
+        >
+          {selected.map((val) => (
+            <span key={val} className={`client-selected-tag-pill ${pillClass}`}>
+              <span className="pill-dot">{pillDot}</span>
+              {val}
+              <button
+                type="button"
+                className="client-tag-remove-x"
+                onClick={() => onRemove?.(val)}
+                aria-label={`Remove ${itemLabel} ${val}`}
+                title={`Remove ${val}`}
+              >
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

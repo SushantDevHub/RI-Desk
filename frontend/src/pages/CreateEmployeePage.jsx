@@ -6,6 +6,7 @@ import {
   validateEmployeeForm,
   firstErrorMessage,
 } from '../utils/formValidation.js';
+import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import './CreateEmployeePage.css';
 
 const DEFAULT_DESIGNATIONS = [
@@ -237,10 +238,10 @@ export default function CreateEmployeePage({ onBack }) {
       </div>
 
       <div className="employee-form-card">
-        <form onSubmit={handleSubmit} noValidate>
-          {/* Name */}
+        <form onSubmit={handleSubmit} onKeyDown={handleFormEnterKeyDown} noValidate>
+          {/* Full Name */}
           <div className="form-group">
-            <label>Name *</label>
+            <label>Full Name *</label>
             <input
               type="text"
               name="name"
@@ -253,41 +254,6 @@ export default function CreateEmployeePage({ onBack }) {
               required
             />
             {fieldErrors.name && <span className="ri-field-error">{fieldErrors.name}</span>}
-          </div>
-
-          {/* Email */}
-          <div className="form-group">
-            <label>E-mail *</label>
-            <input
-              type="email"
-              name="email"
-              maxLength={150}
-              className={fieldErrors.email ? 'ri-input-invalid' : ''}
-              aria-invalid={Boolean(fieldErrors.email)}
-              value={form.email}
-              onChange={handleChange}
-              placeholder="Enter employee email"
-              required
-            />
-            {fieldErrors.email && <span className="ri-field-error">{fieldErrors.email}</span>}
-          </div>
-
-          {/* Mobile Number */}
-          <div className="form-group">
-            <label>Mobile Number *</label>
-            <input
-              type="tel"
-              name="mobileNumber"
-              inputMode="numeric"
-              maxLength={10}
-              className={fieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
-              aria-invalid={Boolean(fieldErrors.mobileNumber)}
-              value={form.mobileNumber}
-              onChange={handleChange}
-              placeholder="Enter 10-digit mobile number"
-              required
-            />
-            {fieldErrors.mobileNumber && <span className="ri-field-error">{fieldErrors.mobileNumber}</span>}
           </div>
 
           {/* Designation Row: Dropdown Button & Custom Option */}
@@ -554,19 +520,39 @@ export default function CreateEmployeePage({ onBack }) {
             )}
           </div>
 
-          {/* Employee Status */}
+          {/* Mobile Number */}
           <div className="form-group">
-            <label htmlFor="create-employee-status">Employee Status</label>
-            <select
-              id="create-employee-status"
-              name="status"
-              value={form.status || 'active'}
+            <label>Mobile Number *</label>
+            <input
+              type="tel"
+              name="mobileNumber"
+              inputMode="numeric"
+              maxLength={10}
+              className={fieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(fieldErrors.mobileNumber)}
+              value={form.mobileNumber}
               onChange={handleChange}
-              className="employee-status-select"
-            >
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
+              placeholder="Enter 10-digit mobile number"
+              required
+            />
+            {fieldErrors.mobileNumber && <span className="ri-field-error">{fieldErrors.mobileNumber}</span>}
+          </div>
+
+          {/* Email */}
+          <div className="form-group">
+            <label>Email Address *</label>
+            <input
+              type="email"
+              name="email"
+              maxLength={150}
+              className={fieldErrors.email ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(fieldErrors.email)}
+              value={form.email}
+              onChange={handleChange}
+              placeholder="Enter employee email"
+              required
+            />
+            {fieldErrors.email && <span className="ri-field-error">{fieldErrors.email}</span>}
           </div>
 
           {/* Password */}

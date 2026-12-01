@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { getToken } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
 import ContactClientDialog from '../components/ContactClientDialog.jsx';
+import DeleteConfirmDialog from '../components/DeleteConfirmDialog.jsx';
+import MultiSelectDropdown from '../components/MultiSelectDropdown.jsx';
 import {
   parseClientSpreadsheet,
   downloadClientTemplate,
@@ -9,9 +11,19 @@ import {
 } from '../utils/clientImportParser.js';
 import {
   sanitizeDigits,
+  sanitizeAlphanumericUpper,
   validateClientForm,
   firstErrorMessage,
+  extractClientState,
+  toggleSelectionItem,
+  CLIENT_STATUS_OPTIONS,
+  normalizeClientStatus,
+  getClientStatusLabel,
+  INDIA_STATES,
+  normalizeStateName,
+  matchesClientSearch,
 } from '../utils/formValidation.js';
+import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import './ClientManagementPage.css';
 import './TicketManagementPage.css';
 
@@ -55,8 +67,12 @@ const EMPTY_FORM = {
   mobileNumber: '',
   email: '',
   whatsappNumber: '',
-  cityState: '',
+  state: '',
   monthlyRental: '',
+  registrationDate: '',
+  aadhaarNumber: '',
+  panNumber: '',
+  gstNumber: '',
   services: [],
   features: [],
   status: 'active',
@@ -114,10 +130,37 @@ function formatCurrency(amount) {
   }).format(num);
 }
 
+function getTodayDateInput() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function toDateInputValue(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const parsed = new Date(s);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function formatDate(isoStr) {
   if (!isoStr) return '—';
   try {
-    const d = new Date(isoStr);
+    const raw = String(isoStr).trim();
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+      ? (() => {
+          const [y, m, day] = raw.split('-').map(Number);
+          return new Date(y, m - 1, day);
+        })()
+      : new Date(raw);
+    if (Number.isNaN(d.getTime())) return '—';
     return d.toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
@@ -162,6 +205,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
   // Search & Filters
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [stateFilter, setStateFilter] = useState('all');
   const [serviceFilter, setServiceFilter] = useState('all');
   const [featureFilter, setFeatureFilter] = useState('all');
   const [cardFilter, setCardFilter] = useState(null);
@@ -199,6 +243,13 @@ export default function ClientManagementPage({ isAdmin = true }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [removingViewTag, setRemovingViewTag] = useState('');
+  const [viewTagError, setViewTagError] = useState('');
+
+  useEffect(() => {
+    setViewTagError('');
+    setRemovingViewTag('');
+  }, [viewingClient?.id]);
 
   useEffect(() => {
     fetchClients();
@@ -225,7 +276,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
   // Reset pagination whenever filters or search change
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, statusFilter, serviceFilter, featureFilter, cardFilter, pageSize]);
+  }, [search, statusFilter, stateFilter, serviceFilter, featureFilter, cardFilter, pageSize]);
 
   // Close topmost open modal on Escape key for smooth keyboard UX
   useEffect(() => {
@@ -278,7 +329,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
   function openCreateDialog() {
     setEditingClient(null);
-    setForm(EMPTY_FORM);
+    setForm({
+      ...EMPTY_FORM,
+      registrationDate: getTodayDateInput(),
+    });
     setCustomFeatureInput('');
     setShowCustomFeature(false);
     setFormError('');
@@ -287,6 +341,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
   }
 
   function openEditDialog(client) {
+    if (!isAdmin) return;
     setEditingClient(client);
     const clientServices = Array.isArray(client.services)
       ? [...client.services]
@@ -295,6 +350,12 @@ export default function ClientManagementPage({ isAdmin = true }) {
       : [];
     const clientFeatures = Array.isArray(client.features) ? [...client.features] : [];
 
+    const digitsMobile = String(client.mobileNumber || '').replace(/\D/g, '');
+    const extractedState = extractClientState(client.cityState);
+    const canonicalState =
+      INDIA_STATES.find(
+        (st) => normalizeStateName(st) === normalizeStateName(extractedState)
+      ) || extractedState;
     setForm({
       name: client.name || '',
       companyName: client.companyName || '',
@@ -302,12 +363,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
       website: client.website || '',
       mobileNumber: client.mobileNumber || '',
       email: client.email || '',
-      whatsappNumber: client.whatsappNumber || client.mobileNumber || '',
-      cityState: client.cityState || '',
+      whatsappNumber:
+        client.whatsappNumber || (digitsMobile.length === 10 ? digitsMobile : ''),
+      state: canonicalState,
       monthlyRental: client.monthlyRental !== undefined ? String(client.monthlyRental) : '',
+      registrationDate: toDateInputValue(client.registrationDate || client.createdAt),
+      aadhaarNumber: client.aadhaarNumber || '',
+      panNumber: client.panNumber || '',
+      gstNumber: client.gstNumber || '',
       services: clientServices,
       features: clientFeatures,
-      status: client.status || 'active',
+      status: normalizeClientStatus(client.status),
     });
 
     setCustomFeatureInput('');
@@ -319,8 +385,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
   function handleFormChange(field, value) {
     let nextVal = value;
-    if (field === 'mobileNumber' || field === 'whatsappNumber') {
+    if (field === 'mobileNumber') {
       nextVal = sanitizeDigits(value, 15);
+    } else if (field === 'whatsappNumber') {
+      nextVal = sanitizeDigits(value, 10);
+    } else if (field === 'aadhaarNumber') {
+      nextVal = sanitizeDigits(value, 12);
+    } else if (field === 'panNumber') {
+      nextVal = sanitizeAlphanumericUpper(value, 10);
+    } else if (field === 'gstNumber') {
+      nextVal = sanitizeAlphanumericUpper(value, 15);
     }
     setForm((prev) => ({ ...prev, [field]: nextVal }));
     if (fieldErrors[field]) {
@@ -330,28 +404,35 @@ export default function ClientManagementPage({ isAdmin = true }) {
   }
 
   function handleSameAsMobile() {
-    setForm((prev) => ({ ...prev, whatsappNumber: prev.mobileNumber }));
-  }
-
-  // ── Service tag handlers ──
-  function toggleService(service) {
-    setForm((prev) => {
-      const exists = prev.services.includes(service);
-      const updated = exists
-        ? prev.services.filter((s) => s !== service)
-        : [...prev.services, service];
-      return { ...prev, services: updated };
-    });
-  }
-
-  function removeService(serviceToRemove) {
     setForm((prev) => ({
       ...prev,
-      services: prev.services.filter((s) => s !== serviceToRemove),
+      whatsappNumber: sanitizeDigits(prev.mobileNumber, 10),
+    }));
+    if (fieldErrors.whatsappNumber) {
+      setFieldErrors((prev) => ({ ...prev, whatsappNumber: '' }));
+    }
+  }
+
+  // ── Multi-select Service & Feature handlers ──
+  function toggleFormTag(field, value) {
+    setForm((prev) => ({
+      ...prev,
+      [field]: toggleSelectionItem(prev[field], value),
+    }));
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+  }
+
+  function removeFormTag(field, valueToRemove) {
+    setForm((prev) => ({
+      ...prev,
+      [field]: (Array.isArray(prev[field]) ? prev[field] : []).filter(
+        (item) => item !== valueToRemove
+      ),
     }));
   }
 
-  // ── Feature tag handlers ──
   function handleAddCustomFeature(e) {
     if (e) e.preventDefault();
     const trimmed = customFeatureInput.trim();
@@ -366,38 +447,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
     setShowCustomFeature(false);
   }
 
-  function removeFeature(featureToRemove) {
-    setForm((prev) => ({
-      ...prev,
-      features: prev.features.filter((f) => f !== featureToRemove),
-    }));
-  }
-
-  function handleFeatureDropdownChange(e) {
-    const val = e.target.value;
-    if (val === '__custom__') {
-      setShowCustomFeature(true);
-      return;
-    }
-    if (!val) {
-      setForm((prev) => ({ ...prev, features: [] }));
-      return;
-    }
-    if (form.features.length <= 1) {
-      setForm((prev) => ({ ...prev, features: [val] }));
-    } else {
-      if (!form.features.includes(val)) {
-        setForm((prev) => ({
-          ...prev,
-          features: [...prev.features, val],
-        }));
-      }
-    }
-  }
-
   async function handleSaveClient(e) {
     e.preventDefault();
     setFormError('');
+
+    if (editingClient && !isAdmin) {
+      setFormError('Only administrators can edit clients.');
+      return;
+    }
 
     const errs = validateClientForm(form);
     if (Object.keys(errs).length > 0) {
@@ -420,9 +477,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
         website: form.website.trim(),
         mobileNumber: trimmedMobile,
         email: form.email.trim(),
-        whatsappNumber: form.whatsappNumber.trim() || trimmedMobile,
-        cityState: form.cityState.trim(),
+        whatsappNumber:
+          form.whatsappNumber.trim() ||
+          (/^\d{10}$/.test(trimmedMobile) ? trimmedMobile : ''),
+        cityState: String(form.state || '').trim(),
         monthlyRental: Number(form.monthlyRental) || 0,
+        registrationDate: String(form.registrationDate || '').trim(),
+        aadhaarNumber: String(form.aadhaarNumber || '').trim(),
+        panNumber: String(form.panNumber || '').trim().toUpperCase(),
+        gstNumber: String(form.gstNumber || '').trim().toUpperCase(),
         services: form.services,
         features: form.features,
         status: form.status,
@@ -467,7 +530,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
   }
 
   async function handleDeleteClient() {
-    if (!clientToDelete) return;
+    if (!isAdmin || !clientToDelete) return;
     try {
       setDeleting(true);
       const res = await fetch(`${API_URL}/${encodeURIComponent(clientToDelete.id)}`, {
@@ -517,7 +580,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
     });
 
     const actionableCount =
-      duplicateMode === 'update' ? validNewCount + duplicateCount : validNewCount;
+      isAdmin && duplicateMode === 'update'
+        ? validNewCount + duplicateCount
+        : validNewCount;
 
     return {
       total: importRows.length,
@@ -527,7 +592,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       actionableCount,
       annotatedRows,
     };
-  }, [importRows, existingMobileSet, duplicateMode]);
+  }, [importRows, existingMobileSet, duplicateMode, isAdmin]);
 
   function openImportDialog() {
     setImportFileName('');
@@ -583,8 +648,13 @@ export default function ClientManagementPage({ isAdmin = true }) {
   async function handleConfirmBulkImport() {
     if (importing || importSummary.actionableCount === 0) return;
 
+    const effectiveDuplicateMode = isAdmin ? duplicateMode : 'skip';
     const validPayloadRows = importSummary.annotatedRows
-      .filter((r) => r._status === 'new' || r._status === 'duplicate')
+      .filter(
+        (r) =>
+          r._status === 'new' ||
+          (effectiveDuplicateMode === 'update' && r._status === 'duplicate')
+      )
       .map(({ _status, _validationError, ...rest }) => rest);
 
     if (validPayloadRows.length === 0) {
@@ -604,7 +674,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
         },
         body: JSON.stringify({
           clients: validPayloadRows,
-          duplicateMode,
+          duplicateMode: effectiveDuplicateMode,
         }),
       });
 
@@ -638,7 +708,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
   // Instant inline client status toggle (Active / Inactive)
   async function handleStatusChange(client, newStatus) {
-    if (!client || !newStatus) return;
+    if (!isAdmin || !client || !newStatus) return;
     const oldStatus = client.status || 'active';
     if (oldStatus === newStatus) return;
 
@@ -662,7 +732,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
       await readResponse(response);
       showNotice(
-        `✓ Status set to ${newStatus === 'active' ? 'Active' : 'Inactive'} for ${client.companyName || client.name}.`
+        `✓ Status set to ${getClientStatusLabel(newStatus)} for ${client.companyName || client.name}.`
       );
     } catch (err) {
       // Revert optimistic update on error
@@ -670,6 +740,67 @@ export default function ClientManagementPage({ isAdmin = true }) {
         prev.map((c) => (c.id === client.id ? { ...c, status: oldStatus } : c))
       );
       alert(err.message || 'Failed to update client status.');
+    }
+  }
+
+  async function handleRemoveViewTag(field, itemValue) {
+    if (!isAdmin || !viewingClient || removingViewTag) return;
+    if (field !== 'services' && field !== 'features') return;
+
+    const currentList = Array.isArray(viewingClient[field])
+      ? viewingClient[field]
+      : [];
+    const nextList = currentList.filter((item) => item !== itemValue);
+    const clientId = viewingClient.id;
+    const tagKey = `${field}:${itemValue}`;
+
+    try {
+      setRemovingViewTag(tagKey);
+      setViewTagError('');
+
+      const response = await fetch(
+        `${API_URL}/${encodeURIComponent(clientId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${getToken()}`,
+          },
+          body: JSON.stringify({ [field]: nextList }),
+        }
+      );
+
+      const data = await readResponse(response);
+      const updatedClient = data?.client;
+
+      const patchClient = (target) => ({
+        ...target,
+        ...(updatedClient || {}),
+        [field]: Array.isArray(updatedClient?.[field])
+          ? updatedClient[field]
+          : nextList,
+        tickets: target.tickets,
+        ticketCount: target.ticketCount,
+      });
+
+      setClients((prev) =>
+        prev.map((c) => (c.id === clientId ? patchClient(c) : c))
+      );
+      setViewingClient((prev) =>
+        prev && prev.id === clientId ? patchClient(prev) : prev
+      );
+      showNotice(
+        `✓ Removed "${itemValue}" from ${
+          field === 'services' ? 'Services' : 'Features'
+        }.`
+      );
+    } catch (err) {
+      setViewTagError(
+        err.message ||
+          `Failed to remove ${field === 'services' ? 'service' : 'feature'}.`
+      );
+    } finally {
+      setRemovingViewTag('');
     }
   }
 
@@ -746,7 +877,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
         return false;
       }
 
-      if (statusFilter !== 'all' && client.status !== statusFilter) return false;
+      if (statusFilter !== 'all' && normalizeClientStatus(client.status) !== statusFilter) {
+        return false;
+      }
+
+      if (stateFilter !== 'all') {
+        const clientState = normalizeStateName(extractClientState(client.cityState));
+        if (clientState !== normalizeStateName(stateFilter)) return false;
+      }
 
       if (serviceFilter !== 'all') {
         const hasService =
@@ -761,28 +899,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
       }
 
       if (!q) return true;
-      const matchName = String(client.name || '').toLowerCase().includes(q);
-      const matchCompany = String(client.companyName || '').toLowerCase().includes(q);
-      const matchMobile = String(client.mobileNumber || '').toLowerCase().includes(q);
-      const matchEmail = String(client.email || '').toLowerCase().includes(q);
-      const matchCityState = String(client.cityState || '').toLowerCase().includes(q);
-      const matchWebsite = String(client.website || '').toLowerCase().includes(q);
-      const matchServices =
-        Array.isArray(client.services) &&
-        client.services.some((s) => String(s || '').toLowerCase().includes(q));
-      const matchFeatures =
-        Array.isArray(client.features) &&
-        client.features.some((f) => String(f || '').toLowerCase().includes(q));
-
-      return (
-        matchName ||
-        matchCompany ||
-        matchMobile ||
-        matchEmail ||
-        matchCityState ||
-        matchWebsite ||
-        matchServices ||
-        matchFeatures
+      return matchesClientSearch(
+        client,
+        q,
+        formatDate(client.registrationDate || client.createdAt)
       );
     });
 
@@ -795,7 +915,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
     }
 
     return result;
-  }, [clients, search, statusFilter, serviceFilter, featureFilter, cardFilter]);
+  }, [clients, search, statusFilter, stateFilter, serviceFilter, featureFilter, cardFilter]);
 
   const effectivePageSize = pageSize === 'all' ? Math.max(1, filteredClients.length) : pageSize;
   const totalPages = Math.max(1, Math.ceil(filteredClients.length / effectivePageSize));
@@ -1120,7 +1240,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
           <input
             type="search"
             className="client-search-input"
-           
+            placeholder="Search ID, company, name, phone, email, Aadhaar, PAN, GST, address..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search clients"
@@ -1129,14 +1249,31 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
         <div className="client-filters-wrap">
           <select
+            className="client-filter-select select-state-filter"
+            value={stateFilter}
+            onChange={(e) => setStateFilter(e.target.value)}
+            aria-label="Filter by state"
+          >
+            <option value="all">All States</option>
+            {INDIA_STATES.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+
+          <select
             className="client-filter-select select-status-filter"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Filter by status"
           >
             <option value="all">All Statuses</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
+            {CLIENT_STATUS_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label} Only
+              </option>
+            ))}
           </select>
 
           <select
@@ -1167,13 +1304,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
             ))}
           </select>
 
-          {(search || statusFilter !== 'all' || serviceFilter !== 'all' || featureFilter !== 'all' || cardFilter) && (
+          {(search || statusFilter !== 'all' || stateFilter !== 'all' || serviceFilter !== 'all' || featureFilter !== 'all' || cardFilter) && (
             <button
               type="button"
               className="client-clear-filters-btn"
               onClick={() => {
                 setSearch('');
                 setStatusFilter('all');
+                setStateFilter('all');
                 setServiceFilter('all');
                 setFeatureFilter('all');
                 setCardFilter(null);
@@ -1286,11 +1424,11 @@ export default function ClientManagementPage({ isAdmin = true }) {
               <div className="client-empty-icon">🏢</div>
               <h3>No clients found</h3>
               <p>
-                {search || statusFilter !== 'all' || serviceFilter !== 'all' || featureFilter !== 'all' || cardFilter
+                {search || statusFilter !== 'all' || stateFilter !== 'all' || serviceFilter !== 'all' || featureFilter !== 'all' || cardFilter
                   ? 'No clients match the active filter criteria. Try adjusting or clearing filters.'
                   : 'Get started by adding your first client profile with company details, services, and features.'}
               </p>
-              {cardFilter || search || statusFilter !== 'all' || serviceFilter !== 'all' || featureFilter !== 'all' ? (
+              {cardFilter || search || statusFilter !== 'all' || stateFilter !== 'all' || serviceFilter !== 'all' || featureFilter !== 'all' ? (
                 <button
                   type="button"
                   className="client-stat-filter-reset-btn"
@@ -1298,6 +1436,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   onClick={() => {
                     setCardFilter(null);
                     setStatusFilter('all');
+                    setStateFilter('all');
                     setServiceFilter('all');
                     setFeatureFilter('all');
                     setSearch('');
@@ -1322,15 +1461,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
             <table className="client-table">
               <thead>
                 <tr>
-                  <th style={{ width: 75 }}>Client ID</th>
+                  <th style={{ minWidth: 86 }}>Client ID</th>
                   <th>Company &amp; Contact</th>
                   <th>Contact Details</th>
-                  <th style={{ width: 90 }}>City / State</th>
-                  <th style={{ width: 100 }}>Monthly Rental</th>
+                  <th style={{ minWidth: 120 }}>State</th>
+                  <th style={{ minWidth: 120 }}>Monthly Rental</th>
                   <th>Services</th>
                   <th>Features</th>
-                  <th style={{ width: 105, textAlign: 'center' }}>Client Status</th>
-                  <th style={{ width: 95, textAlign: 'center' }}>Actions</th>
+                  <th style={{ minWidth: 120, textAlign: 'center' }}>Client Status</th>
+                  <th style={{ minWidth: 112, textAlign: 'center' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1338,11 +1477,32 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   const servicesList = Array.isArray(client.services) ? client.services : [];
                   const featuresList = Array.isArray(client.features) ? client.features : [];
 
-                  const dispServices = servicesList.slice(0, 2);
-                  const extraServices = servicesList.length - dispServices.length;
-
-                  const dispFeatures = featuresList.slice(0, 2);
-                  const extraFeatures = featuresList.length - dispFeatures.length;
+                  const renderLimitedTagsCell = (items, label) => {
+                    const visible = items.slice(0, 4);
+                    const extra = items.length - visible.length;
+                    return (
+                      <div className="client-tags-cell-block">
+                        {visible.map((item) => (
+                          <span key={item} className="client-tag-pill">
+                            {item}
+                          </span>
+                        ))}
+                        {extra > 0 && (
+                          <button
+                            type="button"
+                            className="client-tag-pill pill-more"
+                            title={`View all ${label} in client details`}
+                            onClick={() => setViewingClient(client)}
+                          >
+                            +{extra}
+                          </button>
+                        )}
+                        {items.length === 0 && (
+                          <span className="client-no-items">—</span>
+                        )}
+                      </div>
+                    );
+                  };
 
                   return (
                     <tr key={client.id} className="client-table-row">
@@ -1438,10 +1598,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
                         </div>
                       </td>
 
-                      {/* Location */}
+                      {/* State */}
                       <td>
                         <span className="client-city-text">
-                          {client.cityState || '—'}
+                          {extractClientState(client.cityState) || '—'}
                         </span>
                       </td>
 
@@ -1455,65 +1615,36 @@ export default function ClientManagementPage({ isAdmin = true }) {
                         </div>
                       </td>
 
-                      {/* ── Services ── */}
-                      <td>
-                        <div className="client-tags-cell-block">
-                          {dispServices.map((svc) => (
-                            <span key={svc} className="client-tag-pill">
-                              {svc}
-                            </span>
-                          ))}
-                          {extraServices > 0 && (
-                            <span
-                              className="client-tag-pill pill-more"
-                              title={servicesList.slice(2).join(', ')}
-                            >
-                              +{extraServices}
-                            </span>
-                          )}
-                          {servicesList.length === 0 && (
-                            <span className="client-no-items">—</span>
-                          )}
-                        </div>
-                      </td>
+                      {/* ── Services (max 4 visible in list) ── */}
+                      <td>{renderLimitedTagsCell(servicesList, 'services')}</td>
 
-                      {/* ── Features ── */}
-                      <td>
-                        <div className="client-tags-cell-block">
-                          {dispFeatures.map((feat) => (
-                            <span key={feat} className="client-tag-pill">
-                              {feat}
-                            </span>
-                          ))}
-                          {extraFeatures > 0 && (
-                            <span
-                              className="client-tag-pill pill-more"
-                              title={featuresList.slice(2).join(', ')}
-                            >
-                              +{extraFeatures}
-                            </span>
-                          )}
-                          {featuresList.length === 0 && (
-                            <span className="client-no-items">—</span>
-                          )}
-                        </div>
-                      </td>
+                      {/* ── Features (max 4 visible in list) ── */}
+                      <td>{renderLimitedTagsCell(featuresList, 'features')}</td>
 
                       {/* Client Status */}
                       <td style={{ textAlign: 'center' }}>
-                        <select
-                          className={`client-status-badge-select ${
-                            (client.status || 'active') === 'active'
-                              ? 'status-active'
-                              : 'status-inactive'
-                          }`}
-                          value={client.status || 'active'}
-                          onChange={(e) => handleStatusChange(client, e.target.value)}
-                          title={`Change status for ${client.companyName || client.name}`}
-                        >
-                          <option value="active">● Active</option>
-                          <option value="inactive">● Inactive</option>
-                        </select>
+                        {(() => {
+                          const clientStatus = normalizeClientStatus(client.status);
+                          return isAdmin ? (
+                            <select
+                              className={`client-status-badge-select status-${clientStatus}`}
+                              value={clientStatus}
+                              onChange={(e) => handleStatusChange(client, e.target.value)}
+                              title={`Change status for ${client.companyName || client.name}`}
+                            >
+                              {CLIENT_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  ● {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className={`client-status-badge status-${clientStatus}`}>
+                              <span className="client-status-dot" />
+                              {getClientStatusLabel(clientStatus)}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Actions */}
@@ -1541,53 +1672,57 @@ export default function ClientManagementPage({ isAdmin = true }) {
                             </svg>
                           </button>
 
-                          <button
-                            type="button"
-                            className="client-icon-btn edit-btn"
-                            onClick={() => openEditDialog(client)}
-                            title="Edit Client"
-                            aria-label="Edit Client"
-                          >
-                            <svg
-                              width="15"
-                              height="15"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
-                            >
-                              <path d="M12 20h9" />
-                              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
-                            </svg>
-                          </button>
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                className="client-icon-btn edit-btn"
+                                onClick={() => openEditDialog(client)}
+                                title="Edit Client"
+                                aria-label="Edit Client"
+                              >
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M12 20h9" />
+                                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                                </svg>
+                              </button>
 
-                          <button
-                            type="button"
-                            className="client-icon-btn delete-btn"
-                            onClick={() => setClientToDelete(client)}
-                            title="Delete Client"
-                            aria-label="Delete Client"
-                          >
-                            <svg
-                              width="15"
-                              height="15"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
-                            >
-                              <path d="M3 6h18" />
-                              <path d="M8 6V4h8v2" />
-                              <path d="M19 6l-1 14H6L5 6" />
-                              <path d="M10 11v5M14 11v5" />
-                            </svg>
-                          </button>
+                              <button
+                                type="button"
+                                className="client-icon-btn delete-btn"
+                                onClick={() => setClientToDelete(client)}
+                                title="Delete Client"
+                                aria-label="Delete Client"
+                              >
+                                <svg
+                                  width="15"
+                                  height="15"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M3 6h18" />
+                                  <path d="M8 6V4h8v2" />
+                                  <path d="M19 6l-1 14H6L5 6" />
+                                  <path d="M10 11v5M14 11v5" />
+                                </svg>
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1667,7 +1802,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
               </button>
             </div>
 
-            <form onSubmit={handleSaveClient} className="client-modal-form" noValidate>
+            <form onSubmit={handleSaveClient} onKeyDown={handleFormEnterKeyDown} className="client-modal-form" noValidate>
               {formError && (
                 <div className="client-form-error" role="alert">
                   {formError}
@@ -1754,10 +1889,11 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     id="client-whatsapp"
                     type="tel"
                     inputMode="numeric"
-                    maxLength={15}
+                    pattern="\d{10}"
+                    maxLength={10}
                     className={fieldErrors.whatsappNumber ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.whatsappNumber)}
-                    placeholder="e.g. 9823456789"
+                    placeholder="10-digit WhatsApp number"
                     value={form.whatsappNumber}
                     onChange={(e) => handleFormChange('whatsappNumber', e.target.value)}
                   />
@@ -1804,21 +1940,31 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               </div>
 
-              {/* Grid Section 4: Location & City/State */}
+              {/* Grid Section 4: State & Monthly Rental */}
               <div className="client-form-row">
                 <div className="client-form-field">
-                  <label htmlFor="client-city-state">City / State</label>
-                  <input
-                    id="client-city-state"
-                    type="text"
-                    maxLength={150}
-                    className={fieldErrors.cityState ? 'ri-input-invalid' : ''}
-                    placeholder="e.g. Noida, Uttar Pradesh"
-                    value={form.cityState}
-                    onChange={(e) => handleFormChange('cityState', e.target.value)}
-                  />
-                  {fieldErrors.cityState && (
-                    <span className="ri-field-error">{fieldErrors.cityState}</span>
+                  <label htmlFor="client-state">State</label>
+                  <select
+                    id="client-state"
+                    className={`client-form-select ${fieldErrors.state || fieldErrors.cityState ? 'ri-input-invalid' : ''}`}
+                    value={form.state}
+                    onChange={(e) => handleFormChange('state', e.target.value)}
+                  >
+                    <option value="">Select State</option>
+                    {INDIA_STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                    {form.state &&
+                      !INDIA_STATES.some(
+                        (st) => normalizeStateName(st) === normalizeStateName(form.state)
+                      ) && (
+                        <option value={form.state}>{form.state}</option>
+                      )}
+                  </select>
+                  {fieldErrors.state && (
+                    <span className="ri-field-error">{fieldErrors.state}</span>
                   )}
                 </div>
 
@@ -1844,79 +1990,124 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               </div>
 
-              {/* Full Width: Address */}
-              <div className="client-form-field">
-                <label htmlFor="client-address">Office Address</label>
-                <input
-                  id="client-address"
-                  type="text"
-                  maxLength={500}
-                  className={fieldErrors.address ? 'ri-input-invalid' : ''}
-                  placeholder="e.g. 4th Floor, Infinity Tower, Sector 62"
-                  value={form.address}
-                  onChange={(e) => handleFormChange('address', e.target.value)}
-                />
-                {fieldErrors.address && (
-                  <span className="ri-field-error">{fieldErrors.address}</span>
-                )}
+              {/* Grid Section 5: Client Registration Date & Office Address */}
+              <div className="client-form-row">
+                <div className="client-form-field">
+                  <label htmlFor="client-registration-date">
+                    Client Registration Date
+                  </label>
+                  <input
+                    id="client-registration-date"
+                    type="date"
+                    className={fieldErrors.registrationDate ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.registrationDate)}
+                    value={form.registrationDate}
+                    onChange={(e) => handleFormChange('registrationDate', e.target.value)}
+                  />
+                  {fieldErrors.registrationDate && (
+                    <span className="ri-field-error">{fieldErrors.registrationDate}</span>
+                  )}
+                </div>
+
+                <div className="client-form-field">
+                  <label htmlFor="client-address">Office Address</label>
+                  <input
+                    id="client-address"
+                    type="text"
+                    maxLength={500}
+                    className={fieldErrors.address ? 'ri-input-invalid' : ''}
+                    placeholder="e.g. 4th Floor, Infinity Tower, Sector 62"
+                    value={form.address}
+                    onChange={(e) => handleFormChange('address', e.target.value)}
+                  />
+                  {fieldErrors.address && (
+                    <span className="ri-field-error">{fieldErrors.address}</span>
+                  )}
+                </div>
               </div>
 
-              {/* Client Status Dropdown */}
-              <div className="client-form-field">
-                <label htmlFor="client-form-status">Client Status</label>
-                <select
-                  id="client-form-status"
-                  className="client-form-input"
-                  value={form.status || 'active'}
-                  onChange={(e) => handleFormChange('status', e.target.value)}
-                >
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </select>
-              </div>
+              {/* Grid Section 6: Aadhaar Card, PAN Card & GST */}
+              {(() => {
+                const renderKycField = ({ field, id, label, maxLength, placeholder, inputMode }) => (
+                  <div key={field} className="client-form-field">
+                    <label htmlFor={id}>{label}</label>
+                    <input
+                      id={id}
+                      type="text"
+                      inputMode={inputMode}
+                      maxLength={maxLength}
+                      className={fieldErrors[field] ? 'ri-input-invalid' : ''}
+                      aria-invalid={Boolean(fieldErrors[field])}
+                      placeholder={placeholder}
+                      value={form[field]}
+                      onChange={(e) => handleFormChange(field, e.target.value)}
+                    />
+                    {fieldErrors[field] && (
+                      <span className="ri-field-error">{fieldErrors[field]}</span>
+                    )}
+                  </div>
+                );
+                return (
+                  <div className="client-form-row">
+                    <div className="client-form-row">
+                      {renderKycField({
+                        field: 'aadhaarNumber',
+                        id: 'client-aadhaar',
+                        label: 'Aadhaar Card',
+                        inputMode: 'numeric',
+                        maxLength: 12,
+                        placeholder: '12-digit Aadhaar',
+                      })}
+                      {renderKycField({
+                        field: 'panNumber',
+                        id: 'client-pan',
+                        label: 'PAN Card',
+                        maxLength: 10,
+                        placeholder: 'e.g. ABCDE1234F',
+                      })}
+                    </div>
+                    {renderKycField({
+                      field: 'gstNumber',
+                      id: 'client-gst',
+                      label: 'GST Number',
+                      maxLength: 15,
+                      placeholder: 'e.g. 24ABCDE1234F1Z5',
+                    })}
+                  </div>
+                );
+              })()}
 
               {/* ════════════════════════════════════════════════════════
-                  SERVICES & FEATURES ROW (DROPDOWNS)
+                  SERVICES & FEATURES ROW (MULTI-SELECT DROPDOWNS)
               ════════════════════════════════════════════════════════ */}
               <div className="client-form-row">
-                {/* ── Services Dropdown ── */}
+                {/* ── Services Multi-Select ── */}
                 <div className="client-form-field">
                   <label htmlFor="client-services-select">
                     Services <span className="req-star">*</span>
                   </label>
-                  <select
+                  <MultiSelectDropdown
                     id="client-services-select"
-                    className={`client-form-select ${fieldErrors.services ? 'ri-input-invalid' : ''}`}
-                    aria-invalid={Boolean(fieldErrors.services)}
-                    value={Array.isArray(form.services) && form.services.length > 0 ? form.services[0] : ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setForm((prev) => ({
-                        ...prev,
-                        services: val ? [val] : [],
-                      }));
-                      if (fieldErrors.services) setFieldErrors((prev) => ({ ...prev, services: '' }));
-                    }}
-                    required
-                  >
-                    <option value="">Select Service</option>
-                    {PREDEFINED_SERVICES.map((svc) => (
-                      <option key={svc} value={svc}>
-                        {svc}
-                      </option>
-                    ))}
-                  </select>
+                    options={PREDEFINED_SERVICES}
+                    selectedValues={form.services}
+                    onToggle={(svc) => toggleFormTag('services', svc)}
+                    onRemove={(svc) => removeFormTag('services', svc)}
+                    placeholder="Select Services"
+                    invalid={Boolean(fieldErrors.services)}
+                    tagsBoxClass="service-tags-box"
+                    pillClass="pill-service"
+                    pillDot="◆"
+                    itemLabel="service"
+                  />
                   {fieldErrors.services && (
                     <span className="ri-field-error">{fieldErrors.services}</span>
                   )}
                 </div>
 
-                {/* ── Features Dropdown (WhatsApp, Email, Custom) ── */}
+                {/* ── Features Multi-Select (WhatsApp, Email, Custom) ── */}
                 <div className="client-form-field">
                   <div className="client-label-with-action">
-                    <label htmlFor="client-features-select">
-                      Features
-                    </label>
+                    <label htmlFor="client-features-select">Features</label>
                     {!showCustomFeature && (
                       <button
                         type="button"
@@ -1928,24 +2119,20 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       </button>
                     )}
                   </div>
-                  <select
+                  <MultiSelectDropdown
                     id="client-features-select"
-                    className="client-form-select"
-                    value={
-                      form.features.length === 1 && PREDEFINED_FEATURES.includes(form.features[0])
-                        ? form.features[0]
-                        : ''
-                    }
-                    onChange={handleFeatureDropdownChange}
-                  >
-                    <option value="">Select Feature</option>
-                    {PREDEFINED_FEATURES.map((feat) => (
-                      <option key={feat} value={feat}>
-                        {feat}
-                      </option>
-                    ))}
-                    <option value="__custom__">+ Custom Feature...</option>
-                  </select>
+                    options={PREDEFINED_FEATURES}
+                    selectedValues={form.features}
+                    onToggle={(feat) => toggleFormTag('features', feat)}
+                    onRemove={(feat) => removeFormTag('features', feat)}
+                    placeholder="Select Features"
+                    tagsBoxClass="feature-tags-box"
+                    pillClass="pill-feature"
+                    pillDot="✓"
+                    itemLabel="feature"
+                    customActionLabel="+ Custom Feature..."
+                    onCustomAction={() => setShowCustomFeature(true)}
+                  />
                 </div>
               </div>
 
@@ -1984,30 +2171,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   >
                     Cancel
                   </button>
-                </div>
-              )}
-
-              {/* Selected Feature Badges with remove cross */}
-              {form.features.length > 0 && (
-                <div
-                  className="client-selected-tags-box feature-tags-box"
-                  style={{ minHeight: 'auto', padding: '6px 10px', display: 'flex', flexWrap: 'wrap', gap: 6 }}
-                >
-                  {form.features.map((feat) => (
-                    <span key={feat} className="client-selected-tag-pill pill-feature">
-                      <span className="pill-dot">✓</span>
-                      {feat}
-                      <button
-                        type="button"
-                        className="client-tag-remove-x"
-                        onClick={() => removeFeature(feat)}
-                        aria-label={`Remove feature ${feat}`}
-                        title={`Remove ${feat}`}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  ))}
                 </div>
               )}
 
@@ -2055,7 +2218,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <div className="client-view-subtitle">
                     <span className="client-id-badge">{viewingClient.id}</span>
                     <span className="client-dot-sep">•</span>
-                    <span>Contact: <strong>{viewingClient.name}</strong></span>
+                    <span>Client Name: <strong>{viewingClient.name}</strong></span>
                   </div>
                 </div>
               </div>
@@ -2082,20 +2245,21 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                 <div className="client-metric-item">
                   <span className="client-metric-lbl">Client Status</span>
-                  <span
-                    className={`client-status-badge ${
-                      viewingClient.status === 'active' ? 'status-active' : 'status-inactive'
-                    }`}
-                  >
-                    <span className="client-status-dot" />
-                    {viewingClient.status === 'active' ? 'Active' : 'Inactive'}
-                  </span>
+                  {(() => {
+                    const viewStatus = normalizeClientStatus(viewingClient.status);
+                    return (
+                      <span className={`client-status-badge status-${viewStatus}`}>
+                        <span className="client-status-dot" />
+                        {getClientStatusLabel(viewStatus)}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="client-metric-item">
-                  <span className="client-metric-lbl">Client Since</span>
+                  <span className="client-metric-lbl">Client Registration Date</span>
                   <span className="client-metric-val-date">
-                    {formatDate(viewingClient.createdAt)}
+                    {formatDate(viewingClient.registrationDate || viewingClient.createdAt)}
                   </span>
                 </div>
               </div>
@@ -2152,7 +2316,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
                           style={{ textDecoration: 'none' }}
                           title={`Chat with ${viewingClient.name || viewingClient.companyName} on WhatsApp`}
                         >
-                          <span className="client-wa-badge">WA</span>
                           {viewingClient.whatsappNumber}
                         </a>
                       ) : (
@@ -2215,15 +2378,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
               {/* Location */}
               <div className="client-view-section">
-                <div className="client-section-heading">Location &amp; Address</div>
                 <div className="client-view-grid">
                   <div className="client-view-field">
-                    <span className="client-field-label">City / State</span>
+                    <span className="client-field-label">State</span>
                     <span className="client-field-value">
-                      {viewingClient.cityState || '—'}
+                      {extractClientState(viewingClient.cityState) || '—'}
                     </span>
                   </div>
-                  <div className="client-view-field" style={{ gridColumn: 'span 2' }}>
+                  <div className="client-view-field">
                     <span className="client-field-label">Office Address</span>
                     <span className="client-field-value">
                       {viewingClient.address || 'No street address provided.'}
@@ -2232,45 +2394,98 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               </div>
 
-              {/* ── View Block 1: Subscribed Services ── */}
+              {/* KYC & Tax Details */}
               <div className="client-view-section">
-                <div className="client-section-heading">
-                  <span className="sec-icon">⚡</span> Subscribed Services (
-                  {Array.isArray(viewingClient.services) ? viewingClient.services.length : 0})
-                </div>
-                <div className="client-view-tags-cloud">
-                  {Array.isArray(viewingClient.services) && viewingClient.services.length > 0 ? (
-                    viewingClient.services.map((svc) => (
-                      <span key={svc} className="client-view-service-chip">
-                        <span className="chip-bullet">◆</span>
-                        {svc}
+                <div className="client-section-heading">KYC &amp; Tax Details</div>
+                <div className="client-view-grid">
+                  {[
+                    { label: 'Aadhaar Card', value: viewingClient.aadhaarNumber },
+                    { label: 'PAN Card', value: viewingClient.panNumber },
+                    { label: 'GST Number', value: viewingClient.gstNumber },
+                  ].map((item) => (
+                    <div key={item.label} className="client-view-field">
+                      <span className="client-field-label">{item.label}</span>
+                      <span className="client-field-value">
+                        {item.value || '—'}
                       </span>
-                    ))
-                  ) : (
-                    <span className="client-no-items">No services assigned.</span>
-                  )}
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              {/* ── View Block 2: Active Features ── */}
-              <div className="client-view-section">
-                <div className="client-section-heading">
-                  <span className="sec-icon">🛡️</span> Active Features &amp; Add-ons (
-                  {Array.isArray(viewingClient.features) ? viewingClient.features.length : 0})
+              {viewTagError && (
+                <div className="client-form-error" role="alert">
+                  {viewTagError}
                 </div>
-                <div className="client-view-tags-cloud">
-                  {Array.isArray(viewingClient.features) && viewingClient.features.length > 0 ? (
-                    viewingClient.features.map((feat) => (
-                      <span key={feat} className="client-view-feature-chip">
-                        <span className="chip-bullet">✓</span>
-                        {feat}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="client-no-items">No features or add-ons assigned.</span>
-                  )}
-                </div>
-              </div>
+              )}
+
+              {/* ── View Blocks 1 & 2: Subscribed Services & Active Features ── */}
+              {[
+                {
+                  key: 'services',
+                  title: 'Subscribed Services',
+                  icon: '⚡',
+                  chipClass: 'client-view-service-chip',
+                  bullet: '◆',
+                  emptyText: 'No services assigned.',
+                  singular: 'service',
+                },
+                {
+                  key: 'features',
+                  title: 'Active Features & Add-ons',
+                  icon: '🛡️',
+                  chipClass: 'client-view-feature-chip',
+                  bullet: '✓',
+                  emptyText: 'No features or add-ons assigned.',
+                  singular: 'feature',
+                },
+              ].map((section) => {
+                const items = Array.isArray(viewingClient[section.key])
+                  ? viewingClient[section.key]
+                  : [];
+                return (
+                  <div key={section.key} className="client-view-section">
+                    <div className="client-section-heading">
+                      <span className="sec-icon">{section.icon}</span>{' '}
+                      {section.title} ({items.length})
+                    </div>
+                    <div className="client-view-tags-cloud">
+                      {items.length > 0 ? (
+                        items.map((item) => {
+                          const isRemoving =
+                            removingViewTag === `${section.key}:${item}`;
+                          return (
+                            <span key={item} className={section.chipClass}>
+                              <span className="chip-bullet">
+                                {section.bullet}
+                              </span>
+                              {item}
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  className="client-view-chip-remove"
+                                  onClick={() =>
+                                    handleRemoveViewTag(section.key, item)
+                                  }
+                                  disabled={Boolean(removingViewTag)}
+                                  aria-label={`Remove ${section.singular} ${item}`}
+                                  title={`Remove ${item}`}
+                                >
+                                  {isRemoving ? '…' : '✕'}
+                                </button>
+                              )}
+                            </span>
+                          );
+                        })
+                      ) : (
+                        <span className="client-no-items">
+                          {section.emptyText}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
 
               {/* ── View Block 3: Associated Tickets ── */}
               <div className="client-view-section">
@@ -2309,31 +2524,33 @@ export default function ClientManagementPage({ isAdmin = true }) {
             </div>
 
             <div className="client-view-footer">
-              <button
-                type="button"
-                className="client-edit-direct-btn"
-                onClick={() => {
-                  const toEdit = viewingClient;
-                  setViewingClient(null);
-                  openEditDialog(toEdit);
-                }}
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="client-edit-direct-btn"
+                  onClick={() => {
+                    const toEdit = viewingClient;
+                    setViewingClient(null);
+                    openEditDialog(toEdit);
+                  }}
                 >
-                  <path d="M12 20h9" />
-                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
-                </svg>
-                <span>Edit Client</span>
-              </button>
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                  </svg>
+                  <span>Edit Client</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="client-modal-close-action"
@@ -2349,67 +2566,21 @@ export default function ClientManagementPage({ isAdmin = true }) {
       {/* ────────────────────────────────────────────────────────
           DELETE CONFIRMATION DIALOG (SAME AS DELETE TICKET DIALOG)
       ──────────────────────────────────────────────────────── */}
-      {clientToDelete && (
-        <div
-          className="ticket-dialog-overlay"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !deleting) setClientToDelete(null);
-          }}
+      {isAdmin && clientToDelete && (
+        <DeleteConfirmDialog
+          open
+          titleId="delete-client-title"
+          title="Delete Client?"
+          loading={deleting}
+          onCancel={() => setClientToDelete(null)}
+          onConfirm={handleDeleteClient}
         >
-          <section
-            className="ticket-delete-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-client-title"
-          >
-            <div className="ticket-delete-symbol">
-              <svg
-                width={18}
-                height={18}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 6h18" />
-                <path d="M8 6V4h8v2" />
-                <path d="M19 6l-1 14H6L5 6" />
-                <path d="M10 11v5M14 11v5" />
-              </svg>
-            </div>
-
-            <h2 id="delete-client-title">Delete Client?</h2>
-
-            <p>
-              Are you sure you want to delete client{' '}
-              <strong>"{clientToDelete.companyName || clientToDelete.name || 'this client'}"</strong>?{' '}
-              This action cannot be undone.
-            </p>
-
-            <div className="ticket-dialog-actions">
-              <button
-                type="button"
-                className="ticket-cancel-button"
-                onClick={() => setClientToDelete(null)}
-                disabled={deleting}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                className="ticket-confirm-delete"
-                onClick={handleDeleteClient}
-                disabled={deleting}
-              >
-                {deleting ? 'Deleting...' : 'Yes, Delete'}
-              </button>
-            </div>
-          </section>
-        </div>
+          <p>
+            Are you sure you want to delete client{' '}
+            <strong>"{clientToDelete.companyName || clientToDelete.name || 'this client'}"</strong>?{' '}
+            This action cannot be undone.
+          </p>
+        </DeleteConfirmDialog>
       )}
 
       {/* ────────────────────────────────────────────────────────
@@ -2566,13 +2737,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       >
                         Skip Duplicates
                       </button>
-                      <button
-                        type="button"
-                        className={`client-import-mode-btn ${duplicateMode === 'update' ? 'active' : ''}`}
-                        onClick={() => setDuplicateMode('update')}
-                      >
-                        Update Existing
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className={`client-import-mode-btn ${duplicateMode === 'update' ? 'active' : ''}`}
+                          onClick={() => setDuplicateMode('update')}
+                        >
+                          Update Existing
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -2601,7 +2774,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                           <th>Name</th>
                           <th>Company</th>
                           <th>Mobile</th>
-                          <th>City / State</th>
+                          <th>State</th>
                           <th>Rental</th>
                           <th>Status</th>
                         </tr>
@@ -2613,7 +2786,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                             <td>{row.name || '—'}</td>
                             <td>{row.companyName || '—'}</td>
                             <td>{row.mobileNumber || '—'}</td>
-                            <td>{row.cityState || '—'}</td>
+                            <td>{extractClientState(row.cityState) || '—'}</td>
                             <td>{formatCurrency(row.monthlyRental)}</td>
                             <td>
                               {row._status === 'new' && (
@@ -2621,7 +2794,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                               )}
                               {row._status === 'duplicate' && (
                                 <span className="import-badge badge-dup">
-                                  {duplicateMode === 'update' ? 'Will Update' : 'Skip (Exists)'}
+                                  {isAdmin && duplicateMode === 'update' ? 'Will Update' : 'Skip (Exists)'}
                                 </span>
                               )}
                               {row._status === 'error' && (

@@ -6,11 +6,51 @@ import {
   updateClient,
   deleteClient,
   bulkUpsertClients,
+  VALID_CLIENT_STATUSES,
+  normalizeClientStatus,
 } from '../utils/clientStore.js';
-import { authenticate } from '../middleware/verifyToken.js';
+import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const AADHAAR_REGEX = /^\d{12}$/;
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+function parseKycTaxFields({ aadhaarNumber, panNumber, gstNumber }) {
+  const aadhaar = aadhaarNumber !== undefined ? String(aadhaarNumber || '').trim() : undefined;
+  const pan = panNumber !== undefined ? String(panNumber || '').trim().toUpperCase() : undefined;
+  const gst = gstNumber !== undefined ? String(gstNumber || '').trim().toUpperCase() : undefined;
+
+  if (aadhaar && !AADHAAR_REGEX.test(aadhaar)) {
+    return { error: 'Aadhaar number must contain exactly 12 digits.' };
+  }
+  if (pan && !PAN_REGEX.test(pan)) {
+    return { error: 'Enter a valid 10-character PAN number (e.g. ABCDE1234F).' };
+  }
+  if (gst && !GST_REGEX.test(gst)) {
+    return { error: 'Enter a valid 15-character GST number (e.g. 24ABCDE1234F1Z5).' };
+  }
+
+  return { aadhaar, pan, gst };
+}
+
+function sanitizeRegistrationDate(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return { valid: true, value: '' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    return { valid: false, value: '' };
+  }
+  const [year, month, day] = s.split('-').map(Number);
+  if (year < 1900 || year > 2100) {
+    return { valid: false, value: '' };
+  }
+  const d = new Date(year, month - 1, day);
+  if (d.getFullYear() !== year || d.getMonth() + 1 !== month || d.getDate() !== day) {
+    return { valid: false, value: '' };
+  }
+  return { valid: true, value: s };
+}
 
 function sanitizeWebsiteUrl(raw = '') {
   const s = String(raw || '').trim();
@@ -111,8 +151,11 @@ router.post('/bulk', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Bulk import cannot exceed 5,000 rows per request.' });
     }
 
+    const effectiveDuplicateMode =
+      req.user?.role === 'admin' && duplicateMode === 'update' ? 'update' : 'skip';
+
     const result = await bulkUpsertClients(rawRows, {
-      duplicateMode: duplicateMode === 'update' ? 'update' : 'skip',
+      duplicateMode: effectiveDuplicateMode,
       createdBy: req.user?.name || 'Bulk Import',
     });
 
@@ -152,6 +195,10 @@ router.post('/', authenticate, async (req, res) => {
       whatsappNumber = '',
       cityState = '',
       monthlyRental = 0,
+      registrationDate = '',
+      aadhaarNumber = '',
+      panNumber = '',
+      gstNumber = '',
       services = [],
       features = [],
       servicesFeatures = [],
@@ -174,6 +221,11 @@ router.post('/', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Valid mobile number (7-15 digits) is required.' });
     }
 
+    const trimmedWhatsapp = String(whatsappNumber || '').trim();
+    if (trimmedWhatsapp && !/^\d{10}$/.test(trimmedWhatsapp)) {
+      return res.status(400).json({ error: 'WhatsApp number must contain exactly 10 digits.' });
+    }
+
     const trimmedEmail = String(email || '').trim();
     if (trimmedEmail && (!EMAIL_REGEX.test(trimmedEmail) || trimmedEmail.length > 150)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
@@ -192,6 +244,16 @@ router.post('/', authenticate, async (req, res) => {
       (!Number.isFinite(parsedRental) || parsedRental < 0 || parsedRental > 100000000)
     ) {
       return res.status(400).json({ error: 'Monthly rental must be a valid non-negative amount.' });
+    }
+
+    const regDateCheck = sanitizeRegistrationDate(registrationDate);
+    if (!regDateCheck.valid) {
+      return res.status(400).json({ error: 'Please enter a valid registration date (YYYY-MM-DD).' });
+    }
+
+    const kycCheck = parseKycTaxFields({ aadhaarNumber, panNumber, gstNumber });
+    if (kycCheck.error) {
+      return res.status(400).json({ error: kycCheck.error });
     }
 
     const cleanedServices = Array.isArray(services)
@@ -239,13 +301,20 @@ router.post('/', authenticate, async (req, res) => {
       website: String(website || '').trim(),
       mobileNumber: trimmedMobile,
       email: String(email || '').trim(),
-      whatsappNumber: String(whatsappNumber || '').trim() || trimmedMobile,
+      whatsappNumber:
+        trimmedWhatsapp || (/^\d{10}$/.test(digitsMobile) ? digitsMobile : ''),
       cityState: String(cityState || '').trim(),
       monthlyRental: Number(monthlyRental) || 0,
+      registrationDate: regDateCheck.value,
+      aadhaarNumber: kycCheck.aadhaar || '',
+      panNumber: kycCheck.pan || '',
+      gstNumber: kycCheck.gst || '',
       services: cleanedServices,
       features: cleanedFeatures,
       servicesFeatures: mergedAll,
-      status: status === 'inactive' ? 'inactive' : 'active',
+      status: VALID_CLIENT_STATUSES.has(String(status || 'active').trim().toLowerCase())
+        ? normalizeClientStatus(status)
+        : 'active',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       createdBy: req.user?.name || 'Admin User',
@@ -283,6 +352,10 @@ const handleUpdateClient = async (req, res) => {
       whatsappNumber,
       cityState,
       monthlyRental,
+      registrationDate,
+      aadhaarNumber,
+      panNumber,
+      gstNumber,
       services,
       features,
       servicesFeatures,
@@ -331,7 +404,13 @@ const handleUpdateClient = async (req, res) => {
       }
       updates.email = trimmedEmail;
     }
-    if (whatsappNumber !== undefined) updates.whatsappNumber = String(whatsappNumber || '').trim().slice(0, 32);
+    if (whatsappNumber !== undefined) {
+      const trimmedWhatsapp = String(whatsappNumber || '').trim();
+      if (trimmedWhatsapp && !/^\d{10}$/.test(trimmedWhatsapp)) {
+        return res.status(400).json({ error: 'WhatsApp number must contain exactly 10 digits.' });
+      }
+      updates.whatsappNumber = trimmedWhatsapp;
+    }
     if (cityState !== undefined) updates.cityState = String(cityState || '').trim().slice(0, 150);
     if (monthlyRental !== undefined) {
       const parsedRental = Number(monthlyRental);
@@ -344,7 +423,30 @@ const handleUpdateClient = async (req, res) => {
       }
       updates.monthlyRental = Number.isFinite(parsedRental) ? parsedRental : 0;
     }
-    if (status !== undefined) updates.status = status === 'inactive' ? 'inactive' : 'active';
+    if (registrationDate !== undefined) {
+      const regDateCheck = sanitizeRegistrationDate(registrationDate);
+      if (!regDateCheck.valid) {
+        return res.status(400).json({ error: 'Please enter a valid registration date (YYYY-MM-DD).' });
+      }
+      updates.registrationDate = regDateCheck.value;
+    }
+
+    const kycCheck = parseKycTaxFields({ aadhaarNumber, panNumber, gstNumber });
+    if (kycCheck.error) {
+      return res.status(400).json({ error: kycCheck.error });
+    }
+    if (kycCheck.aadhaar !== undefined) updates.aadhaarNumber = kycCheck.aadhaar;
+    if (kycCheck.pan !== undefined) updates.panNumber = kycCheck.pan;
+    if (kycCheck.gst !== undefined) updates.gstNumber = kycCheck.gst;
+    if (status !== undefined) {
+      const normalizedStatus = String(status || '').trim().toLowerCase();
+      if (!VALID_CLIENT_STATUSES.has(normalizedStatus)) {
+        return res.status(400).json({
+          error: 'Status must be active, inactive, suspended, or terminated.',
+        });
+      }
+      updates.status = normalizedStatus;
+    }
 
     if (services !== undefined) {
       updates.services = Array.isArray(services)
@@ -393,13 +495,13 @@ const handleUpdateClient = async (req, res) => {
   }
 };
 
-router.put('/:id', authenticate, handleUpdateClient);
-router.patch('/:id', authenticate, handleUpdateClient);
+router.put('/:id', requireAdmin, handleUpdateClient);
+router.patch('/:id', requireAdmin, handleUpdateClient);
 
 // --------------------------------------------------
-// DELETE /api/clients/:id - delete a client
+// DELETE /api/clients/:id - delete a client (Admin only)
 // --------------------------------------------------
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', requireAdmin, async (req, res) => {
   try {
     const existing = await findClientById(req.params.id);
     if (!existing) {

@@ -1,10 +1,15 @@
 import './env.js';
+import fs from 'fs';
+import path from 'path';
+import { spawn } from 'child_process';
 import mysql from 'mysql2/promise';
 import { envConfig } from './env.js';
 import { migrateFromJSON } from '../utils/migrate.js';
 
 let pool = null;
 let dbConnected = false;
+let reconnectTimer = null;
+let autoStartAttempted = false;
 
 export function getDbConfigInfo() {
   return {
@@ -21,6 +26,111 @@ export function isDatabaseConnected() {
 
 export function getPool() {
   return dbConnected ? pool : null;
+}
+
+function isLocalHost(host = '') {
+  const norm = String(host || '').trim().toLowerCase();
+  return norm === '127.0.0.1' || norm === 'localhost' || norm === '::1';
+}
+
+function findXamppMysqlInstallation() {
+  const candidates = [
+    process.env.XAMPP_HOME,
+    'C:\\xampp',
+    'D:\\xampp',
+    'E:\\xampp',
+  ].filter(Boolean);
+
+  for (const root of candidates) {
+    const exe = path.join(root, 'mysql', 'bin', 'mysqld.exe');
+    const ini = path.join(root, 'mysql', 'bin', 'my.ini');
+    if (fs.existsSync(exe)) {
+      return { root, exe, ini: fs.existsSync(ini) ? ini : null };
+    }
+  }
+  return null;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function tryAutoStartXamppMysql({ host, port, user, password }) {
+  if (process.platform !== 'win32') return false;
+  if (String(process.env.DB_AUTO_START || 'true').toLowerCase() === 'false') return false;
+  if (!isLocalHost(host) || Number(port) !== 3306) return false;
+
+  const xampp = findXamppMysqlInstallation();
+  if (!xampp) return false;
+
+  if (!autoStartAttempted) {
+    autoStartAttempted = true;
+    console.log('[MySQL] Local XAMPP MySQL is stopped. Starting MySQL automatically...');
+    const args = xampp.ini
+      ? [`--defaults-file=${xampp.ini}`, '--standalone']
+      : ['--standalone'];
+
+    try {
+      const child = spawn(xampp.exe, args, {
+        cwd: xampp.root,
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    } catch (spawnErr) {
+      console.warn(`[MySQL] Auto-start failed: ${spawnErr.message}`);
+      return false;
+    }
+  }
+
+  // Wait up to ~12 seconds for InnoDB/MariaDB to accept TCP connections
+  const maxAttempts = 24;
+  for (let i = 0; i < maxAttempts; i++) {
+    await sleep(500);
+    try {
+      const probe = await mysql.createConnection({
+        host,
+        port,
+        user,
+        password,
+        charset: 'utf8mb4',
+        connectTimeout: 2000,
+      });
+      await probe.query('SELECT 1');
+      await probe.end();
+      return true;
+    } catch {
+      // Continue waiting until port 3306 accepts connections
+    }
+  }
+
+  return false;
+}
+
+function scheduleReconnect(options) {
+  if (reconnectTimer) return;
+  reconnectTimer = setInterval(async () => {
+    if (dbConnected) {
+      clearInterval(reconnectTimer);
+      reconnectTimer = null;
+      return;
+    }
+    const connected = await connectDB({
+      ...options,
+      throwOnError: false,
+      autoReconnect: false,
+      quietOnError: true,
+    });
+    if (connected) {
+      clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }, 10000);
+
+  if (typeof reconnectTimer.unref === 'function') {
+    reconnectTimer.unref();
+  }
 }
 
 /**
@@ -120,10 +230,14 @@ export async function ensureTables(activePool = pool) {
       whatsappNumber VARCHAR(64) NOT NULL DEFAULT '',
       cityState VARCHAR(255) NOT NULL DEFAULT '',
       monthlyRental DECIMAL(14, 2) NOT NULL DEFAULT 0,
+      registrationDate VARCHAR(64) NOT NULL DEFAULT '',
+      aadhaarNumber VARCHAR(32) NOT NULL DEFAULT '',
+      panNumber VARCHAR(32) NOT NULL DEFAULT '',
+      gstNumber VARCHAR(32) NOT NULL DEFAULT '',
       services JSON DEFAULT NULL,
       features JSON DEFAULT NULL,
       servicesFeatures JSON DEFAULT NULL,
-      status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+      status ENUM('active', 'inactive', 'suspended', 'terminated') NOT NULL DEFAULT 'active',
       createdBy VARCHAR(255) NOT NULL DEFAULT 'Admin User',
       ticketCount INT NOT NULL DEFAULT 0,
       tickets JSON DEFAULT NULL,
@@ -133,14 +247,76 @@ export async function ensureTables(activePool = pool) {
       INDEX idx_clients_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  const clientExtraCols = [
+    { name: 'registrationDate', def: "VARCHAR(64) NOT NULL DEFAULT '' AFTER monthlyRental" },
+    { name: 'aadhaarNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER registrationDate" },
+    { name: 'panNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER aadhaarNumber" },
+    { name: 'gstNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER panNumber" },
+  ];
+  for (const col of clientExtraCols) {
+    const [existingCols] = await activePool.query(
+      `SHOW COLUMNS FROM clients LIKE ?`,
+      [col.name]
+    );
+    if (!Array.isArray(existingCols) || existingCols.length === 0) {
+      await activePool.query(`ALTER TABLE clients ADD COLUMN \`${col.name}\` ${col.def}`);
+    }
+  }
+
+  const [clientStatusCols] = await activePool.query(
+    "SHOW COLUMNS FROM clients LIKE 'status'"
+  );
+  const statusColType = String(clientStatusCols?.[0]?.Type || '').toLowerCase();
+  if (
+    statusColType &&
+    (!statusColType.includes("'suspended'") || !statusColType.includes("'terminated'"))
+  ) {
+    await activePool.query(
+      "ALTER TABLE clients MODIFY COLUMN status ENUM('active', 'inactive', 'suspended', 'terminated') NOT NULL DEFAULT 'active'"
+    );
+  }
+}
+
+async function createBootstrapConnection({ host, port, user, password }) {
+  try {
+    return await mysql.createConnection({
+      host,
+      port,
+      user,
+      password,
+      charset: 'utf8mb4',
+      connectTimeout: 5000,
+    });
+  } catch (err) {
+    if (err && (err.code === 'ECONNREFUSED' || err.code === 'ETIMEDOUT')) {
+      const started = await tryAutoStartXamppMysql({ host, port, user, password });
+      if (started) {
+        return await mysql.createConnection({
+          host,
+          port,
+          user,
+          password,
+          charset: 'utf8mb4',
+          connectTimeout: 5000,
+        });
+      }
+    }
+    throw err;
+  }
 }
 
 /**
- * Connects to MySQL (XAMPP / configured host), creates database & tables if needed,
- * and triggers non-duplicate JSON backfill.
+ * Connects to MySQL (auto-starting local XAMPP MySQL if stopped), creates database & tables
+ * if needed, and triggers non-duplicate JSON backfill.
  */
 export async function connectDB(options = {}) {
-  const { throwOnError = false, skipMigrate = false } = options;
+  const {
+    throwOnError = false,
+    skipMigrate = false,
+    autoReconnect = false,
+    quietOnError = false,
+  } = options;
 
   if (dbConnected && pool) {
     try {
@@ -155,17 +331,11 @@ export async function connectDB(options = {}) {
   const password = envConfig.DB_PASSWORD;
 
   try {
-    console.log(`[MySQL] Connecting to ${host}:${port} (DB: ${database})...`);
+    if (!quietOnError) {
+      console.log(`[MySQL] Connecting to ${host}:${port} (DB: ${database})...`);
+    }
 
-    const bootstrapConn = await mysql.createConnection({
-      host,
-      port,
-      user,
-      password,
-      charset: 'utf8mb4',
-      connectTimeout: 10000,
-    });
-
+    const bootstrapConn = await createBootstrapConnection({ host, port, user, password });
     await bootstrapConn.query(
       `CREATE DATABASE IF NOT EXISTS \`${database.replace(/`/g, '')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
     );
@@ -180,6 +350,8 @@ export async function connectDB(options = {}) {
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 10000,
       charset: 'utf8mb4',
       connectTimeout: 10000,
     });
@@ -198,8 +370,13 @@ export async function connectDB(options = {}) {
     return pool;
   } catch (error) {
     dbConnected = false;
-    console.error(`\x1b[31m[MySQL Connection Error]\x1b[0m ${error.message}`);
-    console.log('[Database] Falling back to local JSON data store so server remains operational.');
+    if (!quietOnError) {
+      console.error(`\x1b[31m[MySQL Connection Error]\x1b[0m ${error.message}`);
+      console.log('[Database] Falling back to local JSON data store until MySQL becomes available.');
+    }
+    if (autoReconnect) {
+      scheduleReconnect(options);
+    }
     if (throwOnError) {
       throw error;
     }
@@ -208,6 +385,10 @@ export async function connectDB(options = {}) {
 }
 
 export async function closeDB() {
+  if (reconnectTimer) {
+    clearInterval(reconnectTimer);
+    reconnectTimer = null;
+  }
   if (pool) {
     try {
       await pool.end();
