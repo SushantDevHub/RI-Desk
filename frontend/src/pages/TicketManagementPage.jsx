@@ -337,15 +337,12 @@ export function TicketFormFields({
   errors = {},
 }) {
   const id = (name) => `${idPrefix}-ticket-${name}`;
+  const isEditMode = idPrefix === 'edit' || idPrefix === 'db-edit';
   const normCategory = String(values.category || '').trim().toLowerCase();
   const isCustomCategory =
     Boolean(values.isCustomCategory) ||
     (Boolean(normCategory) &&
       !['recharge', 'payment', 'wallet', 'technical'].includes(normCategory));
-  const isStatusLocked =
-    !isAdmin &&
-    (idPrefix === 'edit' || idPrefix === 'db-edit') &&
-    (values.originalStatus === 'resolved' || values.status === 'resolved');
 
   return (
     <div className="ticket-form-grid">
@@ -387,7 +384,7 @@ export function TicketFormFields({
         />
         {errors.clientMobile && <span className="ri-field-error">{errors.clientMobile}</span>}
       </div>
-      <div className="ticket-form-field">
+      <div className={`ticket-form-field ${isEditMode ? 'ticket-form-full' : ''}`.trim()}>
         <label htmlFor={id('email')}>Email</label>
         <input
           id={id('email')}
@@ -406,132 +403,127 @@ export function TicketFormFields({
         {errors.clientEmail && <span className="ri-field-error">{errors.clientEmail}</span>}
       </div>
 
-      <div className="ticket-form-field">
-        <div className="ticket-field-label-row">
-          <label htmlFor={isAdmin && isCustomCategory ? id('category-custom-input') : id('category-select')}>
-            Category *
-          </label>
-          {isAdmin && isCustomCategory && (
-            <div className="ticket-category-header-actions">
-              <span className="ticket-char-counter">
-                {(values.category || '').length}/75
-              </span>
-              <button
-                type="button"
-                className="ticket-category-switch-btn"
-                title="Choose from preset categories"
-                onClick={() => {
-                  onChange('isCustomCategory', false);
-                  onChange('category', 'recharge');
+      {!isEditMode && (
+        <>
+          <div className="ticket-form-field">
+            <div className="ticket-field-label-row">
+              <label htmlFor={isAdmin && isCustomCategory ? id('category-custom-input') : id('category-select')}>
+                Category *
+              </label>
+              {isAdmin && isCustomCategory && (
+                <div className="ticket-category-header-actions">
+                  <span className="ticket-char-counter">
+                    {(values.category || '').length}/75
+                  </span>
+                  <button
+                    type="button"
+                    className="ticket-category-switch-btn"
+                    title="Choose from preset categories"
+                    onClick={() => {
+                      onChange('isCustomCategory', false);
+                      onChange('category', 'recharge');
+                    }}
+                  >
+                    Choose from list ▾
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* If custom category write-up is active, dropdown disappears and only the input box shows */}
+            {isAdmin && isCustomCategory ? (
+              <div className="ticket-category-custom-wrap">
+                <input
+                  id={id('category-custom-input')}
+                  type="text"
+                  maxLength={75}
+                  className={errors.category ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(errors.category)}
+                  value={values.category}
+                  onChange={(e) => onChange('category', e.target.value.slice(0, 75))}
+                  placeholder="Enter category name (up to 75 characters)..."
+                  autoFocus
+                  required
+                />
+              </div>
+            ) : (
+              /* Preset dropdown when not customizing */
+              <select
+                id={id('category-select')}
+                className={errors.category ? 'ri-input-invalid' : ''}
+                aria-invalid={Boolean(errors.category)}
+                value={
+                  ['recharge', 'payment', 'wallet', 'technical'].includes(
+                    String(values.category || '').toLowerCase()
+                  )
+                    ? String(values.category).toLowerCase()
+                    : 'recharge'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'custom') {
+                    onChange('isCustomCategory', true);
+                    onChange('category', '');
+                  } else {
+                    onChange('isCustomCategory', false);
+                    onChange('category', val);
+                  }
                 }}
               >
-                Choose from list ▾
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* If custom category write-up is active, dropdown disappears and only the input box shows */}
-        {isAdmin && isCustomCategory ? (
-          <div className="ticket-category-custom-wrap">
-            <input
-              id={id('category-custom-input')}
-              type="text"
-              maxLength={75}
-              className={errors.category ? 'ri-input-invalid' : ''}
-              aria-invalid={Boolean(errors.category)}
-              value={values.category}
-              onChange={(e) => onChange('category', e.target.value.slice(0, 75))}
-              placeholder="Enter category name (up to 75 characters)..."
-              autoFocus
-              required
-            />
+                <option value="recharge">Recharge</option>
+                <option value="payment">Payment</option>
+                <option value="wallet">Wallet</option>
+                <option value="technical">Technical Issue</option>
+                {isAdmin && <option value="custom">✍ (Type your own)...</option>}
+              </select>
+            )}
+            {errors.category && <span className="ri-field-error">{errors.category}</span>}
           </div>
-        ) : (
-          /* Preset dropdown when not customizing */
-          <select
-            id={id('category-select')}
-            className={errors.category ? 'ri-input-invalid' : ''}
-            aria-invalid={Boolean(errors.category)}
-            value={
-              ['recharge', 'payment', 'wallet', 'technical'].includes(
-                String(values.category || '').toLowerCase()
-              )
-                ? String(values.category).toLowerCase()
-                : 'recharge'
-            }
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === 'custom') {
-                onChange('isCustomCategory', true);
-                onChange('category', '');
-              } else {
-                onChange('isCustomCategory', false);
-                onChange('category', val);
-              }
-            }}
-          >
-            <option value="recharge">Recharge</option>
-            <option value="payment">Payment</option>
-            <option value="wallet">Wallet</option>
-            <option value="technical">Technical Issue</option>
-            {isAdmin && <option value="custom">✍ (Type your own)...</option>}
-          </select>
-        )}
-        {errors.category && <span className="ri-field-error">{errors.category}</span>}
-      </div>
 
-      <div className="ticket-form-field">
-        <label htmlFor={id('priority')}>Priority *</label>
-        <select
-          id={id('priority')}
-          value={values.priority}
-          onChange={(e) => onChange('priority', e.target.value)}
-        >
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
-      </div>
+          <div className="ticket-form-field">
+            <label htmlFor={id('priority')}>Priority *</label>
+            <select
+              id={id('priority')}
+              value={values.priority}
+              onChange={(e) => onChange('priority', e.target.value)}
+            >
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
 
-      <div className="ticket-form-field">
-        <label htmlFor={id('status')}>
-          Status *
-          {isStatusLocked && (
-            <span style={{ fontSize: 11, fontWeight: 500, color: '#047857', marginLeft: 8 }}>
-              🔒 Resolved (Admin only can re-open)
-            </span>
-          )}
-        </label>
-        <select
-          id={id('status')}
-          value={values.status}
-          onChange={(e) => onChange('status', e.target.value)}
-          disabled={isStatusLocked}
-          style={isStatusLocked ? { background: '#f8fafc', cursor: 'not-allowed', color: '#64748b' } : {}}
-          title={isStatusLocked ? 'Only administrators can re-open or change the status of a resolved ticket.' : 'Select status'}
-        >
-          <option value="open">Open</option>
-          <option value="in-progress">In Progress</option>
-          <option value="resolved">Resolved</option>
-        </select>
-      </div>
+          <div className="ticket-form-field">
+            <label htmlFor={id('status')}>Status *</label>
+            <select
+              id={id('status')}
+              value={values.status}
+              onChange={(e) => onChange('status', e.target.value)}
+              title="Select status"
+            >
+              <option value="open">Open</option>
+              <option value="in-progress">In Progress</option>
+              <option value="resolved">Resolved</option>
+            </select>
+          </div>
 
-      <div className="ticket-form-field">
-        <label htmlFor={id('assignedToId')}>Choose Support Staff</label>
-        <select
-          id={id('assignedToId')}
-          value={values.assignedToId || ''}
-          onChange={(e) => onChange('assignedToId', e.target.value)}
-        >
-          <option value="">Unassigned</option>
-          {employees.map((employee) => (
-            <option key={employee.id} value={String(employee.id)}>
-              {employee.name} ({employee.mobileNumber})
-            </option>
-          ))}
-        </select>
-      </div>
+          <div className="ticket-form-field">
+            <label htmlFor={id('assignedToId')}>Choose Support Staff</label>
+            <select
+              id={id('assignedToId')}
+              value={values.assignedToId || ''}
+              onChange={(e) => onChange('assignedToId', e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {employees.map((employee) => (
+                <option key={employee.id} value={String(employee.id)}>
+                  {employee.name} ({employee.mobileNumber})
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
 
       <div className="ticket-form-field ticket-form-full">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
@@ -599,7 +591,7 @@ export default function TicketManagementPage() {
   const [staffFilter, setStaffFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(10);
 
   const isAdmin = getCurrentRole() === 'admin';
   const ticketsInFlightRef = useRef(false);
@@ -1265,14 +1257,14 @@ export default function TicketManagementPage() {
       });
     });
 
-  const effectivePageSize = pageSize === 'all' ? Math.max(1, filteredTickets.length) : pageSize;
+  const effectivePageSize = pageSize;
   const totalPages = Math.max(1, Math.ceil(filteredTickets.length / effectivePageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const pageStartIndex = (safeCurrentPage - 1) * effectivePageSize;
-  const paginatedTickets =
-    pageSize === 'all'
-      ? filteredTickets
-      : filteredTickets.slice(pageStartIndex, pageStartIndex + effectivePageSize);
+  const paginatedTickets = filteredTickets.slice(
+    pageStartIndex,
+    pageStartIndex + effectivePageSize
+  );
 
   /* ---------- Render ---------- */
 
@@ -1445,20 +1437,17 @@ export default function TicketManagementPage() {
         </div>
 
         <label className="ticket-pagesize-label">
-          <span>Rows:</span>
+          <span>Shows:</span>
           <select
             className="ticket-filter-select ticket-pagesize-select"
             value={pageSize}
-            onChange={(e) => {
-              const val = e.target.value;
-              setPageSize(val === 'all' ? 'all' : Number(val));
-            }}
-            aria-label="Ticket rows per page"
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            aria-label="Tickets shown per page"
           >
+            <option value={10}>10</option>
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
-            <option value="all">All</option>
           </select>
         </label>
       </div>
@@ -2226,11 +2215,12 @@ export default function TicketManagementPage() {
                   <span
                     className="ticket-category"
                     style={{
-                      color: '#334155',
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      padding: '2px 8px',
-                      fontSize: '11px',
+                      color: '#0f172a',
+                      background: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      padding: '3px 9px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
                     }}
                   >
                     {capitalize(viewingTicket.category)}
@@ -2243,12 +2233,12 @@ export default function TicketManagementPage() {
                     <span
                       style={{
                         color: '#0f172a',
-                        background: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        padding: '2px 8px',
-                        fontSize: '11px',
-                        borderRadius: '4px',
-                        fontWeight: 600,
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        padding: '3px 9px',
+                        fontSize: '12.5px',
+                        borderRadius: '6px',
+                        fontWeight: 700,
                       }}
                     >
                       {viewingTicket.providerName || viewingTicket.operator}
@@ -2261,14 +2251,14 @@ export default function TicketManagementPage() {
                   <span
                     className="ticket-priority"
                     style={{
-                      color: viewingTicket.priority === 'high' ? '#dc2626' : '#334155',
-                      fontWeight: viewingTicket.priority === 'high' ? 600 : 500,
+                      color: viewingTicket.priority === 'high' ? '#dc2626' : '#0f172a',
+                      fontWeight: 700,
                     }}
                   >
                     <span
                       className="ticket-status-dot"
                       style={{
-                        background: viewingTicket.priority === 'high' ? '#dc2626' : '#94a3b8',
+                        background: viewingTicket.priority === 'high' ? '#dc2626' : '#64748b',
                       }}
                     />
                     {capitalize(viewingTicket.priority)}
@@ -2280,11 +2270,12 @@ export default function TicketManagementPage() {
                   <span
                     className="ticket-status"
                     style={{
-                      color: '#334155',
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      padding: '2px 8px',
-                      fontSize: '11px',
+                      color: '#0f172a',
+                      background: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      padding: '3px 9px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
                     }}
                   >
                     {formatStatus(viewingTicket.status)}
@@ -2296,16 +2287,16 @@ export default function TicketManagementPage() {
                   <span
                     className="ticket-assigned-status"
                     style={{
-                      color: viewingTicket.assignedTo ? '#0f172a' : '#64748b',
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      padding: '2px 8px',
-                      fontSize: '11px',
+                      color: viewingTicket.assignedTo ? '#0f172a' : '#475569',
+                      background: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      padding: '3px 9px',
+                      fontSize: '12.5px',
                       borderRadius: '6px',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '5px',
-                      fontWeight: viewingTicket.assignedTo ? 600 : 500,
+                      fontWeight: 700,
                     }}
                   >
                     <span
@@ -2396,31 +2387,31 @@ export default function TicketManagementPage() {
 
                 {/* Conditional Transaction Details if ticket was raised with transaction info */}
                 {(viewingTicket.transactionId || viewingTicket.amount || viewingTicket.providerName || viewingTicket.operator) && (
-                  <div style={{ marginTop: '12px', background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ fontWeight: 600, fontSize: '12.5px', color: '#334155', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <div style={{ marginTop: '12px', background: '#f8fafc', padding: '14px 16px', borderRadius: '10px', border: '1.5px solid #cbd5e1' }}>
+                    <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#0f172a', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                         <rect width="20" height="14" x="2" y="5" rx="2" />
                         <line x1="2" x2="22" y1="10" y2="10" />
                       </svg>
                       <span>Transaction & Payment Details</span>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px 14px', fontSize: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px 16px', fontSize: '13.5px' }}>
                       {viewingTicket.transactionId && (
                         <div>
-                          <span style={{ color: '#64748b' }}>Txn / UTR: </span>
-                          <strong style={{ color: '#0f172a' }}>{viewingTicket.transactionId}</strong>
+                          <span style={{ color: '#475569', fontWeight: 600 }}>Txn / UTR: </span>
+                          <strong style={{ color: '#0f172a', fontWeight: 700 }}>{viewingTicket.transactionId}</strong>
                         </div>
                       )}
                       {viewingTicket.amount !== undefined && viewingTicket.amount !== null && viewingTicket.amount !== '' && (
                         <div>
-                          <span style={{ color: '#64748b' }}>Amount: </span>
-                          <strong style={{ color: '#0f172a' }}>₹{Number(viewingTicket.amount).toLocaleString('en-IN')}</strong>
+                          <span style={{ color: '#475569', fontWeight: 600 }}>Amount: </span>
+                          <strong style={{ color: '#0f172a', fontWeight: 700 }}>₹{Number(viewingTicket.amount).toLocaleString('en-IN')}</strong>
                         </div>
                       )}
                       {(viewingTicket.providerName || viewingTicket.operator) && (
                         <div>
-                          <span style={{ color: '#64748b' }}>Provider / Operator: </span>
-                          <strong style={{ color: '#0f172a' }}>{viewingTicket.providerName || viewingTicket.operator}</strong>
+                          <span style={{ color: '#475569', fontWeight: 600 }}>Provider / Operator: </span>
+                          <strong style={{ color: '#0f172a', fontWeight: 700 }}>{viewingTicket.providerName || viewingTicket.operator}</strong>
                         </div>
                       )}
                     </div>

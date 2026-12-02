@@ -95,9 +95,10 @@
 
 .rt-subtitle {
   margin: 0;
-  font-size: 13.5px;
-  color: #64748b;
-  line-height: 1.4;
+  font-size: 14px;
+  font-weight: 500;
+  color: #475569;
+  line-height: 1.45;
 }
 
 /* ── Alert Messages ── */
@@ -146,9 +147,9 @@
 }
 
 .rt-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #334155;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
   margin-bottom: 6px;
   display: flex;
   justify-content: space-between;
@@ -164,17 +165,25 @@
 .rt-select,
 .rt-textarea {
   width: 100%;
-  height: 40px;
+  height: 42px;
   padding: 0 14px;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1.5px solid #cbd5e1;
   border-radius: 8px;
-  font-size: 13.5px;
+  font-size: 14.5px;
+  font-weight: 600;
   color: #0f172a;
   box-sizing: border-box;
   font-family: inherit;
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rt-input::placeholder,
+.rt-textarea::placeholder {
+  color: #64748b;
+  font-weight: 400;
+  opacity: 1;
 }
 
 .rt-input:focus,
@@ -205,9 +214,9 @@
 }
 
 .rt-char-count {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
 }
 
 .rt-char-count.rt-limit-near {
@@ -243,9 +252,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 700;
-  color: #1e293b;
+  color: #0f172a;
   margin-bottom: 14px;
 }
 
@@ -486,9 +495,9 @@
 .rt-summary-row {
   display: flex;
   justify-content: space-between;
-  padding: 6px 0;
-  font-size: 13px;
-  border-bottom: 1px solid #f1f5f9;
+  padding: 7px 0;
+  font-size: 14px;
+  border-bottom: 1px solid #e2e8f0;
 }
 
 .rt-summary-row:last-child {
@@ -496,13 +505,13 @@
 }
 
 .rt-summary-label {
-  color: #64748b;
-  font-weight: 500;
+  color: #475569;
+  font-weight: 700;
 }
 
 .rt-summary-val {
   color: #0f172a;
-  font-weight: 600;
+  font-weight: 700;
   text-align: right;
   max-width: 60%;
   word-break: break-word;
@@ -566,9 +575,9 @@
   justify-content: space-between;
   padding: 10px 14px;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1.5px solid #cbd5e1;
   border-radius: 8px;
-  font-size: 13.5px;
+  font-size: 14.5px;
   color: #0f172a;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -589,7 +598,7 @@
 }
 
 .rt-combobox-trigger.is-empty .rt-combobox-value-text {
-  color: #94a3b8;
+  color: #64748b;
 }
 
 .rt-combobox-value-text {
@@ -602,11 +611,12 @@
 
 .rt-combobox-selected-val {
   color: #0f172a;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .rt-combobox-placeholder {
-  color: #94a3b8;
+  color: #64748b;
+  font-weight: 400;
 }
 
 .rt-combobox-chevron {
@@ -701,9 +711,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 14px;
-  font-size: 13px;
-  color: #1e293b;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
   cursor: pointer;
   transition: background 0.1s ease, color 0.1s ease;
 }

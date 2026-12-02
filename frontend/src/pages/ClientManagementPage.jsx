@@ -233,7 +233,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
   // Pagination state (keeps 400+ client tables ultra-responsive)
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(10);
 
   // Form state
   const [form, setForm] = useState(EMPTY_FORM);
@@ -917,14 +917,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
     return result;
   }, [clients, search, statusFilter, stateFilter, serviceFilter, featureFilter, cardFilter]);
 
-  const effectivePageSize = pageSize === 'all' ? Math.max(1, filteredClients.length) : pageSize;
+  const effectivePageSize = pageSize;
   const totalPages = Math.max(1, Math.ceil(filteredClients.length / effectivePageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const pageStartIndex = (safeCurrentPage - 1) * effectivePageSize;
-  const paginatedClients =
-    pageSize === 'all'
-      ? filteredClients
-      : filteredClients.slice(pageStartIndex, pageStartIndex + effectivePageSize);
+  const paginatedClients = filteredClients.slice(
+    pageStartIndex,
+    pageStartIndex + effectivePageSize
+  );
 
   return (
     <div className="client-page">
@@ -1341,20 +1341,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
         </div>
 
         <label className="client-pagesize-label">
-          <span>Rows:</span>
+          <span>Shows:</span>
           <select
             className="client-filter-select client-pagesize-select"
             value={pageSize}
-            onChange={(e) => {
-              const val = e.target.value;
-              setPageSize(val === 'all' ? 'all' : Number(val));
-            }}
-            aria-label="Rows per page"
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            aria-label="Clients shown per page"
           >
+            <option value={10}>10</option>
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
-            <option value="all">All</option>
           </select>
         </label>
       </div>
@@ -1462,7 +1459,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
               <thead>
                 <tr>
                   <th style={{ minWidth: 86 }}>Client ID</th>
-                  <th>Company &amp; Contact</th>
+                  <th>Company &amp; Client</th>
                   <th>Contact Details</th>
                   <th style={{ minWidth: 120 }}>State</th>
                   <th style={{ minWidth: 120 }}>Monthly Rental</th>
@@ -1511,17 +1508,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
                         <span className="client-id-text">{client.id}</span>
                       </td>
 
-                      {/* Company & Name */}
+                      {/* Company & Client */}
                       <td>
                         <div className="client-company-cell">
-                          <button
-                            type="button"
-                            className="client-name-btn"
-                            onClick={() => setViewingClient(client)}
-                            title="View full profile"
+                          <span
+                            className="client-company-name"
+                            title={client.companyName}
                           >
                             {client.companyName}
-                          </button>
+                          </span>
                           <div className="client-contact-person">
                             <span>{client.name}</span>
                             {client.ticketCount !== undefined && client.ticketCount > 0 && (

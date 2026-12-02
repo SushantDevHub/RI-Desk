@@ -126,6 +126,29 @@ export default function LoginPage({ onLogin, error, loading }) {
 
   return (
     <div className="ri-login-page">
+      <div className="ri-login-bg-layers" aria-hidden="true">
+        <img
+          src="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-mountain-sky-1x.avif"
+          srcSet="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-mountain-sky-2x.avif 2x, https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-mountain-sky-1x.avif 1x"
+          alt=""
+          className="ri-login-bg-sky"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
+        />
+        <img
+          src="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-support-agent-1x.avif"
+          srcSet="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-support-agent-2x.avif 2x, https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-support-agent-1x.avif 1x"
+          alt=""
+          className="ri-login-bg-agent"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
+        />
+      </div>
+
       <div className="ri-login-center">
         <div className="ri-login-card">
 
@@ -196,48 +219,50 @@ export default function LoginPage({ onLogin, error, loading }) {
                 </div>
 
                 {/* Password Input with Eye Icon */}
-                <div className="ri-field-wrap ri-password-wrap">
-                  <input
-                    id="login-password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    maxLength={128}
-                    className={`ri-input ri-password-input ${loginFieldErrors.password ? 'ri-input-invalid' : ''}`}
-                    placeholder="Password"
-                    autoComplete="current-password"
-                    aria-invalid={Boolean(loginFieldErrors.password)}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (loginFieldErrors.password) {
-                        setLoginFieldErrors((prev) => ({ ...prev, password: '' }));
-                      }
-                      if (localError) setLocalError('');
-                    }}
-                  />
+                <div className="ri-field-wrap">
+                  <div className="ri-password-wrap">
+                    <input
+                      id="login-password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      maxLength={128}
+                      className={`ri-input ri-password-input ${loginFieldErrors.password ? 'ri-input-invalid' : ''}`}
+                      placeholder="Password"
+                      autoComplete="current-password"
+                      aria-invalid={Boolean(loginFieldErrors.password)}
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (loginFieldErrors.password) {
+                          setLoginFieldErrors((prev) => ({ ...prev, password: '' }));
+                        }
+                        if (localError) setLocalError('');
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="ri-eye-toggle"
+                      onClick={() => setShowPassword((s) => !s)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? (
+                        /* Eye slashed */
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1 2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+                          <line x1="1" y1="1" x2="23" y2="23" />
+                        </svg>
+                      ) : (
+                        /* Eye open */
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                   {loginFieldErrors.password && (
                     <span className="ri-field-error">{loginFieldErrors.password}</span>
                   )}
-                  <button
-                    type="button"
-                    className="ri-eye-toggle"
-                    onClick={() => setShowPassword((s) => !s)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? (
-                      /* Eye slashed */
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1 2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
-                    ) : (
-                      /* Eye open */
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
-                  </button>
                 </div>
 
                 {/* Remember Me & Reset Password row */}
@@ -365,7 +390,6 @@ export default function LoginPage({ onLogin, error, loading }) {
               </form>
             </>
           )}
-
         </div>
       </div>
     </div>

@@ -469,17 +469,12 @@
   max-width: 210px;
 }
 
-.client-name-btn {
-  background: none;
-  border: none;
-  padding: 0;
+.client-company-name {
   font-size: 13px;
   font-weight: 600;
   color: #0f172a;
   text-align: left;
-  cursor: pointer;
   font-family: inherit;
-  transition: color 0.15s ease;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -487,14 +482,10 @@
   max-width: 100%;
 }
 
-.client-name-btn:hover {
-  color: #2563eb;
-  text-decoration: underline;
-}
-
 .client-contact-person {
-  font-size: 11.5px;
-  color: #64748b;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -908,15 +899,16 @@
 }
 
 .client-modal-title {
-  font-size: 17px;
+  font-size: 18.5px;
   font-weight: 700;
   color: #0f172a;
   margin-bottom: 3px;
 }
 
 .client-modal-sub {
-  font-size: 12px;
-  color: #64748b;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
 }
 
 .client-modal-close-btn {
@@ -956,26 +948,26 @@
   color: #991b1b;
   padding: 10px 14px;
   border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .client-form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 16px;
 }
 
 .client-form-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .client-form-field label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #334155;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
 }
 
 .req-star {
@@ -983,9 +975,9 @@
 }
 
 .client-helper-txt {
-  font-size: 11px;
-  font-weight: 400;
-  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  color: #475569;
 }
 
 .client-label-with-action {
@@ -997,9 +989,9 @@
 .client-same-mobile-btn {
   background: none;
   border: none;
-  color: #4f46e5;
-  font-size: 11px;
-  font-weight: 600;
+  color: #4338ca;
+  font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
   padding: 0;
   text-decoration: underline;
@@ -1007,7 +999,7 @@
 }
 
 .client-same-mobile-btn:hover {
-  color: #4338ca;
+  color: #312e81;
 }
 
 .client-form-field input[type='text'],
@@ -1018,23 +1010,30 @@
 .client-form-field input[type='date'],
 .client-form-field select,
 .client-form-select {
-  height: 38px;
-  padding: 0 12px;
+  height: 41px;
+  padding: 0 13px;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 7px;
-  font-size: 13px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
   color: #0f172a;
   transition: all 0.15s ease;
   width: 100%;
+}
+
+.client-form-field input::placeholder {
+  color: #64748b;
+  font-weight: 400;
+  opacity: 1;
 }
 
 .client-form-field select,
 .client-form-select {
   cursor: pointer;
   background-color: #ffffff;
-  color: #1e293b;
-  font-weight: 500;
+  color: #0f172a;
+  font-weight: 600;
 }
 
 .client-multi-wrap {
@@ -1062,20 +1061,20 @@
 
 .client-multi-caret {
   font-size: 11px;
-  color: #64748b;
+  color: #475569;
   flex-shrink: 0;
 }
 
 .client-multi-menu {
   position: absolute;
-  top: 42px;
+  top: 44px;
   left: 0;
   right: 0;
   z-index: 60;
-  max-height: 210px;
+  max-height: 220px;
   overflow-y: auto;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
+  border: 1.5px solid #cbd5e1;
   border-radius: 8px;
   box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
   padding: 4px;
@@ -1086,24 +1085,25 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #1e293b;
-  font-size: 12.5px;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 
 .client-multi-option:hover,
 .client-multi-option.is-selected {
-  background: #f1f5f9;
+  background: #eef2ff;
 }
 
 .client-multi-custom {
-  color: #4f46e5;
-  font-weight: 600;
+  color: #4338ca;
+  font-weight: 700;
   border-top: 1px solid #e2e8f0;
   border-radius: 0 0 6px 6px;
   margin-top: 4px;
@@ -1128,9 +1128,9 @@
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
 }
 
 .client-radio-label {
@@ -1226,10 +1226,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 700;
   animation: tagPop 0.12s ease-out;
 }
 
@@ -1283,12 +1283,20 @@
 
 .client-custom-tag-bar input {
   flex: 1;
-  height: 35px;
+  height: 39px;
   padding: 0 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 12.5px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
   background: #ffffff;
+}
+
+.client-custom-tag-bar input::placeholder {
+  color: #64748b;
+  font-weight: 400;
+  opacity: 1;
 }
 
 .client-add-tag-btn {
@@ -1622,22 +1630,28 @@
 }
 
 .client-view-title {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   color: #0f172a;
-  margin-bottom: 3px;
+  margin-bottom: 4px;
 }
 
 .client-view-subtitle {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
-  color: #64748b;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.client-view-subtitle strong {
+  color: #0f172a;
+  font-weight: 700;
 }
 
 .client-dot-sep {
-  color: #cbd5e1;
+  color: #94a3b8;
 }
 
 .client-view-body {
@@ -1652,36 +1666,37 @@
 .client-view-metric-strip {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  gap: 14px;
   background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border: 1.5px solid #cbd5e1;
   border-radius: 10px;
-  padding: 12px 16px;
+  padding: 14px 18px;
 }
 
 .client-metric-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .client-metric-lbl {
-  font-size: 11px;
-  font-weight: 600;
-  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
 }
 
 .client-metric-val {
-  font-size: 17px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 800;
   color: #0f172a;
 }
 
 .client-metric-val-date {
-  font-size: 13px;
-  font-weight: 600;
-  color: #334155;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
 }
 
 .client-view-section {
@@ -1691,13 +1706,13 @@
 }
 
 .client-section-heading {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: #0f172a;
-  border-bottom: 1px solid #f1f5f9;
-  padding-bottom: 6px;
+  border-bottom: 1.5px solid #e2e8f0;
+  padding-bottom: 7px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1716,22 +1731,32 @@
 .client-view-field {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
 }
 
 .client-field-label {
-  font-size: 11px;
-  color: #0f172a;
-  font-weight: 600;
+  font-size: 11.5px;
+  color: #475569;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .client-field-value {
-  font-size: 13px;
-  color: #1e293b;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.45;
+  word-break: break-word;
 }
 
 .client-link {
-  color: #2563eb;
+  color: #1d4ed8;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -1755,8 +1780,8 @@
   border: 1px solid #bfdbfe;
   color: #1d4ed8;
   border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .client-view-service-chip .chip-bullet {
@@ -1774,8 +1799,8 @@
   border: 1px solid #a7f3d0;
   color: #047857;
   border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .client-view-feature-chip .chip-bullet {
@@ -1826,35 +1851,38 @@
 
 .client-ticket-id {
   font-family: monospace;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
-  color: #4f46e5;
+  color: #4338ca;
   background: #eef2ff;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 4px;
 }
 
 .client-ticket-subject {
-  font-size: 13px;
-  font-weight: 600;
-  color: #1e293b;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
 }
 
 .client-ticket-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  color: #64748b;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #334155;
   margin-top: 2px;
 }
 
 .client-ticket-cat {
-  color: #475569;
+  color: #1e293b;
+  font-weight: 600;
 }
 
 .client-ticket-date {
-  color: #94a3b8;
+  color: #475569;
+  font-weight: 600;
 }
 
 .client-view-footer {
@@ -1930,16 +1958,17 @@
 }
 
 .client-delete-box h3 {
-  font-size: 17px;
+  font-size: 18.5px;
   font-weight: 700;
   color: #0f172a;
   margin-bottom: 8px;
 }
 
 .client-delete-box p {
-  font-size: 13px;
-  color: #64748b;
-  line-height: 1.5;
+  font-size: 14px;
+  font-weight: 500;
+  color: #334155;
+  line-height: 1.6;
   margin-bottom: 20px;
 }
 

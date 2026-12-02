@@ -86,10 +86,11 @@
 }
 
 .ask-admin-subtitle {
-  font-size: 12px;
-  color: #64748b;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
   margin: 3px 0 0 0;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 .ask-admin-dialog-close {
@@ -124,18 +125,18 @@
 }
 
 .ask-admin-field-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #334155;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
 .ask-admin-field-label .opt {
-  color: #94a3b8;
-  font-weight: 400;
-  font-size: 11.5px;
+  color: #64748b;
+  font-weight: 500;
+  font-size: 12px;
 }
 
 /* Action Buttons (WhatsApp & Email) just below description box */
@@ -251,51 +252,55 @@
 .ask-admin-client-box {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 7px 10px;
+  gap: 5px;
+  padding: 9px 11px;
   background: #ffffff;
   border-radius: 7px;
-  border: 1px solid #e2e8f0;
-  font-size: 12px;
+  border: 1px solid #cbd5e1;
+  font-size: 13px;
 }
 
 .ask-admin-client-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #334155;
+  font-weight: 600;
+  color: #0f172a;
 }
 
 .ask-admin-lbl {
-  color: #64748b;
-  font-size: 11.5px;
-  min-width: 95px;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  min-width: 105px;
 }
 
 .ask-admin-desc-box {
-  font-size: 12px;
-  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
   background: #ffffff;
   border-radius: 7px;
-  border: 1px solid #e2e8f0;
-  padding: 7px 10px;
-  line-height: 1.4;
+  border: 1px solid #cbd5e1;
+  padding: 9px 11px;
+  line-height: 1.5;
 }
 
 .ask-admin-desc-lbl {
-  font-weight: 600;
-  color: #64748b;
+  font-weight: 700;
+  color: #475569;
   margin-right: 6px;
 }
 
 .ask-admin-work-left-box {
   background: #fffbeb;
-  border: 1px solid #fef3c7;
+  border: 1px solid #fde68a;
   border-radius: 7px;
-  padding: 7px 10px;
-  font-size: 12px;
-  color: #92400e;
-  line-height: 1.4;
+  padding: 9px 11px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #78350f;
+  line-height: 1.5;
 }
 
 .ask-admin-notes-lbl {
@@ -306,18 +311,25 @@
 /* Textarea */
 .ask-admin-textarea {
   width: 100%;
-  padding: 9px 12px;
-  border: 1px solid #cbd5e1;
+  padding: 10px 13px;
+  border: 1.5px solid #cbd5e1;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
   font-family: inherit;
   color: #0f172a;
   background: #ffffff;
   resize: none;
-  min-height: 72px;
+  min-height: 76px;
   box-sizing: border-box;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.ask-admin-textarea::placeholder {
+  color: #64748b;
+  font-weight: 400;
+  opacity: 1;
 }
 
 .ask-admin-textarea:focus {

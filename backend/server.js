@@ -121,6 +121,9 @@ async function startServer() {
     console.log(
       `[Startup] Database initialized (${isDbConnected ? 'MySQL (ri_desk)' : 'Local JSON Fallback Mode'}).`
     );
+    app.get('/', (req, res) => {
+  res.send('RI-Desk Backend is running!');
+});
 
     const server = app.listen(PORT, () => {
       console.log(`Auth API (JWT) listening on http://localhost:${PORT}`);
