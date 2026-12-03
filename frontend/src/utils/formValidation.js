@@ -618,3 +618,25 @@ export function validateDesignationMasterForm({ title, code, department, descrip
 
   return errors;
 }
+
+export function validateCatalogMasterForm({ name, description }, entityLabel = 'Item') {
+  const errors = {};
+  const trimmedName = String(name || '').trim();
+  const trimmedDesc = String(description || '').trim();
+
+  if (!trimmedName) {
+    errors.name = `${entityLabel} name is required.`;
+  } else if (trimmedName.length < 2) {
+    errors.name = `${entityLabel} name must be at least 2 characters.`;
+  } else if (trimmedName.length > 75) {
+    errors.name = `${entityLabel} name cannot exceed 75 characters.`;
+  } else if (!/[a-zA-Z0-9]/.test(trimmedName)) {
+    errors.name = `${entityLabel} name must contain letters or numbers.`;
+  }
+
+  if (trimmedDesc.length > 255) {
+    errors.description = 'Description cannot exceed 255 characters.';
+  }
+
+  return errors;
+}

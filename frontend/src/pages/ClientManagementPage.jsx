@@ -25,40 +25,11 @@ import {
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
+import { useMasterServices, useMasterFeatures } from '../hooks/useMasterClientCatalog.js';
 import './ClientManagementPage.css';
 import './TicketManagementPage.css';
 
 const API_URL = `${API_BASE}/clients`;
-
-// Predefined catalog for Services (Alphabetical order matching filter dropdown)
-const PREDEFINED_SERVICES = [
-  'Broadband',
-  'Cable TV',
-  'DTH',
-  'Electricity',
-  'Fastag',
-  'Finance',
-  'Gift Cards',
-  'Insurance',
-  'LPG Booking',
-  'Landline',
-  'Mobile',
-  'Payment',
-  'Pipe Gas',
-  'Postpaid',
-  'Recharge',
-  'Technical',
-  'Wallet',
-  'Water',
-];
-
-const SERVICES_VERSION = 'v2_recharge_utilities';
-
-// Predefined catalog for Features
-const PREDEFINED_FEATURES = [
-  'WhatsApp',
-  'Email',
-];
 
 const EMPTY_FORM = {
   name: '',
@@ -200,6 +171,8 @@ function sortClientsDescending(a, b) {
 export default function ClientManagementPage({ isAdmin = true }) {
   const [clients, setClients] = useState([]);
   const { clientStatuses, getStatusLabel: getMasterClientStatusLabel, getStatusColor } = useMasterStatuses();
+  const { serviceNames } = useMasterServices();
+  const { featureNames } = useMasterFeatures();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -835,18 +808,18 @@ export default function ClientManagementPage({ isAdmin = true }) {
     return Array.from(set).sort();
   }, [clients]);
 
-  // Catalogs across active clients for filter dropdowns
+  // Catalogs across active clients + Masters catalog for filter dropdowns
   const allUsedServices = useMemo(() => {
-    const set = new Set(PREDEFINED_SERVICES);
+    const set = new Set(serviceNames);
     activeClientServices.forEach((s) => set.add(s));
     return Array.from(set).sort();
-  }, [activeClientServices]);
+  }, [serviceNames, activeClientServices]);
 
   const allUsedFeatures = useMemo(() => {
-    const set = new Set(PREDEFINED_FEATURES);
+    const set = new Set(featureNames);
     activeClientFeatures.forEach((f) => set.add(f));
     return Array.from(set).filter(Boolean).sort();
-  }, [activeClientFeatures]);
+  }, [featureNames, activeClientFeatures]);
 
   // Statistics
   const totalRevenue = useMemo(() => {
@@ -2107,7 +2080,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   </label>
                   <MultiSelectDropdown
                     id="client-services-select"
-                    options={PREDEFINED_SERVICES}
+                    options={serviceNames}
                     selectedValues={form.services}
                     onToggle={(svc) => toggleFormTag('services', svc)}
                     onRemove={(svc) => removeFormTag('services', svc)}
@@ -2140,7 +2113,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   </div>
                   <MultiSelectDropdown
                     id="client-features-select"
-                    options={PREDEFINED_FEATURES}
+                    options={featureNames}
                     selectedValues={form.features}
                     onToggle={(feat) => toggleFormTag('features', feat)}
                     onRemove={(feat) => removeFormTag('features', feat)}

@@ -1,6 +1,7 @@
 import CategoryMasterPanel from '../components/masters/CategoryMasterPanel.jsx';
 import StatusMasterPanel from '../components/masters/StatusMasterPanel.jsx';
 import DesignationMasterPanel from '../components/masters/DesignationMasterPanel.jsx';
+import CatalogMasterPanel from '../components/masters/CatalogMasterPanel.jsx';
 import { MASTERS_SUBMENUS } from '../config/mastersConfig.js';
 import './MastersPage.css';
 
@@ -33,6 +34,8 @@ export default function MastersPage({ activeSubTab = 'category', onSelectSubTab 
         <StatusMasterPanel />
       ) : current.key === 'designation' ? (
         <DesignationMasterPanel />
+      ) : current.key === 'services' || current.key === 'features' ? (
+        <CatalogMasterPanel key={current.key} kind={current.key} />
       ) : (
         <div className="masters-placeholder-card">
           <span className="masters-soon-badge">Building One by One</span>

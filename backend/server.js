@@ -16,6 +16,8 @@ import announcementsRoutes from './routes/announcements.js';
 import notificationsRoutes from './routes/notifications.js';
 import categoriesRoutes from './routes/categories.js';
 import statusesRoutes from './routes/statuses.js';
+import servicesRoutes from './routes/services.js';
+import featuresRoutes from './routes/features.js';
 import raiseTicketRoutes from './modules/tickets/ticketRoutes.js';
 
 const app = express();
@@ -81,6 +83,8 @@ app.use('/api/announcements', announcementsRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/categories', categoriesRoutes);
 app.use('/api/statuses', statusesRoutes);
+app.use('/api/services', servicesRoutes);
+app.use('/api/features', featuresRoutes);
 
 // Health check endpoint with database status (without leaking internal host/IP)
 app.get('/api/health', (req, res) => {

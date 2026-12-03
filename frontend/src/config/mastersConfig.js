@@ -21,13 +21,13 @@ export const MASTERS_SUBMENUS = [
     key: 'services',
     label: 'Services',
     summary: 'Maintain the subscribed services catalog used on Client profiles and filters.',
-    ready: false,
+    ready: true,
   },
   {
     key: 'features',
     label: 'Features',
     summary: 'Maintain add-on client features and capability tags.',
-    ready: false,
+    ready: true,
   },
 ];
 

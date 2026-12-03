@@ -350,6 +350,24 @@ export async function ensureTables(activePool = pool) {
       INDEX idx_master_designations_sort (sortOrder)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  for (const catalogTable of ['master_services', 'master_features']) {
+    await activePool.query(`
+      CREATE TABLE IF NOT EXISTS \`${catalogTable}\` (
+        id BIGINT PRIMARY KEY,
+        name VARCHAR(75) NOT NULL,
+        slug VARCHAR(120) NOT NULL UNIQUE,
+        description VARCHAR(255) NOT NULL DEFAULT '',
+        status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+        sortOrder INT NOT NULL DEFAULT 0,
+        createdBy VARCHAR(255) NOT NULL DEFAULT 'System',
+        createdAt VARCHAR(64) NOT NULL,
+        updatedAt VARCHAR(64) NOT NULL,
+        INDEX idx_${catalogTable}_status (status),
+        INDEX idx_${catalogTable}_sort (sortOrder)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+  }
 }
 
 async function createBootstrapConnection({ host, port, user, password }) {
