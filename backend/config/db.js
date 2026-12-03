@@ -264,18 +264,92 @@ export async function ensureTables(activePool = pool) {
     }
   }
 
-  const [clientStatusCols] = await activePool.query(
-    "SHOW COLUMNS FROM clients LIKE 'status'"
+  const statusColMigrations = [
+    { table: 'clients', defaultVal: 'active' },
+    { table: 'tickets', defaultVal: 'open' },
+    { table: 'users', defaultVal: 'active' },
+  ];
+  for (const { table, defaultVal } of statusColMigrations) {
+    const [statusCols] = await activePool.query(`SHOW COLUMNS FROM \`${table}\` LIKE 'status'`);
+    const colType = String(statusCols?.[0]?.Type || '').toLowerCase();
+    if (colType.startsWith('enum(')) {
+      await activePool.query(
+        `ALTER TABLE \`${table}\` MODIFY COLUMN status VARCHAR(60) NOT NULL DEFAULT '${defaultVal}'`
+      );
+    }
+  }
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS master_categories (
+      id BIGINT PRIMARY KEY,
+      name VARCHAR(75) NOT NULL,
+      slug VARCHAR(120) NOT NULL UNIQUE,
+      description VARCHAR(255) NOT NULL DEFAULT '',
+      isTransaction TINYINT(1) NOT NULL DEFAULT 0,
+      providerType VARCHAR(32) NOT NULL DEFAULT '',
+      status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+      sortOrder INT NOT NULL DEFAULT 0,
+      createdBy VARCHAR(255) NOT NULL DEFAULT 'System',
+      createdAt VARCHAR(64) NOT NULL,
+      updatedAt VARCHAR(64) NOT NULL,
+      INDEX idx_master_categories_status (status),
+      INDEX idx_master_categories_sort (sortOrder)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS master_statuses (
+      id BIGINT PRIMARY KEY,
+      entityType ENUM('ticket', 'client', 'employee') NOT NULL DEFAULT 'ticket',
+      label VARCHAR(50) NOT NULL,
+      value VARCHAR(60) NOT NULL,
+      color VARCHAR(20) NOT NULL DEFAULT '#2563eb',
+      description VARCHAR(255) NOT NULL DEFAULT '',
+      isSystem TINYINT(1) NOT NULL DEFAULT 0,
+      status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+      sortOrder INT NOT NULL DEFAULT 0,
+      createdBy VARCHAR(255) NOT NULL DEFAULT 'System',
+      createdAt VARCHAR(64) NOT NULL,
+      updatedAt VARCHAR(64) NOT NULL,
+      UNIQUE KEY uniq_master_status_entity_value (entityType, value),
+      INDEX idx_master_statuses_entity (entityType),
+      INDEX idx_master_statuses_status (status),
+      INDEX idx_master_statuses_sort (sortOrder)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await activePool.query(
+    "UPDATE master_statuses SET status = 'active' WHERE status NOT IN ('active', 'inactive')"
   );
-  const statusColType = String(clientStatusCols?.[0]?.Type || '').toLowerCase();
-  if (
-    statusColType &&
-    (!statusColType.includes("'suspended'") || !statusColType.includes("'terminated'"))
-  ) {
+
+  const [masterStatusCols] = await activePool.query(
+    "SHOW COLUMNS FROM master_statuses LIKE 'status'"
+  );
+  const masterStatusColType = String(masterStatusCols?.[0]?.Type || '').toLowerCase();
+  if (!masterStatusColType.startsWith('enum(')) {
     await activePool.query(
-      "ALTER TABLE clients MODIFY COLUMN status ENUM('active', 'inactive', 'suspended', 'terminated') NOT NULL DEFAULT 'active'"
+      "ALTER TABLE master_statuses MODIFY COLUMN status ENUM('active', 'inactive') NOT NULL DEFAULT 'active'"
     );
   }
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS master_designations (
+      id BIGINT PRIMARY KEY,
+      title VARCHAR(100) NOT NULL,
+      slug VARCHAR(120) NOT NULL UNIQUE,
+      code VARCHAR(20) NOT NULL DEFAULT '',
+      department VARCHAR(60) NOT NULL DEFAULT 'Support',
+      description VARCHAR(255) NOT NULL DEFAULT '',
+      status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+      sortOrder INT NOT NULL DEFAULT 0,
+      createdBy VARCHAR(255) NOT NULL DEFAULT 'System',
+      createdAt VARCHAR(64) NOT NULL,
+      updatedAt VARCHAR(64) NOT NULL,
+      INDEX idx_master_designations_status (status),
+      INDEX idx_master_designations_dept (department),
+      INDEX idx_master_designations_sort (sortOrder)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 }
 
 async function createBootstrapConnection({ host, port, user, password }) {

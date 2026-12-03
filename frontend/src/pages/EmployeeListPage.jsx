@@ -10,21 +10,11 @@ import {
   firstErrorMessage,
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
+import { useMasterDesignations } from '../hooks/useMasterDesignations.js';
+import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
 import '../pages/DashboardPage.css';
 
 const API_URL = `${API_BASE}/users`;
-
-const STANDARD_DESIGNATIONS = [
-  'Support Specialist',
-  'Technical Support Engineer',
-  'Senior Support Executive',
-  'Helpdesk Analyst',
-  'Client Relationship Executive',
-  'Operations Executive',
-  'Billing & Accounts Executive',
-  'System Administrator',
-  'Team Lead',
-];
 
 const EMPTY_FORM = {
   name: '',
@@ -122,12 +112,13 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   const [deleting, setDeleting] = useState(false);
   const [highlightedEmployeeId, setHighlightedEmployeeId] = useState(null);
 
-  const [orgDesignations, setOrgDesignations] = useState([]);
+  const { designationTitles } = useMasterDesignations();
   const [isCustomCreate, setIsCustomCreate] = useState(false);
   const [customCreateInput, setCustomCreateInput] = useState('');
   const [isCustomEdit, setIsCustomEdit] = useState(false);
   const [customEditInput, setCustomEditInput] = useState('');
   const [contactDialog, setContactDialog] = useState(null);
+  const { employeeStatuses, getStatusLabel: getMasterEmployeeStatusLabel, getStatusColor } = useMasterStatuses();
 
   const messageTimeoutRef = useRef(null);
 
@@ -177,29 +168,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
   useEffect(() => {
     fetchEmployees();
-    fetchOrgDesignations();
   }, []);
-
-  async function fetchOrgDesignations() {
-    try {
-      const res = await fetch(`${API_BASE}/designations`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.designations)) {
-        const titles = data.designations
-          .map((d) => d.title?.trim())
-          .filter(Boolean);
-        const customOnly = titles.filter(
-          (t) => !STANDARD_DESIGNATIONS.includes(t)
-        );
-        setOrgDesignations(Array.from(new Set(customOnly)));
-      }
-    } catch {
-      // ignore
-    }
-  }
 
   // Open the Create Employee popup.
   function openCreateDialog() {
@@ -233,8 +202,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     setShowEditPassword(false);
     setShowEditConfirmPassword(false);
     const existingDesig = employee.designation || '';
-    const allKnown = [...STANDARD_DESIGNATIONS, ...orgDesignations];
-    const isCustom = existingDesig && !allKnown.includes(existingDesig);
+    const isCustom = existingDesig && !designationTitles.includes(existingDesig);
     setIsCustomEdit(Boolean(isCustom));
     setCustomEditInput(existingDesig);
     setEditingEmployee({
@@ -412,7 +380,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
       await readResponse(response);
       showTemporaryMessage(
-        `Status set to ${newStatus === 'active' ? 'Active' : 'Inactive'} for ${employee.name}.`
+        `Status set to ${getMasterEmployeeStatusLabel('employee', newStatus)} for ${employee.name}.`
       );
     } catch (err) {
       // Revert optimistic update on error
@@ -620,19 +588,44 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     </td>
 
                     <td style={{ textAlign: 'center' }}>
-                      <select
-                        className={`employee-status-badge-select ${
-                          (employee.status || 'active') === 'active'
-                            ? 'status-active'
-                            : 'status-inactive'
-                        }`}
-                        value={employee.status || 'active'}
-                        onChange={(e) => handleStatusChange(employee, e.target.value)}
-                        title={`Change status for ${employee.name}`}
-                      >
-                        <option value="active">● Active</option>
-                        <option value="inactive">● Inactive</option>
-                      </select>
+                      {(() => {
+                        const empStatus = employee.status || 'active';
+                        const isBuiltIn = empStatus === 'active' || empStatus === 'inactive';
+                        const rowOptions = employeeStatuses.some((opt) => opt.value === empStatus)
+                          ? employeeStatuses
+                          : [
+                              ...employeeStatuses,
+                              {
+                                value: empStatus,
+                                label: getMasterEmployeeStatusLabel('employee', empStatus),
+                              },
+                            ];
+                        const customColor = !isBuiltIn ? getStatusColor('employee', empStatus) : '';
+                        const customStyle = customColor
+                          ? {
+                              backgroundColor: `${customColor}14`,
+                              color: customColor,
+                              borderColor: `${customColor}40`,
+                            }
+                          : undefined;
+                        return (
+                          <select
+                            className={`employee-status-badge-select ${
+                              isBuiltIn ? `status-${empStatus}` : ''
+                            }`.trim()}
+                            style={customStyle}
+                            value={empStatus}
+                            onChange={(e) => handleStatusChange(employee, e.target.value)}
+                            title={`Change status for ${employee.name}`}
+                          >
+                            {rowOptions.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                ● {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        );
+                      })()}
                     </td>
 
                     <td>
@@ -791,7 +784,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     id="create-designation-select"
                     className="employee-form-select"
                     value={
-                      [...STANDARD_DESIGNATIONS, ...orgDesignations].includes(createForm.designation)
+                      designationTitles.includes(createForm.designation)
                         ? createForm.designation
                         : createForm.designation
                         ? '__custom_val__'
@@ -814,23 +807,19 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     }}
                   >
                     <option value="">Select Designation...</option>
-                    <optgroup label="Standard Designations">
-                      {STANDARD_DESIGNATIONS.map((desig) => (
+                    <optgroup label="Designations">
+                      {designationTitles.map((desig) => (
                         <option key={desig} value={desig}>
                           {desig}
                         </option>
                       ))}
                     </optgroup>
-                    {orgDesignations.length > 0 && (
-                      <optgroup label="Organization Designations">
-                        {orgDesignations.map((desig) => (
-                          <option key={desig} value={desig}>
-                            {desig}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    
+                    {createForm.designation &&
+                      !designationTitles.includes(createForm.designation) && (
+                        <option value="__custom_val__">
+                          Custom: {createForm.designation}
+                        </option>
+                      )}
                   </select>
                 ) : (
                   <div className="employee-custom-input-box">
@@ -1100,7 +1089,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     id="edit-designation-select"
                     className="employee-form-select"
                     value={
-                      [...STANDARD_DESIGNATIONS, ...orgDesignations].includes(editingEmployee.designation)
+                      designationTitles.includes(editingEmployee.designation)
                         ? editingEmployee.designation
                         : editingEmployee.designation
                         ? '__custom_val__'
@@ -1123,24 +1112,15 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     }}
                   >
                     <option value="">Select Designation...</option>
-                    <optgroup label="Standard Designations">
-                      {STANDARD_DESIGNATIONS.map((desig) => (
+                    <optgroup label="Designations">
+                      {designationTitles.map((desig) => (
                         <option key={desig} value={desig}>
                           {desig}
                         </option>
                       ))}
                     </optgroup>
-                    {orgDesignations.length > 0 && (
-                      <optgroup label="Organization Designations">
-                        {orgDesignations.map((desig) => (
-                          <option key={desig} value={desig}>
-                            {desig}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
                     {editingEmployee.designation &&
-                      ![...STANDARD_DESIGNATIONS, ...orgDesignations].includes(editingEmployee.designation) && (
+                      !designationTitles.includes(editingEmployee.designation) && (
                         <option value="__custom_val__">
                           Custom: {editingEmployee.designation}
                         </option>

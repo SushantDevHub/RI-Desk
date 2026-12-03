@@ -114,7 +114,7 @@ export async function saveAllUsers(users) {
           String(u.password || ''),
           ['admin', 'employee', 'client'].includes(String(u.role)) ? String(u.role) : 'employee',
           String(u.designation || ''),
-          u.status === 'inactive' ? 'inactive' : 'active',
+          String(u.status || 'active').trim().toLowerCase().slice(0, 60) || 'active',
           toIsoString(u.createdAt, now),
           toIsoString(u.updatedAt, now),
         ]
@@ -193,7 +193,7 @@ export async function addUser(userData) {
       ? String(userData.role)
       : 'employee',
     designation: String(userData.designation || ''),
-    status: userData.status === 'inactive' ? 'inactive' : 'active',
+    status: String(userData.status || 'active').trim().toLowerCase().slice(0, 60) || 'active',
     createdAt: toIsoString(userData.createdAt, now),
     updatedAt: toIsoString(userData.updatedAt, now),
   };
@@ -263,7 +263,7 @@ export async function updateUser(id, updates) {
         return ['admin', 'employee', 'client'].includes(String(val)) ? String(val) : 'employee';
       }
       if (key === 'status') {
-        return val === 'inactive' ? 'inactive' : 'active';
+        return String(val || 'active').trim().toLowerCase().slice(0, 60) || 'active';
       }
       return val === undefined ? null : val;
     });

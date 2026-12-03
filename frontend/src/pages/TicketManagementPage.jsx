@@ -9,6 +9,8 @@ import AskEmployeeDialog from '../components/AskEmployeeDialog.jsx';
 import DeleteConfirmDialog from '../components/DeleteConfirmDialog.jsx';
 import { validateTicketFields, firstErrorMessage } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
+import { useMasterCategories } from '../hooks/useMasterCategories.js';
+import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
 import './TicketManagementPage.css';
 
 const API = API_BASE;
@@ -22,7 +24,7 @@ const INITIAL_FORM = {
   customer: '',
   customerMobile: '',
   customerEmail: '',
-  category: 'recharge',
+  category: 'Mobile Recharge',
   priority: 'medium',
   description: '',
   assignedToId: '',
@@ -335,14 +337,27 @@ export function TicketFormFields({
   idPrefix,
   isAdmin,
   errors = {},
+  categories = null,
 }) {
   const id = (name) => `${idPrefix}-ticket-${name}`;
   const isEditMode = idPrefix === 'edit' || idPrefix === 'db-edit';
+  const { categoryNames: defaultCategoryNames } = useMasterCategories();
+  const { ticketStatuses, getStatusLabel } = useMasterStatuses();
+  const statusOptions =
+    !values.status || ticketStatuses.some((opt) => opt.value === values.status)
+      ? ticketStatuses
+      : [...ticketStatuses, { value: values.status, label: getStatusLabel('ticket', values.status) }];
+  const categoryOptions =
+    Array.isArray(categories) && categories.length > 0
+      ? categories
+      : defaultCategoryNames;
   const normCategory = String(values.category || '').trim().toLowerCase();
+  const matchedPresetCategory = categoryOptions.find(
+    (cat) => cat.toLowerCase() === normCategory
+  );
   const isCustomCategory =
     Boolean(values.isCustomCategory) ||
-    (Boolean(normCategory) &&
-      !['recharge', 'payment', 'wallet', 'technical'].includes(normCategory));
+    (Boolean(normCategory) && !matchedPresetCategory);
 
   return (
     <div className="ticket-form-grid">
@@ -418,10 +433,10 @@ export function TicketFormFields({
                   <button
                     type="button"
                     className="ticket-category-switch-btn"
-                    title="Choose from preset categories"
+                    title="Choose from category list"
                     onClick={() => {
                       onChange('isCustomCategory', false);
-                      onChange('category', 'recharge');
+                      onChange('category', categoryOptions[0] || 'Mobile Recharge');
                     }}
                   >
                     Choose from list ▾
@@ -447,18 +462,12 @@ export function TicketFormFields({
                 />
               </div>
             ) : (
-              /* Preset dropdown when not customizing */
+              /* Preset dropdown driven by Category Master */
               <select
                 id={id('category-select')}
                 className={errors.category ? 'ri-input-invalid' : ''}
                 aria-invalid={Boolean(errors.category)}
-                value={
-                  ['recharge', 'payment', 'wallet', 'technical'].includes(
-                    String(values.category || '').toLowerCase()
-                  )
-                    ? String(values.category).toLowerCase()
-                    : 'recharge'
-                }
+                value={matchedPresetCategory || categoryOptions[0] || ''}
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === 'custom') {
@@ -470,10 +479,11 @@ export function TicketFormFields({
                   }
                 }}
               >
-                <option value="recharge">Recharge</option>
-                <option value="payment">Payment</option>
-                <option value="wallet">Wallet</option>
-                <option value="technical">Technical Issue</option>
+                {categoryOptions.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
                 {isAdmin && <option value="custom">✍ (Type your own)...</option>}
               </select>
             )}
@@ -501,14 +511,16 @@ export function TicketFormFields({
               onChange={(e) => onChange('status', e.target.value)}
               title="Select status"
             >
-              <option value="open">Open</option>
-              <option value="in-progress">In Progress</option>
-              <option value="resolved">Resolved</option>
+              {statusOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
 
           <div className="ticket-form-field">
-            <label htmlFor={id('assignedToId')}>Choose Support Staff</label>
+            <label htmlFor={id('assignedToId')}>Choose Employee</label>
             <select
               id={id('assignedToId')}
               value={values.assignedToId || ''}
@@ -584,6 +596,8 @@ export default function TicketManagementPage() {
   const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
 
+  const { categoryNames: masterCategoryNames } = useMasterCategories();
+  const { ticketStatuses, getStatusLabel } = useMasterStatuses();
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
@@ -793,7 +807,10 @@ export default function TicketManagementPage() {
   }
 
   function openCreateDialog() {
-    setTicketForm(INITIAL_FORM);
+    setTicketForm({
+      ...INITIAL_FORM,
+      category: masterCategoryNames[0] || INITIAL_FORM.category,
+    });
     setCreateFieldErrors({});
     setFormError('');
     setError('');
@@ -1196,6 +1213,23 @@ export default function TicketManagementPage() {
 
   const searchText = search.trim().toLowerCase();
 
+  const filterCategoryOptions = (() => {
+    const seen = new Map();
+    masterCategoryNames.forEach((cat) => {
+      const clean = String(cat || '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.set(clean.toLowerCase(), clean);
+      }
+    });
+    tickets.forEach((t) => {
+      const clean = String(t?.category || '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.set(clean.toLowerCase(), capitalize(clean));
+      }
+    });
+    return Array.from(seen.values());
+  })();
+
   const filteredTickets = [...tickets]
     .filter((ticket) => {
       const matchesStatus =
@@ -1205,7 +1239,9 @@ export default function TicketManagementPage() {
         priorityFilter === 'all' || ticket.priority === priorityFilter;
 
       const matchesCategory =
-        categoryFilter === 'all' || ticket.category === categoryFilter;
+        categoryFilter === 'all' ||
+        String(ticket.category || '').trim().toLowerCase() ===
+          String(categoryFilter).trim().toLowerCase();
 
       const matchesAssignment =
         assignmentFilter === 'all'
@@ -1306,9 +1342,11 @@ export default function TicketManagementPage() {
               aria-label="Filter by status"
             >
               <option value="all">All statuses</option>
-              <option value="open">Open</option>
-              <option value="in-progress">In Progress</option>
-              <option value="resolved">Resolved</option>
+              {ticketStatuses.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
 
             <select
@@ -1318,10 +1356,11 @@ export default function TicketManagementPage() {
               aria-label="Filter by category"
             >
               <option value="all">All categories</option>
-              <option value="recharge">Recharge</option>
-              <option value="payment">Payment</option>
-              <option value="wallet">Wallet</option>
-              <option value="technical">Technical Issue</option>
+              {filterCategoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
             </select>
 
             <select
@@ -1653,37 +1692,39 @@ export default function TicketManagementPage() {
                         {/* 3. Category */}
                         <td>
                           <div className="ticket-row-cell-wrap" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}>
-                            <select
-                              className="ticket-row-badge-select"
-                              style={{
-                                color: '#334155',
-                                backgroundColor: '#ffffff',
-                                borderColor: '#e2e8f0',
-                              }}
-                              value={
-                                ['recharge', 'payment', 'wallet', 'technical'].includes(
-                                  String(ticket.category || '').toLowerCase()
-                                )
-                                  ? String(ticket.category).toLowerCase()
-                                  : 'custom_current'
-                              }
-                              onChange={(e) =>
-                                handleInlineUpdate(ticket, 'category', e.target.value)
-                              }
-                              title="Select category"
-                            >
-                              <option value="recharge">Recharge</option>
-                              <option value="payment">Payment</option>
-                              <option value="wallet">Wallet</option>
-                              <option value="technical">Technical</option>
-                              {!['recharge', 'payment', 'wallet', 'technical'].includes(
-                                String(ticket.category || '').toLowerCase()
-                              ) && (
-                                <option value="custom_current">
-                                  {capitalize(ticket.category || 'Custom')}
-                                </option>
-                              )}
-                            </select>
+                            {(() => {
+                              const rawCat = String(ticket.category || '').trim();
+                              const matchedMasterCat = masterCategoryNames.find(
+                                (cat) => cat.toLowerCase() === rawCat.toLowerCase()
+                              );
+                              const selectVal = matchedMasterCat || rawCat || masterCategoryNames[0] || '';
+                              return (
+                                <select
+                                  className="ticket-row-badge-select"
+                                  style={{
+                                    color: '#334155',
+                                    backgroundColor: '#ffffff',
+                                    borderColor: '#e2e8f0',
+                                  }}
+                                  value={selectVal}
+                                  onChange={(e) =>
+                                    handleInlineUpdate(ticket, 'category', e.target.value)
+                                  }
+                                  title="Select category"
+                                >
+                                  {masterCategoryNames.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                      {cat}
+                                    </option>
+                                  ))}
+                                  {!matchedMasterCat && rawCat && (
+                                    <option value={rawCat}>
+                                      {capitalize(rawCat)}
+                                    </option>
+                                  )}
+                                </select>
+                              );
+                            })()}
                             {(ticket.providerName || ticket.operator) && (
                               <span
                                 className="ticket-provider-badge"
@@ -1755,26 +1796,44 @@ export default function TicketManagementPage() {
                                   <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                                   <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                                 </svg>
-                                Resolved
+                                {getStatusLabel('ticket', 'resolved') || 'Resolved'}
                               </span>
                             ) : (
-                              <select
-                                className="ticket-row-badge-select"
-                                style={{
-                                  color: '#334155',
-                                  backgroundColor: '#ffffff',
-                                  borderColor: '#e2e8f0',
-                                }}
-                                value={ticket.status || 'open'}
-                                onChange={(e) =>
-                                  handleInlineUpdate(ticket, 'status', e.target.value)
-                                }
-                                title="Select status"
-                              >
-                                <option value="open">Open</option>
-                                <option value="in-progress">In Progress</option>
-                                <option value="resolved">Resolved</option>
-                              </select>
+                              (() => {
+                                const currentTicketStatus = ticket.status || 'open';
+                                const rowStatusOptions = ticketStatuses.some(
+                                  (opt) => opt.value === currentTicketStatus
+                                )
+                                  ? ticketStatuses
+                                  : [
+                                      ...ticketStatuses,
+                                      {
+                                        value: currentTicketStatus,
+                                        label: getStatusLabel('ticket', currentTicketStatus),
+                                      },
+                                    ];
+                                return (
+                                  <select
+                                    className="ticket-row-badge-select"
+                                    style={{
+                                      color: '#334155',
+                                      backgroundColor: '#ffffff',
+                                      borderColor: '#e2e8f0',
+                                    }}
+                                    value={currentTicketStatus}
+                                    onChange={(e) =>
+                                      handleInlineUpdate(ticket, 'status', e.target.value)
+                                    }
+                                    title="Select status"
+                                  >
+                                    {rowStatusOptions.map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                );
+                              })()
                             )}
                           </div>
                         </td>
@@ -2059,6 +2118,7 @@ export default function TicketManagementPage() {
                 employees={employees}
                 isAdmin={isAdmin}
                 errors={createFieldErrors}
+                categories={masterCategoryNames}
               />
 
               {employeeError && (
@@ -2131,6 +2191,7 @@ export default function TicketManagementPage() {
                 employees={employees}
                 isAdmin={isAdmin}
                 errors={editFieldErrors}
+                categories={masterCategoryNames}
               />
 
               <div className="ticket-dialog-actions">
@@ -2278,7 +2339,7 @@ export default function TicketManagementPage() {
                       fontWeight: 700,
                     }}
                   >
-                    {formatStatus(viewingTicket.status)}
+                    {getStatusLabel('ticket', viewingTicket.status)}
                   </span>
                 </div>
 

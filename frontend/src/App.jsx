@@ -17,6 +17,7 @@ import {
   getToken,
 } from './api/authApi.js';
 import { API_BASE } from './config/api.js';
+import { preloadLoginBackgrounds } from './config/loginAssets.js';
 
 // Login route wrapper
 function LoginRoute({ onSuccess }) {
@@ -105,6 +106,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    preloadLoginBackgrounds();
     async function restoreSession() {
       const token = getToken();
 

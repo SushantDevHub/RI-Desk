@@ -13,6 +13,11 @@ import { syncClientsWithTickets } from '../utils/clientStore.js';
 import { getAllUsers } from '../utils/userStore.js';
 import { addNotification } from '../utils/notificationStore.js';
 import { isSafeScreenshotDataUrl } from '../modules/tickets/ticketValidation.js';
+import {
+  isValidEntityStatusValue,
+  getEntityStatusLabel,
+  slugifyStatusValue,
+} from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
@@ -361,7 +366,7 @@ router.get('/employees', authenticate, async (req, res) => {
         email: user.email || '',
         mobileNumber: user.mobileNumber,
         role: user.role,
-        status: user.status === 'inactive' ? 'inactive' : 'active',
+        status: String(user.status || 'active').trim().toLowerCase() || 'active',
       }));
 
     return res.json({ employees });
@@ -456,8 +461,9 @@ router.post('/', authenticate, async (req, res) => {
       });
     }
 
-    // Validate status
-    if (!['open', 'in-progress', 'resolved'].includes(status)) {
+    // Validate status against Status Master (or fallback core statuses)
+    const normalizedCreateStatus = slugifyStatusValue(status || 'open');
+    if (!(await isValidEntityStatusValue('ticket', normalizedCreateStatus))) {
       return res.status(400).json({
         error: 'Invalid status.',
       });
@@ -512,7 +518,7 @@ router.post('/', authenticate, async (req, res) => {
       },
       status: {
         old: null,
-        new: status,
+        new: normalizedCreateStatus,
       },
       assignment: {
         old: null,
@@ -529,7 +535,7 @@ router.post('/', authenticate, async (req, res) => {
         {
           field: 'Status',
           oldValue: 'None',
-          newValue: formatStatus(status),
+          newValue: await getEntityStatusLabel('ticket', normalizedCreateStatus),
         },
         {
           field: 'Assignment',
@@ -592,7 +598,7 @@ router.post('/', authenticate, async (req, res) => {
       category: cleanedCategory,
       description: description.trim(),
       priority,
-      status,
+      status: normalizedCreateStatus,
       createdBy: req.user.name || String(req.user.id),
       createdById: req.user.id,
 
@@ -820,6 +826,9 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
 
     if (!existing) {
       return res.status(404).json({ error: 'Ticket not found.' });
+    }
+    if (!(await isValidEntityStatusValue('ticket', normalizedPutStatus, existing.status))) {
+      return res.status(400).json({ error: 'Invalid status.' });
     }
 
     if (existing.status === 'resolved') {
@@ -1173,7 +1182,8 @@ router.patch('/:id', authenticate, async (req, res) => {
     }
 
     if (status !== undefined) {
-      if (!['open', 'in-progress', 'resolved'].includes(status)) {
+      const normalizedPatchStatus = slugifyStatusValue(status);
+      if (!(await isValidEntityStatusValue('ticket', normalizedPatchStatus, existing.status))) {
         return res.status(400).json({
           error: 'Invalid status.',
         });
@@ -1182,7 +1192,7 @@ router.patch('/:id', authenticate, async (req, res) => {
       // Security constraint: Once a ticket is resolved, only admins can change its status
       if (
         existing.status === 'resolved' &&
-        status !== 'resolved' &&
+        normalizedPatchStatus !== 'resolved' &&
         req.user.role !== 'admin'
       ) {
         return res.status(403).json({
@@ -1190,18 +1200,18 @@ router.patch('/:id', authenticate, async (req, res) => {
         });
       }
 
-      newStatus = status;
-      if (status !== existing.status) {
+      newStatus = normalizedPatchStatus;
+      if (normalizedPatchStatus !== existing.status) {
         changes.push({
           field: 'Status',
-          oldValue: formatStatus(existing.status),
-          newValue: formatStatus(status),
+          oldValue: await getEntityStatusLabel('ticket', existing.status),
+          newValue: await getEntityStatusLabel('ticket', normalizedPatchStatus),
         });
       }
 
-      updates.status = status;
+      updates.status = normalizedPatchStatus;
 
-      if (status === 'resolved') {
+      if (normalizedPatchStatus === 'resolved') {
         const resolvedAt = new Date().toISOString();
         const duration = calculateResolutionTime(existing.createdAt, resolvedAt);
         updates.resolvedAt = resolvedAt;
@@ -1331,9 +1341,7 @@ router.put('/:id', authenticate, async (req, res) => {
     if (!['low', 'medium', 'high'].includes(priority)) {
       return res.status(400).json({ error: 'Invalid priority.' });
     }
-    if (!['open', 'in-progress', 'resolved'].includes(status)) {
-      return res.status(400).json({ error: 'Invalid status.' });
-    }
+    const normalizedPutStatus = slugifyStatusValue(status || 'open');
 
     const cleanedCategory = String(category || 'recharge').trim();
     if (!cleanedCategory) {
@@ -1364,6 +1372,9 @@ router.put('/:id', authenticate, async (req, res) => {
     if (!existing) {
       return res.status(404).json({ error: 'Ticket not found.' });
     }
+    if (!(await isValidEntityStatusValue('ticket', normalizedPutStatus, existing.status))) {
+      return res.status(400).json({ error: 'Invalid status.' });
+    }
 
     const requestedAssigneeNorm = employee ? String(employee.id) : '';
     const existingAssigneeNorm =
@@ -1379,7 +1390,7 @@ router.put('/:id', authenticate, async (req, res) => {
     // Security constraint: Once a ticket is resolved, only admins can change its status
     if (
       existing.status === 'resolved' &&
-      status !== 'resolved' &&
+      normalizedPutStatus !== 'resolved' &&
       req.user.role !== 'admin'
     ) {
       return res.status(403).json({
@@ -1390,7 +1401,7 @@ router.put('/:id', authenticate, async (req, res) => {
     const oldPriority = existing.priority || 'medium';
     const newPriority = priority;
     const oldStatus = existing.status || 'open';
-    const newStatus = status;
+    const newStatus = normalizedPutStatus;
 
     const oldAssignedTo = existing.assignedTo || null;
     const oldIsAssigned = Boolean(existing.assignedTo || existing.assignedToId);
@@ -1408,8 +1419,8 @@ router.put('/:id', authenticate, async (req, res) => {
     if (oldStatus !== newStatus) {
       changes.push({
         field: 'Status',
-        oldValue: formatStatus(oldStatus),
-        newValue: formatStatus(newStatus),
+        oldValue: await getEntityStatusLabel('ticket', oldStatus),
+        newValue: await getEntityStatusLabel('ticket', newStatus),
       });
     }
     if (oldAssignedTo !== newAssignedTo || oldIsAssigned !== newIsAssigned) {
@@ -1516,7 +1527,7 @@ router.put('/:id', authenticate, async (req, res) => {
     let resolvedBy = existing?.resolvedBy || null;
     let resolvedById = existing?.resolvedById || null;
 
-    if (status === 'resolved') {
+    if (normalizedPutStatus === 'resolved') {
       if (!resolvedAt) {
         resolvedAt = new Date().toISOString();
         resolution = calculateResolutionTime(existing?.createdAt, resolvedAt);
@@ -1545,7 +1556,7 @@ router.put('/:id', authenticate, async (req, res) => {
       description: description.trim(),
       assignedToId: employee ? employee.id : null,
       assignedTo: employee ? employee.name : null,
-      status,
+      status: normalizedPutStatus,
       resolvedAt,
       resolution,
       resolutionTime: resolution,

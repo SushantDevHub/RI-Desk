@@ -8,7 +8,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f5f9fd;
+  background: #e6f2fc linear-gradient(180deg, #dfeffe 0%, #f5f9fd 55%, #e4eee1 100%);
   padding: 24px 16px;
   box-sizing: border-box;
   overflow: hidden;
@@ -39,7 +39,7 @@
 .ri-login-bg-agent {
   position: absolute;
   bottom: 0;
-  right: 0;
+  right: -20px;
   left: auto;
   transform: none;
   width: 100%;
@@ -172,7 +172,7 @@
 
 .ri-input:focus {
   background: #ffffff;
-  border-color: #5768c0;
+  border-color: #2039b3;
   box-shadow: 0 0 0 3px rgba(87, 104, 192, 0.12);
 }
 
@@ -230,7 +230,7 @@
 .ri-checkbox {
   width: 16px;
   height: 16px;
-  accent-color: #5768c0;
+  accent-color: #1b36bb;
   cursor: pointer;
   margin: 0;
   border-radius: 4px;
@@ -256,7 +256,7 @@
 /* ── Submit / Sign In Button ── */
 .ri-signin-btn {
   width: 100%;
-  background: #5768c0;
+  background: #1a35bd;
   color: #ffffff;
   border: none;
   border-radius: 12px;

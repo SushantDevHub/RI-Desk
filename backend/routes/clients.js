@@ -6,9 +6,9 @@ import {
   updateClient,
   deleteClient,
   bulkUpsertClients,
-  VALID_CLIENT_STATUSES,
   normalizeClientStatus,
 } from '../utils/clientStore.js';
+import { isValidEntityStatusValue, slugifyStatusValue } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
@@ -293,6 +293,11 @@ router.post('/', authenticate, async (req, res) => {
         return match ? Math.max(max, Number(match[1])) : max;
       }, 1000) + 1;
 
+    const requestedClientStatus = slugifyStatusValue(status || 'active') || 'active';
+    const finalClientStatus = (await isValidEntityStatusValue('client', requestedClientStatus))
+      ? requestedClientStatus
+      : 'active';
+
     const newClient = {
       id: `CLI-${nextNumber}`,
       name: trimmedName,
@@ -312,9 +317,7 @@ router.post('/', authenticate, async (req, res) => {
       services: cleanedServices,
       features: cleanedFeatures,
       servicesFeatures: mergedAll,
-      status: VALID_CLIENT_STATUSES.has(String(status || 'active').trim().toLowerCase())
-        ? normalizeClientStatus(status)
-        : 'active',
+      status: finalClientStatus,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       createdBy: req.user?.name || 'Admin User',
@@ -439,10 +442,10 @@ const handleUpdateClient = async (req, res) => {
     if (kycCheck.pan !== undefined) updates.panNumber = kycCheck.pan;
     if (kycCheck.gst !== undefined) updates.gstNumber = kycCheck.gst;
     if (status !== undefined) {
-      const normalizedStatus = String(status || '').trim().toLowerCase();
-      if (!VALID_CLIENT_STATUSES.has(normalizedStatus)) {
+      const normalizedStatus = slugifyStatusValue(status);
+      if (!(await isValidEntityStatusValue('client', normalizedStatus, existing.status))) {
         return res.status(400).json({
-          error: 'Status must be active, inactive, suspended, or terminated.',
+          error: 'Invalid client status selection.',
         });
       }
       updates.status = normalizedStatus;

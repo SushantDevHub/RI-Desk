@@ -7,19 +7,8 @@ import {
   firstErrorMessage,
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
+import { useMasterDesignations } from '../hooks/useMasterDesignations.js';
 import './CreateEmployeePage.css';
-
-const DEFAULT_DESIGNATIONS = [
-  'Support Specialist',
-  'Technical Support Engineer',
-  'Senior Support Executive',
-  'Helpdesk Analyst',
-  'Client Relationship Executive',
-  'Operations Executive',
-  'Billing & Accounts Executive',
-  'System Administrator',
-  'Team Lead',
-];
 
 function EyeIcon({ visible }) {
   if (visible) {
@@ -72,7 +61,7 @@ export default function CreateEmployeePage({ onBack }) {
 
   const [isCustomDesignation, setIsCustomDesignation] = useState(false);
   const [designationDropdownOpen, setDesignationDropdownOpen] = useState(false);
-  const [availableDesignations, setAvailableDesignations] = useState(DEFAULT_DESIGNATIONS);
+  const { designationTitles: availableDesignations } = useMasterDesignations();
   const designationRef = useRef(null);
 
   const [showPassword, setShowPassword] = useState(false);
@@ -81,37 +70,6 @@ export default function CreateEmployeePage({ onBack }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-
-  // Load existing designations from backend to merge with standard presets
-  useEffect(() => {
-    let isMounted = true;
-    async function loadDesignations() {
-      try {
-        const res = await fetch(`${API_BASE}/designations`, {
-          headers: {
-            Authorization: `Bearer ${getToken()}`,
-          },
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (isMounted && Array.isArray(data.designations)) {
-          const titles = data.designations
-            .map((d) => d.title?.trim())
-            .filter(Boolean);
-          const merged = Array.from(
-            new Set([...DEFAULT_DESIGNATIONS, ...titles])
-          );
-          setAvailableDesignations(merged);
-        }
-      } catch {
-        // fallback to default designations
-      }
-    }
-    loadDesignations();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -442,12 +400,7 @@ export default function CreateEmployeePage({ onBack }) {
                 <div className="designation-pills-row">
                   <span className="designation-pills-title">Quick Select:</span>
                   <div className="designation-pills-list">
-                    {[
-                      'Support Specialist',
-                      'Technical Support Engineer',
-                      'Billing & Accounts Executive',
-                      'Team Lead',
-                    ].map((pill) => (
+                    {availableDesignations.slice(0, 4).map((pill) => (
                       <button
                         key={pill}
                         type="button"

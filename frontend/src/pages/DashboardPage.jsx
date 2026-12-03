@@ -12,7 +12,6 @@ import TicketManagementPage, {
   TicketIcon,
   TicketFormFields,
 } from './TicketManagementPage.jsx';
-import { getActiveAnnouncements } from '../api/announcementApi.js';
 import ContactClientDialog from '../components/ContactClientDialog.jsx';
 import TicketLogsDialog from '../components/TicketLogsDialog.jsx';
 import TransferTicketDialog from '../components/TransferTicketDialog.jsx';
@@ -25,11 +24,16 @@ import {
   firstErrorMessage,
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
+import {
+  MASTERS_SUBMENUS,
+  getMastersSubTabFromPath,
+} from '../config/mastersConfig.js';
+import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
 
 const EmployeeListPage = lazy(() => import('./EmployeeListPage.jsx'));
 const CreateEmployeePage = lazy(() => import('./CreateEmployeePage.jsx'));
 const ClientManagementPage = lazy(() => import('./ClientManagementPage.jsx'));
-const ExtrasPage = lazy(() => import('./ExtrasPage.jsx'));
+const MastersPage = lazy(() => import('./MastersPage.jsx'));
 import './TicketManagementPage.css';
 import './DashboardPage.css';
 
@@ -354,7 +358,7 @@ function getActiveTabFromPath(pathname = '') {
   if (p.includes('/employees')) return 'employees';
   if (p.includes('/clients')) return 'clients';
   if (p.includes('/tickets')) return 'tickets';
-  if (p.includes('/extras')) return 'extras';
+  if (p.includes('/masters')) return 'masters';
   return 'dashboard';
 }
 
@@ -375,24 +379,28 @@ export default function DashboardPage({
   /* ── Navigation state synchronized with browser URL & history ── */
 
   const active = getActiveTabFromPath(location.pathname);
+  const mastersSubTab = getMastersSubTabFromPath(location.pathname);
 
-  function setActive(targetTab) {
+  function setActive(targetTab, subTab = 'category') {
     let targetPath = '/dashboard';
     if (targetTab === 'employees') targetPath = '/employees';
     else if (targetTab === 'create-employee') targetPath = '/employees/create';
     else if (targetTab === 'clients') targetPath = '/clients';
     else if (targetTab === 'tickets') targetPath = '/tickets';
-    else if (targetTab === 'extras') targetPath = '/extras';
+    else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;
 
     if (location.pathname.toLowerCase() !== targetPath.toLowerCase()) {
       navigate(targetPath);
     }
   }
 
-  // Normalize root path to /dashboard
+  // Normalize root and legacy /extras path to /dashboard, and bare /masters to /masters/category
   useEffect(() => {
-    if (location.pathname === '/') {
+    const lowerPath = location.pathname.toLowerCase();
+    if (location.pathname === '/' || lowerPath.includes('/extras')) {
       navigate('/dashboard', { replace: true });
+    } else if (lowerPath === '/masters' || lowerPath === '/masters/') {
+      navigate('/masters/category', { replace: true });
     }
   }, [location.pathname, navigate]);
 
@@ -402,7 +410,7 @@ export default function DashboardPage({
       if (
         active === 'employees' ||
         active === 'create-employee' ||
-        active === 'extras'
+        active === 'masters'
       ) {
         navigate('/dashboard', { replace: true });
       }
@@ -410,6 +418,13 @@ export default function DashboardPage({
   }, [user, active, navigate]);
 
   const [employeesOpen, setEmployeesOpen] = useState(false);
+  const [mastersOpen, setMastersOpen] = useState(() => active === 'masters');
+
+  useEffect(() => {
+    if (active === 'masters') {
+      setMastersOpen(true);
+    }
+  }, [active]);
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [contactDialog, setContactDialog] = useState(null);
@@ -502,13 +517,12 @@ export default function DashboardPage({
 
   const [tickets, setTickets] = useState([]);
   const [employees, setEmployees] = useState([]);
+  const { ticketStatuses, getStatusLabel } = useMasterStatuses();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [resolvingId, setResolvingId] = useState(null);
   const [noticeMessage, setNoticeMessage] = useState('');
-  const [liveAnnouncements, setLiveAnnouncements] = useState([]);
-  const [dismissedAnnouncements, setDismissedAnnouncements] = useState([]);
   const [viewingLogsTicket, setViewingLogsTicket] = useState(null);
   const [transferringTicket, setTransferringTicket] = useState(null);
   const [askAdminTicket, setAskAdminTicket] = useState(null);
@@ -768,27 +782,6 @@ export default function DashboardPage({
       setViewingLogsTicket(targetTicket);
     }
   }
-
-  /* ── Load real-time active announcements ── */
-  useEffect(() => {
-    let isMounted = true;
-    async function loadLiveAnnouncements() {
-      try {
-        const list = await getActiveAnnouncements();
-        if (isMounted) {
-          setLiveAnnouncements(Array.isArray(list) ? list : []);
-        }
-      } catch (err) {
-        // silent fallback
-      }
-    }
-    loadLiveAnnouncements();
-    const interval = setInterval(loadLiveAnnouncements, 20000); // Poll every 20s for real-time announcements
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
 
   /* ── Auto-dismiss notice ── */
 
@@ -1710,27 +1703,45 @@ export default function DashboardPage({
                             <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
                             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                           </svg>
-                          Resolved
+                          {getStatusLabel('ticket', 'resolved') || 'Resolved'}
                         </span>
                       ) : (
-                        <select
-                          className="ticket-row-badge-select"
-                          style={{
-                            color: '#334155',
-                            backgroundColor: '#ffffff',
-                            borderColor: '#e2e8f0',
-                            fontWeight: 500,
-                          }}
-                          value={ticket.status || 'open'}
-                          onChange={(e) =>
-                            handleInlineUpdate(ticket, 'status', e.target.value)
-                          }
-                          title="Select status"
-                        >
-                          <option value="open">Open</option>
-                          <option value="in-progress">In Progress</option>
-                          <option value="resolved">Resolved</option>
-                        </select>
+                        (() => {
+                          const currentTicketStatus = ticket.status || 'open';
+                          const rowStatusOptions = ticketStatuses.some(
+                            (opt) => opt.value === currentTicketStatus
+                          )
+                            ? ticketStatuses
+                            : [
+                                ...ticketStatuses,
+                                {
+                                  value: currentTicketStatus,
+                                  label: getStatusLabel('ticket', currentTicketStatus),
+                                },
+                              ];
+                          return (
+                            <select
+                              className="ticket-row-badge-select"
+                              style={{
+                                color: '#334155',
+                                backgroundColor: '#ffffff',
+                                borderColor: '#e2e8f0',
+                                fontWeight: 500,
+                              }}
+                              value={currentTicketStatus}
+                              onChange={(e) =>
+                                handleInlineUpdate(ticket, 'status', e.target.value)
+                              }
+                              title="Select status"
+                            >
+                              {rowStatusOptions.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          );
+                        })()
                       )}
                     </div>
                   </td>
@@ -2673,42 +2684,78 @@ export default function DashboardPage({
             <span>Tickets</span>
           </button>
 
-          {/* Extras menu (just below tickets in admin sidebar) */}
+          {/* Admin-only Masters menu with expandable sub-menus */}
           {isAdmin && (
-            <button
-              type="button"
-              className={`db-nav-item ${
-                active === 'extras' ? 'active' : ''
-              }`}
-              onClick={() => {
-                setActive('extras');
-                setMobileMenuOpen(false);
-              }}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            <div className="db-nav-group">
+              <button
+                type="button"
+                className={`db-nav-item ${
+                  active === 'masters' ? 'active' : ''
+                }`}
+                aria-expanded={mastersOpen}
+                onClick={() => {
+                  if (active !== 'masters') {
+                    setMastersOpen(true);
+                    setActive('masters', mastersSubTab);
+                  } else {
+                    setMastersOpen((prev) => !prev);
+                  }
+                }}
               >
-                <polyline points="20 12 20 22 4 22 4 12" />
-                <rect x="2" y="7" width="20" height="5" />
-                <line x1="12" y1="22" x2="12" y2="7" />
-                <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
-                <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
-              </svg>
-              <span>Extras</span>
-            </button>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <ellipse cx="12" cy="5" rx="9" ry="3" />
+                  <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+                  <path d="M3 12a9 3 0 0 0 18 0" />
+                </svg>
+                <span>Masters</span>
+                <svg
+                  className={`db-nav-chevron ${mastersOpen ? 'open' : ''}`}
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {mastersOpen && (
+                <div className="db-nav-submenu" role="menu" aria-label="Masters sub-menus">
+                  {MASTERS_SUBMENUS.map((sub) => (
+                    <button
+                      key={sub.key}
+                      type="button"
+                      className={`db-nav-subitem ${
+                        active === 'masters' && mastersSubTab === sub.key ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        setActive('masters', sub.key);
+                        setMobileMenuOpen(false);
+                      }}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
-        
 
-
-        
         {/* ─────────────────────────────────────
             MAIN CONTENT
         ───────────────────────────────────── */}
@@ -2732,9 +2779,12 @@ export default function DashboardPage({
                 onBack={() => setActive('employees')}
               />
             </Suspense>
-          ) : active === 'extras' && isAdmin ? (
-            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Extras...</div>}>
-              <ExtrasPage isAdmin={isAdmin} />
+          ) : active === 'masters' && isAdmin ? (
+            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Masters...</div>}>
+              <MastersPage
+                activeSubTab={mastersSubTab}
+                onSelectSubTab={(sub) => setActive('masters', sub)}
+              />
             </Suspense>
           ) : (
 
@@ -2743,62 +2793,6 @@ export default function DashboardPage({
               <h1 className="db-page-title">
                 {isEmployee ? 'Employee Dashboard' : 'Dashboard'}
               </h1>
-
-              {/* ── Real-Time Announcements Moving Ticker (Right to Left) ── */}
-              {(() => {
-                const activeAlerts = liveAnnouncements.filter(
-                  (item) => !dismissedAnnouncements.includes(item.id)
-                );
-                if (activeAlerts.length === 0) return null;
-                const hasUrgent = activeAlerts.some((item) => item.priority === 'Urgent');
-
-                return (
-                  <div
-                    className={`db-announcement-ticker ${hasUrgent ? 'urgent' : ''}`}
-                  >
-                    <div className="db-ticker-tag" title="Live Announcements">
-                      <span className="db-ticker-pulse-dot" />
-                      <svg
-                        className="db-ticker-icon"
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="m3 11 18-5v12L3 14v-3z" />
-                        <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
-                      </svg>
-                    </div>
-
-                    <div className="db-ticker-track-wrap" title="Hover to pause scroll">
-                      <div className="db-ticker-track">
-                        {activeAlerts.map((announcement, idx) => (
-                          <span key={announcement.id} className="db-ticker-item">
-                            {idx > 0 && (
-                              <span className="db-ticker-bulk-divider">✦</span>
-                            )}
-                            <span className="db-ticker-title">
-                              {announcement.title}
-                            </span>
-                            {announcement.content && (
-                              <>
-                                <span className="db-ticker-separator">—</span>
-                                <span className="db-ticker-content">
-                                  {announcement.content}
-                                </span>
-                              </>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
 
               {/* ── Notice Message ── */}
               {noticeMessage && (
@@ -2868,20 +2862,32 @@ export default function DashboardPage({
                   View All in Tickets →
                 </button>
 
-                <label className="ticket-pagesize-label">
-                  <span>Shows:</span>
-                  <select
-                    className="ticket-pagesize-select"
-                    value={ticketPageSize}
-                    onChange={(e) => setTicketPageSize(Number(e.target.value))}
-                    aria-label="Dashboard tickets shown per page"
-                  >
-                    <option value={10}>10</option>
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                  </select>
-                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <label className="ticket-pagesize-label">
+                    <span>Shows:</span>
+                    <select
+                      className="ticket-pagesize-select"
+                      value={ticketPageSize}
+                      onChange={(e) => setTicketPageSize(Number(e.target.value))}
+                      aria-label="Dashboard tickets shown per page"
+                    >
+                      <option value={10}>10</option>
+                      <option value={25}>25</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </label>
+
+                  {selectedStat && (
+                    <button
+                      type="button"
+                      className="db-clear-filters-btn"
+                      onClick={() => setSelectedStat(null)}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* If a stat card is selected, show that specific list */}
@@ -2949,16 +2955,6 @@ export default function DashboardPage({
                           ? ''
                           : ''}
                       </span>
-                    </div>
-
-                    <div>
-                      <button
-                        type="button"
-                        className="db-clear-card-filter-btn"
-                        onClick={() => setSelectedStat(null)}
-                      >
-                        ✕ Reset to Dashboard Slabs
-                      </button>
                     </div>
                   </div>
 
@@ -3336,7 +3332,7 @@ export default function DashboardPage({
                       fontWeight: 700,
                     }}
                   >
-                    {formatStatus(viewingTicket.status)}
+                    {getStatusLabel('ticket', viewingTicket.status)}
                   </span>
                 </div>
 

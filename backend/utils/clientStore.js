@@ -70,8 +70,8 @@ export const VALID_CLIENT_STATUSES = new Set([
 ]);
 
 export function normalizeClientStatus(value) {
-  const norm = String(value || 'active').trim().toLowerCase();
-  return VALID_CLIENT_STATUSES.has(norm) ? norm : 'active';
+  const norm = String(value || 'active').trim().toLowerCase().slice(0, 60);
+  return norm || 'active';
 }
 
 function mapClientRow(row) {

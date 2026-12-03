@@ -70,14 +70,21 @@ const VALID_CLIENT_STATUS_SET = new Set(CLIENT_STATUS_OPTIONS.map((o) => o.value
 
 export function normalizeClientStatus(value) {
   const norm = String(value || 'active').trim().toLowerCase();
-  return VALID_CLIENT_STATUS_SET.has(norm) ? norm : 'active';
+  return norm || 'active';
 }
 
-export function getClientStatusLabel(value) {
+export function getClientStatusLabel(value, customOptions = null) {
   const norm = normalizeClientStatus(value);
-  return (
-    CLIENT_STATUS_OPTIONS.find((opt) => opt.value === norm)?.label || 'Active'
-  );
+  if (Array.isArray(customOptions)) {
+    const customMatch = customOptions.find((opt) => opt.value === norm);
+    if (customMatch?.label) return customMatch.label;
+  }
+  const builtIn = CLIENT_STATUS_OPTIONS.find((opt) => opt.value === norm);
+  if (builtIn) return builtIn.label;
+  return norm
+    .split('-')
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(' ');
 }
 
 export function toggleSelectionItem(list = [], item) {
@@ -457,7 +464,7 @@ export function validateTicketFields(ticket = {}) {
     errors.priority = 'Select a valid priority.';
   }
 
-  if (!['open', 'in-progress', 'resolved'].includes(status)) {
+  if (!String(status || '').trim() || !/^[a-z0-9-]+$/i.test(String(status).trim())) {
     errors.status = 'Select a valid status.';
   }
 
@@ -512,6 +519,101 @@ export function validateTransferForm({
     errors.workLeftDescription = 'Please describe how much work is left or provide handover notes.';
   } else if (notes.length > 250) {
     errors.workLeftDescription = 'Work left description cannot exceed 250 characters.';
+  }
+
+  return errors;
+}
+
+export function validateCategoryMasterForm({ name, description }) {
+  const errors = {};
+  const trimmedName = String(name || '').trim();
+  const trimmedDesc = String(description || '').trim();
+
+  if (!trimmedName) {
+    errors.name = 'Category name is required.';
+  } else if (trimmedName.length < 2) {
+    errors.name = 'Category name must be at least 2 characters.';
+  } else if (trimmedName.length > 75) {
+    errors.name = 'Category name cannot exceed 75 characters.';
+  } else if (!/[a-zA-Z0-9]/.test(trimmedName)) {
+    errors.name = 'Category name must contain letters or numbers.';
+  }
+
+  if (trimmedDesc.length > 255) {
+    errors.description = 'Description cannot exceed 255 characters.';
+  }
+
+  return errors;
+}
+
+export function slugifyStatusKey(input = '') {
+  return String(input || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+export function validateStatusMasterForm({ entityType, label, color, description }) {
+  const errors = {};
+  const trimmedEntity = String(entityType || '').trim().toLowerCase();
+  const trimmedLabel = String(label || '').trim();
+  const trimmedColor = String(color || '').trim();
+  const trimmedDesc = String(description || '').trim();
+
+  if (!['ticket', 'client', 'employee'].includes(trimmedEntity)) {
+    errors.entityType = 'Please select a module (Ticket, Client, or Employee).';
+  }
+
+  if (!trimmedLabel) {
+    errors.label = 'Status name is required.';
+  } else if (trimmedLabel.length < 2) {
+    errors.label = 'Status name must be at least 2 characters.';
+  } else if (trimmedLabel.length > 50) {
+    errors.label = 'Status name cannot exceed 50 characters.';
+  } else if (!/[a-zA-Z0-9]/.test(trimmedLabel)) {
+    errors.label = 'Status name must contain letters or numbers.';
+  }
+
+  if (trimmedColor && !/^#[0-9a-fA-F]{6}$/.test(trimmedColor)) {
+    errors.color = 'Color must be a valid hex color (e.g. #2563eb).';
+  }
+
+  if (trimmedDesc.length > 255) {
+    errors.description = 'Description cannot exceed 255 characters.';
+  }
+
+  return errors;
+}
+
+export function validateDesignationMasterForm({ title, code, department, description }) {
+  const errors = {};
+  const trimmedTitle = String(title || '').trim();
+  const trimmedCode = String(code || '').trim();
+  const trimmedDept = String(department || '').trim();
+  const trimmedDesc = String(description || '').trim();
+
+  if (!trimmedTitle) {
+    errors.title = 'Designation name is required.';
+  } else if (trimmedTitle.length < 2) {
+    errors.title = 'Designation name must be at least 2 characters.';
+  } else if (trimmedTitle.length > 100) {
+    errors.title = 'Designation name cannot exceed 100 characters.';
+  } else if (!/[a-zA-Z0-9]/.test(trimmedTitle)) {
+    errors.title = 'Designation name must contain letters or numbers.';
+  }
+
+  if (trimmedCode.length > 20) {
+    errors.code = 'Code cannot exceed 20 characters.';
+  }
+
+  if (trimmedDept.length > 60) {
+    errors.department = 'Department cannot exceed 60 characters.';
+  }
+
+  if (trimmedDesc.length > 255) {
+    errors.description = 'Description cannot exceed 255 characters.';
   }
 
   return errors;

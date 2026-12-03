@@ -1,6 +1,5 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
-  CATEGORIES,
   OPERATORS,
   DESCRIPTION_MAX_LENGTH,
   isTransactionCategory,
@@ -8,6 +7,7 @@ import {
   CATEGORY_PROVIDERS,
   INITIAL_FORM_VALUES,
 } from './fieldConfig.js';
+import { useMasterCategories } from '../../hooks/useMasterCategories.js';
 import SearchableProviderSelect from './SearchableProviderSelect.jsx';
 import { submitRaiseTicket } from './raiseTicketApi.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
@@ -22,6 +22,7 @@ import './raise-ticket.css';
  * @param {boolean} [props.showHeader=true] - Whether to render the brand header and title inside the card.
  */
 export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
+  const { categories: masterCategories } = useMasterCategories();
   const [formData, setFormData] = useState({ ...INITIAL_FORM_VALUES });
   const [fieldErrors, setFieldErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
@@ -31,11 +32,32 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
 
   const fileInputRef = useRef(null);
 
+  useEffect(() => {
+    if (masterCategories.length === 0) return;
+    const exists = masterCategories.some(
+      (c) => c.name.toLowerCase() === String(formData.category || '').trim().toLowerCase()
+    );
+    if (!exists) {
+      setFormData((prev) => ({
+        ...prev,
+        category: masterCategories[0].name,
+      }));
+    }
+  }, [masterCategories, formData.category]);
+
+  const selectedCategoryObj = masterCategories.find(
+    (c) => c.name.toLowerCase() === String(formData.category || '').trim().toLowerCase()
+  );
+
   // Check if current category requires transaction fields
-  const showTxnFields = isTransactionCategory(formData.category);
+  const showTxnFields = selectedCategoryObj
+    ? Boolean(selectedCategoryObj.isTransaction)
+    : isTransactionCategory(formData.category);
 
   // Check if current category requires a category-dependent searchable provider dropdown
-  const providerType = getCategoryProviderType(formData.category);
+  const providerType = selectedCategoryObj
+    ? selectedCategoryObj.providerType || getCategoryProviderType(formData.category)
+    : getCategoryProviderType(formData.category);
   const providerConfig = providerType ? CATEGORY_PROVIDERS[providerType] : null;
 
   // Category change handler: resets provider and customProvider (Req #6)
@@ -381,7 +403,10 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
 
   // Reset form to raise another ticket
   function handleReset() {
-    setFormData({ ...INITIAL_FORM_VALUES });
+    setFormData({
+      ...INITIAL_FORM_VALUES,
+      category: masterCategories[0]?.name || INITIAL_FORM_VALUES.category,
+    });
     setFieldErrors({});
     setGeneralError('');
     setSubmittedTicket(null);
@@ -603,9 +628,9 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
             onChange={handleCategoryChange}
             disabled={loading}
           >
-            {CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
+            {masterCategories.map((cat) => (
+              <option key={cat.name} value={cat.name}>
+                {cat.name}
               </option>
             ))}
           </select>

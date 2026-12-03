@@ -135,7 +135,7 @@ function buildTicketDbParams(t) {
     String(t.category || ''),
     t.description ?? '',
     ['low', 'medium', 'high'].includes(String(t.priority)) ? String(t.priority) : 'medium',
-    ['open', 'in-progress', 'resolved'].includes(String(t.status)) ? String(t.status) : 'open',
+    String(t.status || 'open').trim().toLowerCase().slice(0, 60) || 'open',
     String(t.userType || 'client'),
     String(t.client || ''),
     String(t.customer || ''),
@@ -419,7 +419,7 @@ export async function updateTicket(id, updates) {
         return ['low', 'medium', 'high'].includes(String(val)) ? String(val) : 'medium';
       }
       if (key === 'status') {
-        return ['open', 'in-progress', 'resolved'].includes(String(val)) ? String(val) : 'open';
+        return String(val || 'open').trim().toLowerCase().slice(0, 60) || 'open';
       }
       return val === undefined ? null : val;
     });

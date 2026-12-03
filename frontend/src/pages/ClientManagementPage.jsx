@@ -24,6 +24,7 @@ import {
   matchesClientSearch,
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
+import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
 import './ClientManagementPage.css';
 import './TicketManagementPage.css';
 
@@ -198,6 +199,7 @@ function sortClientsDescending(a, b) {
 
 export default function ClientManagementPage({ isAdmin = true }) {
   const [clients, setClients] = useState([]);
+  const { clientStatuses, getStatusLabel: getMasterClientStatusLabel, getStatusColor } = useMasterStatuses();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -732,7 +734,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
       await readResponse(response);
       showNotice(
-        `✓ Status set to ${getClientStatusLabel(newStatus)} for ${client.companyName || client.name}.`
+        `✓ Status set to ${getMasterClientStatusLabel('client', newStatus) || getClientStatusLabel(newStatus)} for ${client.companyName || client.name}.`
       );
     } catch (err) {
       // Revert optimistic update on error
@@ -1269,7 +1271,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
             aria-label="Filter by status"
           >
             <option value="all">All Statuses</option>
-            {CLIENT_STATUS_OPTIONS.map((opt) => (
+            {(clientStatuses.length > 0 ? clientStatuses : CLIENT_STATUS_OPTIONS).map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label} Only
               </option>
@@ -1398,20 +1400,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 <span className="client-stat-filter-sub">
                   {CLIENT_STAT_CONFIG[cardFilter].description}
                 </span>
-              </div>
-
-              <div>
-                <button
-                  type="button"
-                  className="client-stat-filter-reset-btn"
-                  onClick={() => {
-                    setCardFilter(null);
-                    setStatusFilter('all');
-                  }}
-                  title="Clear stat filter and show all clients"
-                >
-                  ✕ Clear Selection
-                </button>
               </div>
             </div>
           )}
@@ -1620,23 +1608,59 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       <td style={{ textAlign: 'center' }}>
                         {(() => {
                           const clientStatus = normalizeClientStatus(client.status);
+                          const builtInClientClasses = new Set(['active', 'inactive', 'suspended', 'terminated']);
+                          const baseOptions = clientStatuses.length > 0 ? clientStatuses : CLIENT_STATUS_OPTIONS;
+                          const rowOptions = baseOptions.some((opt) => opt.value === clientStatus)
+                            ? baseOptions
+                            : [
+                                ...baseOptions,
+                                {
+                                  value: clientStatus,
+                                  label: getMasterClientStatusLabel('client', clientStatus) || getClientStatusLabel(clientStatus),
+                                },
+                              ];
+                          const customColor = !builtInClientClasses.has(clientStatus)
+                            ? getStatusColor('client', clientStatus)
+                            : '';
+                          const customStyle = customColor
+                            ? {
+                                backgroundColor: `${customColor}14`,
+                                color: customColor,
+                                borderColor: `${customColor}40`,
+                              }
+                            : undefined;
+                          const statusLabel =
+                            getMasterClientStatusLabel('client', clientStatus) ||
+                            getClientStatusLabel(clientStatus);
+
                           return isAdmin ? (
                             <select
-                              className={`client-status-badge-select status-${clientStatus}`}
+                              className={`client-status-badge-select ${
+                                builtInClientClasses.has(clientStatus) ? `status-${clientStatus}` : ''
+                              }`.trim()}
+                              style={customStyle}
                               value={clientStatus}
                               onChange={(e) => handleStatusChange(client, e.target.value)}
                               title={`Change status for ${client.companyName || client.name}`}
                             >
-                              {CLIENT_STATUS_OPTIONS.map((opt) => (
+                              {rowOptions.map((opt) => (
                                 <option key={opt.value} value={opt.value}>
                                   ● {opt.label}
                                 </option>
                               ))}
                             </select>
                           ) : (
-                            <span className={`client-status-badge status-${clientStatus}`}>
-                              <span className="client-status-dot" />
-                              {getClientStatusLabel(clientStatus)}
+                            <span
+                              className={`client-status-badge ${
+                                builtInClientClasses.has(clientStatus) ? `status-${clientStatus}` : ''
+                              }`.trim()}
+                              style={customStyle}
+                            >
+                              <span
+                                className="client-status-dot"
+                                style={customColor ? { backgroundColor: customColor } : undefined}
+                              />
+                              {statusLabel}
                             </span>
                           );
                         })()}
@@ -2242,10 +2266,29 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <span className="client-metric-lbl">Client Status</span>
                   {(() => {
                     const viewStatus = normalizeClientStatus(viewingClient.status);
+                    const builtInClientClasses = new Set(['active', 'inactive', 'suspended', 'terminated']);
+                    const customColor = !builtInClientClasses.has(viewStatus)
+                      ? getStatusColor('client', viewStatus)
+                      : '';
+                    const customStyle = customColor
+                      ? {
+                          backgroundColor: `${customColor}14`,
+                          color: customColor,
+                          borderColor: `${customColor}40`,
+                        }
+                      : undefined;
                     return (
-                      <span className={`client-status-badge status-${viewStatus}`}>
-                        <span className="client-status-dot" />
-                        {getClientStatusLabel(viewStatus)}
+                      <span
+                        className={`client-status-badge ${
+                          builtInClientClasses.has(viewStatus) ? `status-${viewStatus}` : ''
+                        }`.trim()}
+                        style={customStyle}
+                      >
+                        <span
+                          className="client-status-dot"
+                          style={customColor ? { backgroundColor: customColor } : undefined}
+                        />
+                        {getMasterClientStatusLabel('client', viewStatus) || getClientStatusLabel(viewStatus)}
                       </span>
                     );
                   })()}

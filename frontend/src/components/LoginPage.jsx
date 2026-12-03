@@ -8,6 +8,7 @@ import {
   firstErrorMessage,
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
+import { LOGIN_BG_LAYERS } from '../config/loginAssets.js';
 import '../styles/base.css';
 import '../styles/login.css';
 
@@ -127,26 +128,21 @@ export default function LoginPage({ onLogin, error, loading }) {
   return (
     <div className="ri-login-page">
       <div className="ri-login-bg-layers" aria-hidden="true">
-        <img
-          src="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-mountain-sky-1x.avif"
-          srcSet="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-mountain-sky-2x.avif 2x, https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-mountain-sky-1x.avif 1x"
-          alt=""
-          className="ri-login-bg-sky"
-          decoding="async"
-          onError={(e) => {
-            e.currentTarget.style.display = 'none';
-          }}
-        />
-        <img
-          src="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-support-agent-1x.avif"
-          srcSet="https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-support-agent-2x.avif 2x, https://www.zohowebstatic.com/sites/zweb/images/desk/zoho-desk-hp-banner-support-agent-1x.avif 1x"
-          alt=""
-          className="ri-login-bg-agent"
-          decoding="async"
-          onError={(e) => {
-            e.currentTarget.style.display = 'none';
-          }}
-        />
+        {LOGIN_BG_LAYERS.map((layer) => (
+          <img
+            key={layer.key}
+            src={layer.src}
+            srcSet={layer.srcSet}
+            alt=""
+            className={layer.className}
+            loading="eager"
+            decoding="sync"
+            fetchpriority="high"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+          />
+        ))}
       </div>
 
       <div className="ri-login-center">

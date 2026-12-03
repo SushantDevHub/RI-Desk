@@ -9,6 +9,7 @@ import {
   updateUser,
   deleteUser,
 } from '../utils/userStore.js';
+import { isValidEntityStatusValue, slugifyStatusValue } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
@@ -72,6 +73,11 @@ router.post('/', requireAdmin, async (req, res) => {
         ? Math.max(...users.map((user) => Number(user.id) || 0)) + 1
         : 1;
 
+    const normalizedCreateStatus = slugifyStatusValue(status || 'active') || 'active';
+    if (!(await isValidEntityStatusValue('employee', normalizedCreateStatus))) {
+      return res.status(400).json({ error: 'Invalid employee status.' });
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const employee = {
@@ -82,7 +88,7 @@ router.post('/', requireAdmin, async (req, res) => {
       password: hashedPassword,
       role: 'employee',
       designation: String(designation || '').trim().slice(0, 100),
-      status: status === 'inactive' ? 'inactive' : 'active',
+      status: normalizedCreateStatus,
     };
 
     await addUser(employee);
@@ -128,7 +134,7 @@ router.get('/', authenticate, async (req, res) => {
         mobileNumber: user.mobileNumber,
         role: user.role,
         designation: user.designation || '',
-        status: user.status === 'inactive' ? 'inactive' : 'active',
+        status: String(user.status || 'active').trim().toLowerCase() || 'active',
       }));
 
     return res.json({
@@ -240,6 +246,15 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     }
 
+    let nextUpdateStatus = employee.status || 'active';
+    if (status !== undefined) {
+      const normalizedStatus = slugifyStatusValue(status);
+      if (!(await isValidEntityStatusValue('employee', normalizedStatus, employee.status))) {
+        return res.status(400).json({ error: 'Invalid employee status.' });
+      }
+      nextUpdateStatus = normalizedStatus;
+    }
+
     const updates = {
       name: name.trim(),
       email: email.trim(),
@@ -248,10 +263,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
         designation !== undefined
           ? String(designation).trim()
           : (employee.designation || ''),
-      status:
-        status !== undefined
-          ? (status === 'inactive' ? 'inactive' : 'active')
-          : (employee.status || 'active'),
+      status: nextUpdateStatus,
     };
 
     if (password && typeof password === 'string' && password.trim()) {
@@ -310,7 +322,11 @@ router.patch('/:id', requireAdmin, async (req, res) => {
 
     const updates = {};
     if (status !== undefined) {
-      updates.status = status === 'inactive' ? 'inactive' : 'active';
+      const normalizedPatchStatus = slugifyStatusValue(status);
+      if (!(await isValidEntityStatusValue('employee', normalizedPatchStatus, employee.status))) {
+        return res.status(400).json({ error: 'Invalid employee status.' });
+      }
+      updates.status = normalizedPatchStatus;
     }
     if (designation !== undefined) {
       updates.designation = String(designation).trim();

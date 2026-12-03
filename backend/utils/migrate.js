@@ -53,7 +53,7 @@ export async function migrateFromJSON() {
               String(u.password || ''),
               ['admin', 'employee', 'client'].includes(String(u.role)) ? String(u.role) : 'employee',
               String(u.designation || ''),
-              u.status === 'inactive' ? 'inactive' : 'active',
+              String(u.status || 'active').trim().toLowerCase().slice(0, 60) || 'active',
               toIsoString(u.createdAt, new Date().toISOString()),
               toIsoString(u.updatedAt, new Date().toISOString()),
             ]
@@ -92,7 +92,7 @@ export async function migrateFromJSON() {
               String(t.category || ''),
               t.description ?? '',
               ['low', 'medium', 'high'].includes(String(t.priority)) ? String(t.priority) : 'medium',
-              ['open', 'in-progress', 'resolved'].includes(String(t.status)) ? String(t.status) : 'open',
+              String(t.status || 'open').trim().toLowerCase().slice(0, 60) || 'open',
               String(t.userType || 'client'),
               String(t.client || ''),
               String(t.customer || ''),
@@ -170,11 +170,7 @@ export async function migrateFromJSON() {
               serializeJson(c.services, []),
               serializeJson(c.features, []),
               serializeJson(c.servicesFeatures, []),
-              ['active', 'inactive', 'suspended', 'terminated'].includes(
-                String(c.status || '').trim().toLowerCase()
-              )
-                ? String(c.status).trim().toLowerCase()
-                : 'active',
+              String(c.status || 'active').trim().toLowerCase().slice(0, 60) || 'active',
               String(c.createdBy || 'Admin User'),
               Number.isFinite(Number(c.ticketCount)) ? Number(c.ticketCount) : 0,
               serializeJson(c.tickets, []),
