@@ -50,7 +50,6 @@ function buildStatConfig(cfg) {
     total: {
       key: 'total',
       title: `All ${cfg.plural}`,
-      description: `Showing every ${cfg.singularLower} in the ${cfg.pluralLower} catalog.`,
       color: '#4f46e5',
       pillBg: '#eef2ff',
       pillColor: '#4338ca',
@@ -59,7 +58,6 @@ function buildStatConfig(cfg) {
     active: {
       key: 'active',
       title: `Active ${cfg.plural}`,
-      description: `${cfg.plural} currently available in Client profiles and filters.`,
       color: '#059669',
       pillBg: '#ecfdf5',
       pillColor: '#047857',
@@ -68,7 +66,6 @@ function buildStatConfig(cfg) {
     inactive: {
       key: 'inactive',
       title: `Inactive ${cfg.plural}`,
-      description: `Hidden ${cfg.pluralLower} excluded from new Client selections.`,
       color: '#d97706',
       pillBg: '#fffbeb',
       pillColor: '#b45309',

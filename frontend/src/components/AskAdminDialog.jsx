@@ -88,13 +88,13 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
     ];
 
     if (ticket.transferNotes) {
-      lines.push(`• *Work Left / Notes:* ${ticket.transferNotes}`);
+      lines.push(`• *Work Left:* ${ticket.transferNotes}`);
     }
 
     lines.push(
       ``,
       `*Client Profile:*`,
-      `• *Name / Company:* ${clientName}`
+      `• *Name:* ${clientName}`
     );
 
     if (clientMobile) {
@@ -183,11 +183,9 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
       `I have a question / query regarding Ticket #${ticket.id} and would appreciate your guidance.`,
       ``,
       `MY QUERY / DOUBT:`,
-      `----------------------------------------`,
       employeeDoubt.trim() ? employeeDoubt.trim() : `(Please advise on the next steps for this ticket.)`,
       ``,
       `TICKET DETAILS:`,
-      `----------------------------------------`,
       `Ticket ID: #${ticket.id}`,
       `Category: ${ticket.category || 'recharge'}`,
       `Priority: ${ticket.priority || 'medium'}`,
@@ -198,7 +196,6 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
       `${ticket.description || '—'}`,
       ``,
       `CLIENT PROFILE:`,
-      `----------------------------------------`,
       `Client / Company: ${clientName}`,
       clientMobile ? `Mobile: ${clientMobile}` : '',
       clientEmail ? `Email: ${clientEmail}` : '',

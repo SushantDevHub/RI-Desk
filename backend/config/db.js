@@ -368,6 +368,59 @@ export async function ensureTables(activePool = pool) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
   }
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS whatsapp_settings (
+      id INT PRIMARY KEY,
+      enabled TINYINT(1) NOT NULL DEFAULT 0,
+      requestType ENUM('GET', 'POST') NOT NULL DEFAULT 'GET',
+      apiUrl VARCHAR(1000) NOT NULL DEFAULT '',
+      notificationFormat TEXT NULL,
+      updatedBy VARCHAR(255) NOT NULL DEFAULT 'System',
+      createdAt VARCHAR(64) NOT NULL,
+      updatedAt VARCHAR(64) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  const [waFormatCols] = await activePool.query(
+    "SHOW COLUMNS FROM whatsapp_settings LIKE 'notificationFormat'"
+  );
+  if (waFormatCols.length === 0) {
+    await activePool.query(
+      'ALTER TABLE whatsapp_settings ADD COLUMN notificationFormat TEXT NULL AFTER apiUrl'
+    );
+  }
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS email_settings (
+      id INT PRIMARY KEY,
+      enabled TINYINT(1) NOT NULL DEFAULT 0,
+      provider VARCHAR(50) NOT NULL DEFAULT 'SMTP',
+      host VARCHAR(255) NOT NULL DEFAULT '',
+      port INT NULL,
+      username VARCHAR(255) NOT NULL DEFAULT '',
+      password VARCHAR(500) NOT NULL DEFAULT '',
+      encryption ENUM('SSL', 'TLS') NOT NULL DEFAULT 'SSL',
+      notificationSubject VARCHAR(255) NOT NULL DEFAULT '',
+      notificationFormat TEXT NULL,
+      updatedBy VARCHAR(255) NOT NULL DEFAULT 'System',
+      createdAt VARCHAR(64) NOT NULL,
+      updatedAt VARCHAR(64) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await activePool.query(
+    "UPDATE email_settings SET encryption = 'SSL' WHERE encryption NOT IN ('SSL', 'TLS')"
+  );
+  const [encCols] = await activePool.query(
+    "SHOW COLUMNS FROM email_settings LIKE 'encryption'"
+  );
+  const encColType = String(encCols?.[0]?.Type || '').toLowerCase();
+  if (encColType && (encColType.includes('starttls') || encColType.includes('none'))) {
+    await activePool.query(
+      "ALTER TABLE email_settings MODIFY COLUMN encryption ENUM('SSL', 'TLS') NOT NULL DEFAULT 'SSL'"
+    );
+  }
 }
 
 async function createBootstrapConnection({ host, port, user, password }) {

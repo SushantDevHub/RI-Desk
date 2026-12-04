@@ -687,7 +687,7 @@ export default function TicketLogsDialog({ ticket, onClose }) {
                           </div>
                           {(log.transferDetails?.workLeft || currentTicket.transferNotes) && (
                             <p className="transfer-callout-desc">
-                              <strong>Work :</strong>{' '}
+                              <strong>Work Left:</strong>{' '}
                               {log.transferDetails?.workLeft || currentTicket.transferNotes}
                             </p>
                           )}

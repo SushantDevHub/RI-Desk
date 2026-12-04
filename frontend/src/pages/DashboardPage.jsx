@@ -28,12 +28,17 @@ import {
   MASTERS_SUBMENUS,
   getMastersSubTabFromPath,
 } from '../config/mastersConfig.js';
+import {
+  EXTRAS_SUBMENUS,
+  getExtrasSubTabFromPath,
+} from '../config/extrasConfig.js';
 import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
 
 const EmployeeListPage = lazy(() => import('./EmployeeListPage.jsx'));
 const CreateEmployeePage = lazy(() => import('./CreateEmployeePage.jsx'));
 const ClientManagementPage = lazy(() => import('./ClientManagementPage.jsx'));
 const MastersPage = lazy(() => import('./MastersPage.jsx'));
+const ExtrasPage = lazy(() => import('./ExtrasPage.jsx'));
 import './TicketManagementPage.css';
 import './DashboardPage.css';
 
@@ -359,6 +364,7 @@ function getActiveTabFromPath(pathname = '') {
   if (p.includes('/clients')) return 'clients';
   if (p.includes('/tickets')) return 'tickets';
   if (p.includes('/masters')) return 'masters';
+  if (p.includes('/extras')) return 'extras';
   return 'dashboard';
 }
 
@@ -380,6 +386,7 @@ export default function DashboardPage({
 
   const active = getActiveTabFromPath(location.pathname);
   const mastersSubTab = getMastersSubTabFromPath(location.pathname);
+  const extrasSubTab = getExtrasSubTabFromPath(location.pathname);
 
   function setActive(targetTab, subTab = 'category') {
     let targetPath = '/dashboard';
@@ -388,19 +395,22 @@ export default function DashboardPage({
     else if (targetTab === 'clients') targetPath = '/clients';
     else if (targetTab === 'tickets') targetPath = '/tickets';
     else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;
+    else if (targetTab === 'extras') targetPath = `/extras/${subTab || 'whatsapp'}`;
 
     if (location.pathname.toLowerCase() !== targetPath.toLowerCase()) {
       navigate(targetPath);
     }
   }
 
-  // Normalize root and legacy /extras path to /dashboard, and bare /masters to /masters/category
+  // Normalize root path to /dashboard, bare /masters to /masters/category, and bare /extras to /extras/whatsapp
   useEffect(() => {
     const lowerPath = location.pathname.toLowerCase();
-    if (location.pathname === '/' || lowerPath.includes('/extras')) {
+    if (location.pathname === '/') {
       navigate('/dashboard', { replace: true });
     } else if (lowerPath === '/masters' || lowerPath === '/masters/') {
       navigate('/masters/category', { replace: true });
+    } else if (lowerPath === '/extras' || lowerPath === '/extras/') {
+      navigate('/extras/whatsapp', { replace: true });
     }
   }, [location.pathname, navigate]);
 
@@ -410,7 +420,8 @@ export default function DashboardPage({
       if (
         active === 'employees' ||
         active === 'create-employee' ||
-        active === 'masters'
+        active === 'masters' ||
+        active === 'extras'
       ) {
         navigate('/dashboard', { replace: true });
       }
@@ -419,10 +430,14 @@ export default function DashboardPage({
 
   const [employeesOpen, setEmployeesOpen] = useState(false);
   const [mastersOpen, setMastersOpen] = useState(() => active === 'masters');
+  const [extrasOpen, setExtrasOpen] = useState(() => active === 'extras');
 
   useEffect(() => {
     if (active === 'masters') {
       setMastersOpen(true);
+    }
+    if (active === 'extras') {
+      setExtrasOpen(true);
     }
   }, [active]);
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
@@ -2044,8 +2059,8 @@ export default function DashboardPage({
         </div>
         <div className="db-topbar-right">
 
-          {/* ── WhatsApp Notification Icon with Count (Admin only) ── */}
-          {user && isAdmin && (
+          {/* ── WhatsApp Notification Icon with Count (Admin & Employees) ── */}
+          {user && (
             <div className="db-notif-container" ref={waDropdownRef}>
               <button
                 type="button"
@@ -2142,8 +2157,8 @@ export default function DashboardPage({
             </div>
           )}
 
-          {/* ── Email Notification Icon with Count (Admin only) ── */}
-          {user && isAdmin && (
+          {/* ── Email Notification Icon with Count (Admin & Employees) ── */}
+          {user && (
             <div className="db-notif-container" ref={emailDropdownRef}>
               <button
                 type="button"
@@ -2754,6 +2769,78 @@ export default function DashboardPage({
               )}
             </div>
           )}
+
+          {/* Admin-only Extras menu with expandable WhatsApp submenu */}
+          {isAdmin && (
+            <div className="db-nav-group">
+              <button
+                type="button"
+                className={`db-nav-item ${
+                  active === 'extras' ? 'active' : ''
+                }`}
+                aria-expanded={extrasOpen}
+                onClick={() => {
+                  if (active !== 'extras') {
+                    setExtrasOpen(true);
+                    setActive('extras', extrasSubTab);
+                  } else {
+                    setExtrasOpen((prev) => !prev);
+                  }
+                }}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="2" y="7" width="20" height="5" />
+                  <line x1="12" y1="22" x2="12" y2="7" />
+                  <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
+                  <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
+                </svg>
+                <span>Extras</span>
+                <svg
+                  className={`db-nav-chevron ${extrasOpen ? 'open' : ''}`}
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {extrasOpen && (
+                <div className="db-nav-submenu" role="menu" aria-label="Extras sub-menus">
+                  {EXTRAS_SUBMENUS.map((sub) => (
+                    <button
+                      key={sub.key}
+                      type="button"
+                      className={`db-nav-subitem ${
+                        active === 'extras' && extrasSubTab === sub.key ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        setActive('extras', sub.key);
+                        setMobileMenuOpen(false);
+                      }}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ─────────────────────────────────────
@@ -2784,6 +2871,13 @@ export default function DashboardPage({
               <MastersPage
                 activeSubTab={mastersSubTab}
                 onSelectSubTab={(sub) => setActive('masters', sub)}
+              />
+            </Suspense>
+          ) : active === 'extras' && isAdmin ? (
+            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Extras...</div>}>
+              <ExtrasPage
+                activeSubTab={extrasSubTab}
+                onSelectSubTab={(sub) => setActive('extras', sub)}
               />
             </Suspense>
           ) : (

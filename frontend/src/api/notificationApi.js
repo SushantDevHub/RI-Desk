@@ -49,7 +49,7 @@ export async function markAllNotificationsRead(channel = null) {
   });
 }
 
-// Create a WhatsApp or Email notification for Admin
+// Create a WhatsApp or Email notification (for Admin or Employee)
 export async function sendChannelNotification({
   channel,
   ticketId = null,
@@ -61,6 +61,7 @@ export async function sendChannelNotification({
   clientName = '',
   recipientId = null,
   recipientName = 'Admin',
+  recipientRole = '',
 }) {
   return await req(`${API_BASE}/channel`, {
     method: 'POST',
@@ -75,6 +76,7 @@ export async function sendChannelNotification({
       clientName,
       recipientId,
       recipientName,
+      recipientRole,
     }),
   });
 }

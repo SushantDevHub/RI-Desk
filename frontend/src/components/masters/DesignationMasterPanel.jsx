@@ -36,7 +36,6 @@ const DESIGNATION_STAT_CONFIG = {
   total: {
     key: 'total',
     title: 'All Designations',
-    description: 'Showing every job designation configured across employee rosters.',
     color: '#4f46e5',
     pillBg: '#eef2ff',
     pillColor: '#4338ca',
@@ -45,7 +44,6 @@ const DESIGNATION_STAT_CONFIG = {
   active: {
     key: 'active',
     title: 'Active Designations',
-    description: 'Designations currently visible in Create and Edit Employee forms.',
     color: '#059669',
     pillBg: '#ecfdf5',
     pillColor: '#047857',
@@ -54,7 +52,6 @@ const DESIGNATION_STAT_CONFIG = {
   inactive: {
     key: 'inactive',
     title: 'Inactive Designations',
-    description: 'Hidden designations excluded from new employee dropdowns.',
     color: '#d97706',
     pillBg: '#fffbeb',
     pillColor: '#b45309',

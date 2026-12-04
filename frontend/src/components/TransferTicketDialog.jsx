@@ -317,7 +317,7 @@ export default function TransferTicketDialog({ ticket, currentUser, onClose, onS
             <div className="transfer-field">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <label htmlFor="transfer-work-left-textarea" className="transfer-label">
-                  Work <span className="req">*</span>
+                  Work Left :<span className="req">*</span>
                 </label>
                 <span
                   style={{

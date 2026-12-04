@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getToken } from '../api/authApi.js';
+import { sendChannelNotification } from '../api/notificationApi.js';
 import { API_BASE } from '../config/api.js';
 import './AskEmployeeDialog.css';
 
@@ -172,6 +173,29 @@ export default function AskEmployeeDialog({
     return lines.join('\n');
   }
 
+  function notifyEmployeeChannel(channel, title, message, contactInfo) {
+    sendChannelNotification({
+      channel,
+      ticketId: ticket.id,
+      ticketNumber: ticket.ticketNumber || ticket.id,
+      ticketSubject: ticket.description || ticket.category || 'Support Ticket',
+      title,
+      message,
+      contactInfo,
+      clientName,
+      recipientId: selectedEmployee?.id || null,
+      recipientName: employeeName,
+      recipientRole: 'employee',
+    })
+      .then(() => {
+        window.dispatchEvent(new CustomEvent('notifications-updated'));
+        try {
+          localStorage.setItem('ri_desk_notif_sync', String(Date.now()));
+        } catch {}
+      })
+      .catch(() => {});
+  }
+
   // Handle WhatsApp action
   function handleSendWhatsApp() {
     const rawDigits = String(employeeMobile || '').replace(/\D/g, '');
@@ -181,6 +205,15 @@ export default function AskEmployeeDialog({
       return;
     }
     const message = buildMessageText();
+    const summaryMsg = adminQuery.trim()
+      ? adminQuery.trim()
+      : `${adminName} sent a WhatsApp instruction for ${clientName}`;
+    notifyEmployeeChannel(
+      'whatsapp',
+      `WhatsApp instruction from ${adminName} (#${ticket.ticketNumber || ticket.id})`,
+      summaryMsg,
+      employeeMobile || ''
+    );
     const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
     window.open(waUrl, '_blank', 'noopener,noreferrer');
   }
@@ -194,17 +227,24 @@ export default function AskEmployeeDialog({
     const emailSubject = `[RI-Desk Admin Query] Ticket #${ticket.id}${
       ticket.category ? ` (${ticket.category.toUpperCase()})` : ''
     }`;
+    const summaryMsg = adminQuery.trim()
+      ? adminQuery.trim()
+      : `${adminName} sent an Email instruction for ${clientName}`;
+    notifyEmployeeChannel(
+      'email',
+      emailSubject,
+      summaryMsg,
+      employeeEmail || ''
+    );
     const emailBody = [
       `Hi ${employeeName},`,
       ``,
-      `ADMIN INSTRUCTION / QUERY:`,
-      `----------------------------------------`,
+      `ADMIN INSTRUCTION :`,
       adminQuery.trim()
         ? adminQuery.trim()
         : `Please review Ticket #${ticket.id} and share an update on the progress.`,
       ``,
       `TICKET DETAILS:`,
-      `----------------------------------------`,
       `Ticket ID: #${ticket.id}`,
       `Category: ${ticket.category || 'recharge'}`,
       `Priority: ${ticket.priority || 'medium'}`,
@@ -215,8 +255,7 @@ export default function AskEmployeeDialog({
       `${ticket.description || '—'}`,
       ``,
       `CLIENT PROFILE:`,
-      `----------------------------------------`,
-      `Client / Company: ${clientName}`,
+      `Client: ${clientName}`,
       clientMobile ? `Mobile: ${clientMobile}` : '',
       clientEmail ? `Email: ${clientEmail}` : '',
       ``,

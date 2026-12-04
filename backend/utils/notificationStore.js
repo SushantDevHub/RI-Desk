@@ -81,8 +81,34 @@ export function getNotificationChannel(n) {
   return 'app';
 }
 
-function isChannelNotification(n, channel) {
+export function isChannelNotification(n, channel) {
   return getNotificationChannel(n) === channel;
+}
+
+/**
+ * Check if a user is an authorized recipient for a WhatsApp/Email channel notification.
+ */
+export function isChannelRecipient(n, userId, userRole = 'employee') {
+  const normRole = String(userRole || '').trim().toLowerCase();
+  if (normRole === 'admin') {
+    return true;
+  }
+
+  const normUserId = String(userId || '');
+  if (n.recipientId && String(n.recipientId) === normUserId) {
+    return true;
+  }
+
+  const targetRole = String(n.recipientRole || '').trim().toLowerCase();
+  const targetIdLower = String(n.recipientId || '').trim().toLowerCase();
+  if (!n.recipientId && (targetRole === 'employee' || targetRole === 'employees' || targetRole === 'all')) {
+    return true;
+  }
+  if (targetIdLower === 'employees' || targetIdLower === 'all') {
+    return true;
+  }
+
+  return false;
 }
 
 /**
@@ -187,24 +213,35 @@ export function getUnreadCountForUser(userId, userRole = 'employee') {
   ).length;
 }
 
-export function getChannelNotificationsForAdmin(userId, channel) {
+export function getChannelNotificationsForUser(userId, userRole = 'employee', channel) {
   const normChannel = String(channel || '').toLowerCase();
   if (normChannel !== 'whatsapp' && normChannel !== 'email') return [];
   const allUsers = getAllUsersSync();
   const all = getAllNotifications();
   return all
-    .filter((n) => isChannelNotification(n, normChannel))
+    .filter((n) => isChannelNotification(n, normChannel) && isChannelRecipient(n, userId, userRole))
     .map((n) => formatNotificationForUser(n, userId, allUsers))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
-export function getChannelUnreadCountForAdmin(userId, channel) {
+export function getChannelUnreadCountForUser(userId, userRole = 'employee', channel) {
   const normChannel = String(channel || '').toLowerCase();
   if (normChannel !== 'whatsapp' && normChannel !== 'email') return 0;
   const all = getAllNotifications();
   return all.filter(
-    (n) => isChannelNotification(n, normChannel) && !isNotificationReadByUser(n, userId)
+    (n) =>
+      isChannelNotification(n, normChannel) &&
+      isChannelRecipient(n, userId, userRole) &&
+      !isNotificationReadByUser(n, userId)
   ).length;
+}
+
+export function getChannelNotificationsForAdmin(userId, channel) {
+  return getChannelNotificationsForUser(userId, 'admin', channel);
+}
+
+export function getChannelUnreadCountForAdmin(userId, channel) {
+  return getChannelUnreadCountForUser(userId, 'admin', channel);
 }
 
 export function createChannelNotification({
@@ -214,6 +251,7 @@ export function createChannelNotification({
   senderRole = 'employee',
   recipientId = null,
   recipientName = 'Admin',
+  recipientRole = '',
   ticketId = null,
   ticketNumber = null,
   ticketSubject = '',
@@ -233,6 +271,18 @@ export function createChannelNotification({
     allUsers.find((u) => String(u.id) === String(senderId))?.name ||
     'Team Member';
 
+  const matchedRecipient = recipientId
+    ? allUsers.find((u) => String(u.id) === String(recipientId))
+    : null;
+  const isAdminSender = String(senderRole || '').trim().toLowerCase() === 'admin';
+  const safeRecipientId =
+    !isAdminSender && matchedRecipient && String(matchedRecipient.role || '').toLowerCase() !== 'admin'
+      ? null
+      : recipientId || null;
+  const resolvedRecipientRole =
+    String(recipientRole || '').trim().toLowerCase() ||
+    String(matchedRecipient?.role || 'admin').trim().toLowerCase();
+
   const cleanTitle =
     String(title || '').trim() ||
     (normChannel === 'whatsapp'
@@ -245,9 +295,9 @@ export function createChannelNotification({
     id: `notif_${normChannel}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     type: `${normChannel}_notification`,
     channel: normChannel,
-    recipientRole: 'admin',
-    recipientId: recipientId || null,
-    recipientName: recipientName || 'Admin',
+    recipientRole: isAdminSender ? resolvedRecipientRole || 'admin' : 'admin',
+    recipientId: safeRecipientId,
+    recipientName: recipientName || matchedRecipient?.name || 'Admin',
     senderId: senderId || null,
     senderName: resolvedSenderName,
     senderRole: senderRole || 'employee',
@@ -476,7 +526,7 @@ export function markAllNotificationsRead(userId, userRole = 'employee', channel 
 
     const isRecipient =
       normChannel === 'whatsapp' || normChannel === 'email'
-        ? normRole === 'admin'
+        ? isChannelRecipient(n, userId, userRole)
         : isUserRecipient(n, userId, userRole);
 
     if (isRecipient) {

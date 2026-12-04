@@ -2,8 +2,10 @@ import express from 'express';
 import {
   getNotificationsForUser,
   getUnreadCountForUser,
-  getChannelNotificationsForAdmin,
-  getChannelUnreadCountForAdmin,
+  getChannelNotificationsForUser,
+  getChannelUnreadCountForUser,
+  isChannelNotification,
+  isChannelRecipient,
   createChannelNotification,
   findNotificationById,
   isUserRecipient,
@@ -23,22 +25,13 @@ router.get('/', authenticate, (req, res) => {
   try {
     const userId = req.user.id;
     const userRole = req.user.role || 'employee';
-    const isAdminUser = String(userRole).toLowerCase() === 'admin';
     const notifications = getNotificationsForUser(userId, userRole);
     const unreadCount = getUnreadCountForUser(userId, userRole);
 
-    const whatsappNotifications = isAdminUser
-      ? getChannelNotificationsForAdmin(userId, 'whatsapp')
-      : [];
-    const whatsappUnreadCount = isAdminUser
-      ? getChannelUnreadCountForAdmin(userId, 'whatsapp')
-      : 0;
-    const emailNotifications = isAdminUser
-      ? getChannelNotificationsForAdmin(userId, 'email')
-      : [];
-    const emailUnreadCount = isAdminUser
-      ? getChannelUnreadCountForAdmin(userId, 'email')
-      : 0;
+    const whatsappNotifications = getChannelNotificationsForUser(userId, userRole, 'whatsapp');
+    const whatsappUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'whatsapp');
+    const emailNotifications = getChannelNotificationsForUser(userId, userRole, 'email');
+    const emailUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'email');
 
     return res.json({
       notifications,
@@ -54,7 +47,7 @@ router.get('/', authenticate, (req, res) => {
   }
 });
 
-// POST /api/notifications/channel - Log a WhatsApp or Email notification for Admin
+// POST /api/notifications/channel - Log a WhatsApp or Email notification
 router.post('/channel', authenticate, (req, res) => {
   try {
     const {
@@ -68,11 +61,18 @@ router.post('/channel', authenticate, (req, res) => {
       clientName = '',
       recipientId = null,
       recipientName = 'Admin',
+      recipientRole = '',
     } = req.body || {};
 
     const normChannel = String(channel || '').trim().toLowerCase();
     if (normChannel !== 'whatsapp' && normChannel !== 'email') {
       return res.status(400).json({ error: 'Valid channel ("whatsapp" or "email") is required.' });
+    }
+
+    const isAdminSender = String(req.user.role || '').toLowerCase() === 'admin';
+    const targetRole = String(recipientRole || '').trim().toLowerCase();
+    if (!isAdminSender && targetRole && targetRole !== 'admin') {
+      return res.status(403).json({ error: 'Admin access required to notify other users via channel.' });
     }
 
     const notification = createChannelNotification({
@@ -82,6 +82,7 @@ router.post('/channel', authenticate, (req, res) => {
       senderRole: req.user.role || 'employee',
       recipientId,
       recipientName: String(recipientName || 'Admin').slice(0, 100),
+      recipientRole: isAdminSender ? targetRole : 'admin',
       ticketId,
       ticketNumber,
       ticketSubject: String(ticketSubject || '').slice(0, 200),
@@ -204,14 +205,22 @@ router.patch('/:id/read', authenticate, (req, res) => {
       return res.status(404).json({ error: 'Notification not found.' });
     }
 
-    if (!isAdminUser && !isUserRecipient(existing, userId, userRole)) {
+    const isChNotif =
+      isChannelNotification(existing, 'whatsapp') || isChannelNotification(existing, 'email');
+    const canAccess = isAdminUser
+      ? true
+      : isChNotif
+      ? isChannelRecipient(existing, userId, userRole)
+      : isUserRecipient(existing, userId, userRole);
+
+    if (!canAccess) {
       return res.status(403).json({ error: 'Access denied for this notification.' });
     }
 
     const updated = markNotificationRead(notificationId, userId);
     const unreadCount = getUnreadCountForUser(userId, userRole);
-    const whatsappUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'whatsapp') : 0;
-    const emailUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'email') : 0;
+    const whatsappUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'whatsapp');
+    const emailUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'email');
 
     return res.json({
       success: true,
@@ -231,21 +240,16 @@ router.post('/mark-all-read', authenticate, (req, res) => {
   try {
     const userId = req.user.id;
     const userRole = req.user.role || 'employee';
-    const isAdminUser = String(userRole).toLowerCase() === 'admin';
     const rawChannel = req.body?.channel || req.query?.channel || null;
     const channel =
       rawChannel && ['whatsapp', 'email'].includes(String(rawChannel).toLowerCase())
         ? String(rawChannel).toLowerCase()
         : null;
 
-    if (channel && !isAdminUser) {
-      return res.status(403).json({ error: 'Admin access required for channel notifications.' });
-    }
-
     const count = markAllNotificationsRead(userId, userRole, channel);
     const unreadCount = getUnreadCountForUser(userId, userRole);
-    const whatsappUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'whatsapp') : 0;
-    const emailUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'email') : 0;
+    const whatsappUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'whatsapp');
+    const emailUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'email');
 
     return res.json({
       success: true,
@@ -265,7 +269,6 @@ router.delete('/:id', authenticate, (req, res) => {
   try {
     const userId = req.user.id;
     const userRole = req.user.role || 'employee';
-    const isAdminUser = String(userRole).toLowerCase() === 'admin';
     const notificationId = req.params.id;
 
     const result = deleteNotification(notificationId, userId, userRole);
@@ -277,8 +280,8 @@ router.delete('/:id', authenticate, (req, res) => {
     }
 
     const unreadCount = getUnreadCountForUser(userId, userRole);
-    const whatsappUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'whatsapp') : 0;
-    const emailUnreadCount = isAdminUser ? getChannelUnreadCountForAdmin(userId, 'email') : 0;
+    const whatsappUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'whatsapp');
+    const emailUnreadCount = getChannelUnreadCountForUser(userId, userRole, 'email');
 
     return res.json({
       success: true,

@@ -52,7 +52,6 @@ const STATUS_STAT_CONFIG = {
   total: {
     key: 'total',
     title: 'All Statuses',
-    description: 'Complete list of configured Ticket, Client, and Employee statuses.',
     color: '#4f46e5',
     pillBg: '#eef2ff',
     pillColor: '#4338ca',
@@ -61,7 +60,6 @@ const STATUS_STAT_CONFIG = {
   ticket: {
     key: 'ticket',
     title: 'Ticket Statuses',
-    description: 'Statuses available across Dashboard, Raise Ticket, and Ticket Management.',
     color: '#2563eb',
     pillBg: '#eff6ff',
     pillColor: '#1d4ed8',
@@ -70,7 +68,6 @@ const STATUS_STAT_CONFIG = {
   client: {
     key: 'client',
     title: 'Client Statuses',
-    description: 'Statuses used for client profiles, billing states, and filters.',
     color: '#059669',
     pillBg: '#ecfdf5',
     pillColor: '#047857',
@@ -79,7 +76,6 @@ const STATUS_STAT_CONFIG = {
   employee: {
     key: 'employee',
     title: 'Employee Statuses',
-    description: 'Statuses controlling staff access and directory state.',
     color: '#d97706',
     pillBg: '#fffbeb',
     pillColor: '#b45309',

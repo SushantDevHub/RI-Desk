@@ -640,3 +640,117 @@ export function validateCatalogMasterForm({ name, description }, entityLabel = '
 
   return errors;
 }
+
+export function validateWhatsAppSettingsForm({ requestType, apiUrl, requireUrl = true }) {
+  const errors = {};
+  const normType = String(requestType || 'GET').trim().toUpperCase();
+  const trimmedUrl = String(apiUrl || '').trim();
+
+  if (normType !== 'GET' && normType !== 'POST') {
+    errors.requestType = 'Request Type must be GET or POST.';
+  }
+
+  if (requireUrl && !trimmedUrl) {
+    errors.apiUrl = 'API URL is required.';
+  } else if (trimmedUrl.length > 1000) {
+    errors.apiUrl = 'API URL cannot exceed 1000 characters.';
+  } else if (trimmedUrl) {
+    const substituted = trimmedUrl
+      .replaceAll('[MOBILE_NO]', '9999999999')
+      .replaceAll('[CONTENT]', 'test');
+    try {
+      const parsed = new URL(substituted);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        errors.apiUrl = 'API URL must start with http:// or https://.';
+      }
+    } catch {
+      errors.apiUrl = 'Please enter a valid http:// or https:// API URL.';
+    }
+  }
+
+  return errors;
+}
+
+export function validateWhatsAppNotificationFormat({ notificationFormat }) {
+  const errors = {};
+  const trimmed = String(notificationFormat ?? '').trim();
+
+  if (!trimmed) {
+    errors.notificationFormat = 'Notification message is required.';
+  } else if (trimmed.length < 3) {
+    errors.notificationFormat = 'Notification message must be at least 3 characters.';
+  } else if (trimmed.length > 165) {
+    errors.notificationFormat = 'Notification message cannot exceed 165 characters.';
+  }
+
+  return errors;
+}
+
+export function validateEmailSettingsForm({
+  provider,
+  host,
+  port,
+  username,
+  password,
+  encryption,
+  hasSavedPassword = false,
+}) {
+  const errors = {};
+  const allowedProviders = ['SMTP'];
+  const allowedEncryptions = ['SSL', 'TLS'];
+
+  const trimmedProvider = String(provider || 'SMTP').trim();
+  const trimmedHost = String(host || '').trim();
+  const trimmedPort = String(port ?? '').trim();
+  const trimmedUser = String(username || '').trim();
+  const rawPassword = String(password ?? '');
+  const trimmedEnc = String(encryption || 'SSL').trim().toUpperCase();
+
+  if (!allowedProviders.some((p) => p.toLowerCase() === trimmedProvider.toLowerCase())) {
+    errors.provider = 'Please select a valid Email Provider.';
+  }
+
+  if (!trimmedHost) {
+    errors.host = 'SMTP Host is required.';
+  } else if (trimmedHost.length > 255) {
+    errors.host = 'SMTP Host cannot exceed 255 characters.';
+  } else if (/\s/.test(trimmedHost)) {
+    errors.host = 'SMTP Host cannot contain spaces.';
+  }
+
+  if (!trimmedPort) {
+    errors.port = 'SMTP Port is required.';
+  } else {
+    const portNum = Number(trimmedPort);
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      errors.port = 'Port must be a number between 1 and 65535.';
+    }
+  }
+
+  if (!trimmedUser) {
+    errors.username = 'Email Username is required.';
+  } else if (trimmedUser.length > 255) {
+    errors.username = 'Username cannot exceed 255 characters.';
+  }
+
+  if (!rawPassword && !hasSavedPassword) {
+    errors.password = 'Email Password is required.';
+  } else if (rawPassword.length > 500) {
+    errors.password = 'Password cannot exceed 500 characters.';
+  }
+
+  if (!allowedEncryptions.includes(trimmedEnc)) {
+    errors.encryption = 'Encryption must be SSL or TLS.';
+  }
+
+  return errors;
+}
+
+export function validateEmailNotificationFormat({ notificationSubject, notificationFormat }) {
+  const errors = validateWhatsAppNotificationFormat({ notificationFormat });
+  const trimmedSubj = String(notificationSubject ?? '').trim();
+  if (trimmedSubj.length > 255) {
+    errors.notificationSubject = 'Subject cannot exceed 255 characters.';
+  }
+  return errors;
+}
