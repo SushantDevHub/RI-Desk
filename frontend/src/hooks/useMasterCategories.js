@@ -1,36 +1,23 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getActiveCategories } from '../api/categoryApi.js';
-import {
-  CATEGORIES,
-  isTransactionCategory,
-  getCategoryProviderType,
-} from '../modules/raise-ticket/fieldConfig.js';
-
-const FALLBACK_CATEGORIES = CATEGORIES.map((name, idx) => ({
-  id: idx + 1,
-  name,
-  isTransaction: isTransactionCategory(name),
-  providerType: getCategoryProviderType(name) || '',
-  status: 'active',
-}));
 
 /**
- * Shared hook providing active Category Master entries synced with /api/categories.
- * Falls back gracefully to static fieldConfig defaults if offline.
+ * Shared hook providing active Category Master entries dynamically synced with /api/categories.
+ * Displays only records configured by Admin in Masters.
  */
 export function useMasterCategories() {
-  const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
+  const [categories, setCategories] = useState([]);
   const [loadedFromApi, setLoadedFromApi] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const list = await getActiveCategories();
-      if (Array.isArray(list) && list.length > 0) {
+      if (Array.isArray(list)) {
         setCategories(list);
         setLoadedFromApi(true);
       }
     } catch {
-      // Keep fallback categories cleanly when offline
+      // Keep current API-fetched categories on transient network error
     }
   }, []);
 

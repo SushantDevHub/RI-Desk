@@ -346,21 +346,20 @@ function cleanAndDeduplicateLogs(rawLogs = []) {
 }
 
 export default function TicketLogsDialog({ ticket, onClose }) {
-  if (!ticket) return null;
-
   const [currentTicket, setCurrentTicket] = useState(ticket);
-  const [logs, setLogs] = useState(() => {
-    return synthesizeTicketLogs(ticket);
-  });
+  const [logs, setLogs] = useState(() => (ticket ? synthesizeTicketLogs(ticket) : []));
   const [loading, setLoading] = useState(false);
+  const [showDescription, setShowDescription] = useState(false);
 
   useEffect(() => {
     setCurrentTicket(ticket);
-    setLogs(synthesizeTicketLogs(ticket));
+    setLogs(ticket ? synthesizeTicketLogs(ticket) : []);
+    setShowDescription(false);
   }, [ticket]);
 
   // Fetch freshest logs from server with fast live-sync & polling
   useEffect(() => {
+    if (!ticket?.id) return undefined;
     let isMounted = true;
     let inFlight = false;
     let lastPayloadText = '';
@@ -441,7 +440,9 @@ export default function TicketLogsDialog({ ticket, onClose }) {
       window.removeEventListener('tickets-updated', handleFastSync);
       window.removeEventListener('storage', handleStorageSync);
     };
-  }, [ticket.id]);
+  }, [ticket?.id]);
+
+  if (!ticket || !currentTicket) return null;
 
   // Current ticket values
   const currentPriority = String(currentTicket.priority || 'medium').toLowerCase();
@@ -477,29 +478,59 @@ export default function TicketLogsDialog({ ticket, onClose }) {
         {/* Header */}
         <div className="ticket-log-header">
           <div className="ticket-log-header-left">
-            <div className="ticket-log-badge-icon">
-              <span className="ticket-log-l-symbol">L</span>
-            </div>
             <div>
               <h2 id="ticket-log-title" className="ticket-log-title">
                 Ticket Logs — <span className="ticket-log-id">{currentTicket.id}</span>
               </h2>
               <p className="ticket-log-sub">
                 {currentTicket.category ? capitalize(currentTicket.category) : 'Ticket history'}
-                {(currentTicket.client || currentTicket.customer)
-                  ? ` • Client: ${currentTicket.client || currentTicket.customer}`
-                  : ''}
+                {(currentTicket.client || currentTicket.customer) && (
+                  <>
+                    {' • Client: '}
+                    <span className="ticket-log-client-name">
+                      {currentTicket.client || currentTicket.customer}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            className="ticket-log-close-btn"
-            onClick={onClose}
-            aria-label="Close ticket logs"
-          >
-            ×
-          </button>
+          <div className="ticket-log-header-actions">
+            <button
+              type="button"
+              className={`ticket-log-desc-toggle-btn ${showDescription ? 'is-active' : ''}`}
+              onClick={() => setShowDescription((prev) => !prev)}
+              title={showDescription ? 'Hide description' : 'View description'}
+              aria-label={showDescription ? 'Hide ticket description' : 'View ticket description'}
+              aria-expanded={showDescription}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="16" y1="13" x2="8" y2="13" />
+                <line x1="16" y1="17" x2="8" y2="17" />
+                <line x1="10" y1="9" x2="8" y2="9" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="ticket-log-close-btn"
+              onClick={onClose}
+              aria-label="Close ticket logs"
+            >
+              ×
+            </button>
+          </div>
         </div>
 
         {/* Current State Summary Cards */}
@@ -562,41 +593,54 @@ export default function TicketLogsDialog({ ticket, onClose }) {
           </div>
         </div>
 
-        {/* Card of Description */}
-        <div className="ticket-log-desc-card">
-          <div className="ticket-log-desc-card-top">
-            <div className="ticket-log-desc-card-heading">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-                <line x1="10" y1="9" x2="8" y2="9" />
-              </svg>
-              <span>Description</span>
+        {/* Card of Description (shown on demand via header icon) */}
+        {showDescription && (
+          <div className="ticket-log-desc-card">
+            <div className="ticket-log-desc-card-top">
+              <div className="ticket-log-desc-card-heading">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                  <line x1="10" y1="9" x2="8" y2="9" />
+                </svg>
+                <span>Description</span>
+              </div>
+              <div className="ticket-log-desc-card-actions">
+                {currentTicket.category && (
+                  <span className="ticket-log-desc-category-pill">
+                    Category: {capitalize(currentTicket.category)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="ticket-log-desc-close-btn"
+                  onClick={() => setShowDescription(false)}
+                  title="Hide description"
+                  aria-label="Hide description"
+                >
+                  ×
+                </button>
+              </div>
             </div>
-            {currentTicket.category && (
-              <span className="ticket-log-desc-category-pill">
-                Category: {capitalize(currentTicket.category)}
-              </span>
-            )}
+            <div className="ticket-log-desc-card-body">
+              <p className="ticket-log-desc-card-text">
+                {currentTicket.description || 'No description provided.'}
+              </p>
+            </div>
           </div>
-          <div className="ticket-log-desc-card-body">
-            <p className="ticket-log-desc-card-text">
-              {currentTicket.description || 'No description provided.'}
-            </p>
-          </div>
-        </div>
+        )}
 
         {/* Log Entries Timeline */}
         <div className="ticket-log-body">

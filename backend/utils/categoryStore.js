@@ -15,92 +15,6 @@ export const VALID_PROVIDER_TYPES = new Set([
   'electricity',
 ]);
 
-const DEFAULT_CATEGORIES_SEED = [
-  {
-    id: 1,
-    name: 'Mobile Recharge',
-    description: 'Prepaid & postpaid mobile recharge issues and operator failures',
-    isTransaction: true,
-    providerType: 'mobile',
-    status: 'active',
-    sortOrder: 1,
-  },
-  {
-    id: 2,
-    name: 'DTH Recharge',
-    description: 'DTH subscription and dish recharge issues',
-    isTransaction: true,
-    providerType: 'dth',
-    status: 'active',
-    sortOrder: 2,
-  },
-  {
-    id: 3,
-    name: 'Gateway / Payment',
-    description: 'Payment gateway, UPI, and settlement inquiries',
-    isTransaction: true,
-    providerType: 'payment',
-    status: 'active',
-    sortOrder: 3,
-  },
-  {
-    id: 4,
-    name: 'Electricity Bill',
-    description: 'Electricity utility bill payments and receipt issues',
-    isTransaction: true,
-    providerType: 'electricity',
-    status: 'active',
-    sortOrder: 4,
-  },
-  {
-    id: 5,
-    name: 'Wallet',
-    description: 'Wallet balance, top-up, and ledger disputes',
-    isTransaction: true,
-    providerType: '',
-    status: 'active',
-    sortOrder: 5,
-  },
-  {
-    id: 6,
-    name: 'Technical Issue',
-    description: 'API errors, portal bugs, and technical support requests',
-    isTransaction: false,
-    providerType: '',
-    status: 'active',
-    sortOrder: 6,
-  },
-  {
-    id: 7,
-    name: 'Fastag',
-    description: 'FASTag recharge and toll deduction issues',
-    isTransaction: true,
-    providerType: '',
-    status: 'active',
-    sortOrder: 7,
-  },
-  {
-    id: 8,
-    name: 'Account & Profile',
-    description: 'KYC, credentials, and client account updates',
-    isTransaction: false,
-    providerType: '',
-    status: 'active',
-    sortOrder: 8,
-  },
-  {
-    id: 9,
-    name: 'Other',
-    description: 'General queries not covered by specific categories',
-    isTransaction: false,
-    providerType: '',
-    status: 'active',
-    sortOrder: 9,
-  },
-];
-
-let seedPromise = null;
-
 export function slugifyCategoryName(name = '') {
   return String(name || '')
     .trim()
@@ -110,29 +24,17 @@ export function slugifyCategoryName(name = '') {
     .slice(0, 120);
 }
 
-function buildSeedRecords() {
-  const now = new Date().toISOString();
-  return DEFAULT_CATEGORIES_SEED.map((item) => ({
-    ...item,
-    slug: slugifyCategoryName(item.name),
-    createdBy: 'System',
-    createdAt: now,
-    updatedAt: now,
-  }));
-}
-
-function ensureJsonSeeded() {
+function ensureJsonFile() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   if (!fs.existsSync(CATEGORIES_FILE)) {
-    const seeded = buildSeedRecords();
-    fs.writeFileSync(CATEGORIES_FILE, JSON.stringify(seeded, null, 2));
+    fs.writeFileSync(CATEGORIES_FILE, '[]');
   }
 }
 
 function readJsonCategories() {
-  ensureJsonSeeded();
+  ensureJsonFile();
   try {
     const raw = fs.readFileSync(CATEGORIES_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
@@ -164,55 +66,15 @@ function mapCategoryRow(row) {
     providerType: VALID_PROVIDER_TYPES.has(row.providerType) ? row.providerType : '',
     status: row.status === 'inactive' ? 'inactive' : 'active',
     sortOrder: Number.isFinite(Number(row.sortOrder)) ? Number(row.sortOrder) : 0,
-    createdBy: row.createdBy || 'System',
+    createdBy: row.createdBy || 'Admin',
     createdAt: row.createdAt || new Date().toISOString(),
     updatedAt: row.updatedAt || new Date().toISOString(),
   };
 }
 
-async function ensureMySqlSeeded(pool) {
-  if (seedPromise) return seedPromise;
-  seedPromise = (async () => {
-    const [countRows] = await pool.query('SELECT COUNT(*) AS cnt FROM master_categories');
-    const count = Number(countRows?.[0]?.cnt || 0);
-    if (count > 0) return;
-
-    const jsonHasFile = fs.existsSync(CATEGORIES_FILE);
-    const seedItems = jsonHasFile ? readJsonCategories() : buildSeedRecords();
-    if (!jsonHasFile) {
-      writeJsonCategories(seedItems);
-    }
-
-    for (const item of seedItems) {
-      await pool.execute(
-        `INSERT IGNORE INTO master_categories
-          (id, name, slug, description, isTransaction, providerType, status, sortOrder, createdBy, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          Number(item.id),
-          String(item.name || '').trim(),
-          String(item.slug || slugifyCategoryName(item.name || '')),
-          String(item.description || ''),
-          item.isTransaction ? 1 : 0,
-          VALID_PROVIDER_TYPES.has(item.providerType) ? item.providerType : '',
-          item.status === 'inactive' ? 'inactive' : 'active',
-          Number(item.sortOrder) || 0,
-          String(item.createdBy || 'System'),
-          String(item.createdAt || new Date().toISOString()),
-          String(item.updatedAt || new Date().toISOString()),
-        ]
-      );
-    }
-  })().finally(() => {
-    seedPromise = null;
-  });
-  return seedPromise;
-}
-
 export async function getAllCategories() {
   const pool = getPool();
   if (pool) {
-    await ensureMySqlSeeded(pool);
     const [rows] = await pool.query(
       'SELECT * FROM master_categories ORDER BY sortOrder ASC, id ASC'
     );
@@ -232,7 +94,6 @@ export async function findCategoryById(id) {
 
   const pool = getPool();
   if (pool) {
-    await ensureMySqlSeeded(pool);
     const [rows] = await pool.execute(
       'SELECT * FROM master_categories WHERE id = ? LIMIT 1',
       [numericId]
@@ -282,7 +143,6 @@ export async function addCategory(payload) {
 
   const pool = getPool();
   if (pool) {
-    await ensureMySqlSeeded(pool);
     await pool.execute(
       `INSERT INTO master_categories
         (id, name, slug, description, isTransaction, providerType, status, sortOrder, createdBy, createdAt, updatedAt)

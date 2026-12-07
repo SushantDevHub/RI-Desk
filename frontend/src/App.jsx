@@ -4,6 +4,7 @@ import {
   Route,
   Navigate,
   useNavigate,
+  useLocation,
 } from 'react-router-dom';
 import LoginPage from './components/LoginPage.jsx';
 
@@ -19,8 +20,16 @@ import {
 import { API_BASE } from './config/api.js';
 import { preloadLoginBackgrounds } from './config/loginAssets.js';
 
+function getSafeRedirectTarget(from) {
+  const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
+  if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname.startsWith('/login')) {
+    return '/dashboard';
+  }
+  return `${pathname}${from.search || ''}${from.hash || ''}`;
+}
+
 // Login route wrapper
-function LoginRoute({ onSuccess }) {
+function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,8 +56,8 @@ function LoginRoute({ onSuccess }) {
       // Save logged-in user including role
       onSuccess(data.user);
 
-      // Go to dashboard
-      navigate('/dashboard', { replace: true });
+      // Go to intended destination (or dashboard by default)
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -68,6 +77,8 @@ function LoginRoute({ onSuccess }) {
 
 // Root app
 export default function App() {
+  const location = useLocation();
+  const postLoginRedirect = getSafeRedirectTarget(location.state?.from);
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const locationRequestedRef = useRef(false);
@@ -180,9 +191,12 @@ export default function App() {
           path="/login"
           element={
             user ? (
-              <Navigate to="/dashboard" replace />
+              <Navigate to={postLoginRedirect} replace />
             ) : (
-              <LoginRoute onSuccess={setUser} />
+              <LoginRoute
+                onSuccess={setUser}
+                redirectTo={postLoginRedirect}
+              />
             )
           }
         />
@@ -197,7 +211,7 @@ export default function App() {
                 onLogout={handleLogout}
               />
             ) : (
-              <Navigate to="/login" replace />
+              <Navigate to="/login" replace state={{ from: location }} />
             )
           }
         />

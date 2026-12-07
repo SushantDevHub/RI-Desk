@@ -33,7 +33,18 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    if (masterCategories.length === 0) return;
+    if (masterCategories.length === 0) {
+      if (formData.category) {
+        setFormData((prev) => ({
+          ...prev,
+          category: '',
+          provider: '',
+          customProvider: '',
+          operator: '',
+        }));
+      }
+      return;
+    }
     const exists = masterCategories.some(
       (c) => c.name.toLowerCase() === String(formData.category || '').trim().toLowerCase()
     );
@@ -626,13 +637,17 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
             className={`rt-select ${fieldErrors.category ? 'rt-input-error' : ''}`}
             value={formData.category}
             onChange={handleCategoryChange}
-            disabled={loading}
+            disabled={loading || masterCategories.length === 0}
           >
-            {masterCategories.map((cat) => (
-              <option key={cat.name} value={cat.name}>
-                {cat.name}
-              </option>
-            ))}
+            {masterCategories.length === 0 ? (
+              <option value="">No categories available</option>
+            ) : (
+              masterCategories.map((cat) => (
+                <option key={cat.name} value={cat.name}>
+                  {cat.name}
+                </option>
+              ))
+            )}
           </select>
           {fieldErrors.category && (
             <span className="rt-field-err-text">{fieldErrors.category}</span>

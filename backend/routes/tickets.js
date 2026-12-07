@@ -16,6 +16,7 @@ import { isSafeScreenshotDataUrl } from '../modules/tickets/ticketValidation.js'
 import {
   isValidEntityStatusValue,
   getEntityStatusLabel,
+  getStatusesByEntity,
   slugifyStatusValue,
 } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
@@ -359,7 +360,7 @@ router.get('/employees', authenticate, async (req, res) => {
   try {
     const users = await getAllUsers();
     const employees = users
-      .filter((user) => user.role === 'employee')
+      .filter((user) => String(user.role || '').trim().toLowerCase() === 'employee')
       .map((user) => ({
         id: user.id,
         name: user.name,
@@ -442,7 +443,7 @@ router.post('/', authenticate, async (req, res) => {
     }
 
     // Validate category (up to 75 characters)
-    const cleanedCategory = String(category || 'recharge').trim();
+    const cleanedCategory = String(category || '').trim();
     if (!cleanedCategory) {
       return res.status(400).json({
         error: 'Category is required.',
@@ -461,11 +462,21 @@ router.post('/', authenticate, async (req, res) => {
       });
     }
 
-    // Validate status against Status Master (or fallback core statuses)
-    const normalizedCreateStatus = slugifyStatusValue(status || 'open');
-    if (!(await isValidEntityStatusValue('ticket', normalizedCreateStatus))) {
+    // Validate status against Status Master (defaulting cleanly to first active Status Master entry)
+    const activeTicketStatuses = await getStatusesByEntity('ticket', { includeInactive: false });
+    const rawRequestedStatus = String(status || '').trim();
+    const normalizedCreateStatus = slugifyStatusValue(
+      rawRequestedStatus || activeTicketStatuses[0]?.value || 'open'
+    );
+    if (activeTicketStatuses.length > 0) {
+      if (!(await isValidEntityStatusValue('ticket', normalizedCreateStatus))) {
+        return res.status(400).json({
+          error: 'Invalid status.',
+        });
+      }
+    } else if (rawRequestedStatus && rawRequestedStatus.toLowerCase() !== 'open') {
       return res.status(400).json({
-        error: 'Invalid status.',
+        error: 'No active ticket statuses configured in Masters.',
       });
     }
 
@@ -826,9 +837,6 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
 
     if (!existing) {
       return res.status(404).json({ error: 'Ticket not found.' });
-    }
-    if (!(await isValidEntityStatusValue('ticket', normalizedPutStatus, existing.status))) {
-      return res.status(400).json({ error: 'Invalid status.' });
     }
 
     if (existing.status === 'resolved') {

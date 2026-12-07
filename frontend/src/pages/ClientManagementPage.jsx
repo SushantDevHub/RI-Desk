@@ -16,7 +16,6 @@ import {
   firstErrorMessage,
   extractClientState,
   toggleSelectionItem,
-  CLIENT_STATUS_OPTIONS,
   normalizeClientStatus,
   getClientStatusLabel,
   INDIA_STATES,
@@ -212,8 +211,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
   // Form state
   const [form, setForm] = useState(EMPTY_FORM);
-  const [customFeatureInput, setCustomFeatureInput] = useState('');
-  const [showCustomFeature, setShowCustomFeature] = useState(false);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -306,10 +303,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
     setEditingClient(null);
     setForm({
       ...EMPTY_FORM,
+      status: clientStatuses[0]?.value || 'active',
       registrationDate: getTodayDateInput(),
     });
-    setCustomFeatureInput('');
-    setShowCustomFeature(false);
     setFormError('');
     setFieldErrors({});
     setDialogOpen(true);
@@ -351,8 +347,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
       status: normalizeClientStatus(client.status),
     });
 
-    setCustomFeatureInput('');
-    setShowCustomFeature(false);
     setFormError('');
     setFieldErrors({});
     setDialogOpen(true);
@@ -406,20 +400,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
         (item) => item !== valueToRemove
       ),
     }));
-  }
-
-  function handleAddCustomFeature(e) {
-    if (e) e.preventDefault();
-    const trimmed = customFeatureInput.trim();
-    if (!trimmed) return;
-    if (!form.features.includes(trimmed)) {
-      setForm((prev) => ({
-        ...prev,
-        features: [...prev.features, trimmed],
-      }));
-    }
-    setCustomFeatureInput('');
-    setShowCustomFeature(false);
   }
 
   async function handleSaveClient(e) {
@@ -808,18 +788,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
     return Array.from(set).sort();
   }, [clients]);
 
-  // Catalogs across active clients + Masters catalog for filter dropdowns
-  const allUsedServices = useMemo(() => {
-    const set = new Set(serviceNames);
-    activeClientServices.forEach((s) => set.add(s));
-    return Array.from(set).sort();
-  }, [serviceNames, activeClientServices]);
-
-  const allUsedFeatures = useMemo(() => {
-    const set = new Set(featureNames);
-    activeClientFeatures.forEach((f) => set.add(f));
-    return Array.from(set).filter(Boolean).sort();
-  }, [featureNames, activeClientFeatures]);
+  // Masters catalog lists for filter dropdowns (single source of truth)
+  const allUsedServices = useMemo(() => [...serviceNames].sort(), [serviceNames]);
+  const allUsedFeatures = useMemo(() => [...featureNames].sort(), [featureNames]);
 
   // Statistics
   const totalRevenue = useMemo(() => {
@@ -1244,7 +1215,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
             aria-label="Filter by status"
           >
             <option value="all">All Statuses</option>
-            {(clientStatuses.length > 0 ? clientStatuses : CLIENT_STATUS_OPTIONS).map((opt) => (
+            {clientStatuses.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label} Only
               </option>
@@ -1582,14 +1553,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
                         {(() => {
                           const clientStatus = normalizeClientStatus(client.status);
                           const builtInClientClasses = new Set(['active', 'inactive', 'suspended', 'terminated']);
-                          const baseOptions = clientStatuses.length > 0 ? clientStatuses : CLIENT_STATUS_OPTIONS;
+                          const baseOptions = clientStatuses;
                           const rowOptions = baseOptions.some((opt) => opt.value === clientStatus)
                             ? baseOptions
                             : [
                                 ...baseOptions,
                                 {
                                   value: clientStatus,
-                                  label: getMasterClientStatusLabel('client', clientStatus) || getClientStatusLabel(clientStatus),
+                                  label:
+                                    getMasterClientStatusLabel('client', clientStatus) ||
+                                    getClientStatusLabel(clientStatus, clientStatuses),
                                 },
                               ];
                           const customColor = !builtInClientClasses.has(clientStatus)
@@ -2096,21 +2069,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   )}
                 </div>
 
-                {/* ── Features Multi-Select (WhatsApp, Email, Custom) ── */}
+                {/* ── Features Multi-Select (Features Master) ── */}
                 <div className="client-form-field">
-                  <div className="client-label-with-action">
-                    <label htmlFor="client-features-select">Features</label>
-                    {!showCustomFeature && (
-                      <button
-                        type="button"
-                        className="client-same-mobile-btn"
-                        onClick={() => setShowCustomFeature(true)}
-                        title="Add a custom feature"
-                      >
-                        + Add Custom
-                      </button>
-                    )}
-                  </div>
+                  <label htmlFor="client-features-select">Features</label>
                   <MultiSelectDropdown
                     id="client-features-select"
                     options={featureNames}
@@ -2122,49 +2083,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     pillClass="pill-feature"
                     pillDot="✓"
                     itemLabel="feature"
-                    customActionLabel="+ Custom Feature..."
-                    onCustomAction={() => setShowCustomFeature(true)}
                   />
                 </div>
               </div>
-
-              {/* Custom Feature Input Bar (when toggled or selected) */}
-              {showCustomFeature && (
-                <div className="client-custom-tag-bar">
-                  <input
-                    type="text"
-                    placeholder="Type custom feature (e.g. Webhook, CRM Sync, IVR)..."
-                    value={customFeatureInput}
-                    onChange={(e) => setCustomFeatureInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCustomFeature();
-                      }
-                    }}
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    className="client-add-tag-btn btn-feature-add"
-                    onClick={handleAddCustomFeature}
-                    disabled={!customFeatureInput.trim()}
-                  >
-                    + Add Feature
-                  </button>
-                  <button
-                    type="button"
-                    className="client-modal-cancel-btn"
-                    style={{ padding: '0 12px', minHeight: 35, height: 35, fontSize: 12 }}
-                    onClick={() => {
-                      setShowCustomFeature(false);
-                      setCustomFeatureInput('');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
 
               {/* Form Actions */}
               <div className="client-modal-actions ticket-dialog-actions">

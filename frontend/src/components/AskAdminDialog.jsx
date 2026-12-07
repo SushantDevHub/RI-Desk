@@ -2,23 +2,33 @@ import { useState, useEffect } from 'react';
 import { getToken } from '../api/authApi.js';
 import { sendChannelNotification } from '../api/notificationApi.js';
 import { API_BASE } from '../config/api.js';
+import {
+  getDefaultDeskLink,
+  buildAskWhatsAppMessage,
+  buildAskEmailBody,
+  resolveCurrentUserName,
+} from '../utils/askMessage.js';
 import './AskAdminDialog.css';
 
 const API = API_BASE;
 
 export default function AskAdminDialog({ ticket, currentUser, onClose }) {
-  if (!ticket) return null;
-
   const [admin, setAdmin] = useState({
     name: 'Admin User',
     email: 'admin@ridesk.com',
     mobileNumber: '9876543210',
   });
   const [employeeDoubt, setEmployeeDoubt] = useState('');
+  const [deskLink, setDeskLink] = useState(() => getDefaultDeskLink(ticket));
   const [loadingAdmin, setLoadingAdmin] = useState(true);
+
+  useEffect(() => {
+    setDeskLink(getDefaultDeskLink(ticket));
+  }, [ticket?.id, ticket?.ticketNumber]);
 
   // Fetch admin contact details from API
   useEffect(() => {
+    if (!ticket) return undefined;
     let isMounted = true;
     async function loadAdminContact() {
       try {
@@ -44,75 +54,31 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [ticket]);
 
-  let employeeName = currentUser?.name;
-  if (!employeeName) {
-    try {
-      const token = getToken();
-      if (token) {
-        const payload = token.split('.')[1];
-        if (payload) {
-          const decoded = JSON.parse(
-            atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
-          );
-          employeeName = decoded.name;
-        }
-      }
-    } catch {}
-  }
-  if (!employeeName) employeeName = 'Employee';
+  if (!ticket) return null;
+
+  const employeeName = resolveCurrentUserName(currentUser, getToken(), 'Employee');
 
   const clientName = ticket.client || ticket.customer || 'Client';
   const clientMobile = ticket.clientMobile || ticket.customerMobile || ticket.mobileNumber || '';
   const clientEmail = ticket.clientEmail || ticket.customerEmail || ticket.email || '';
 
-  // Generate plain-text message for WhatsApp & Copy
+  // Generate clean plain-text message for WhatsApp
   function buildMessageText() {
-    const lines = [
-      `*RI-Desk Support: Query on Ticket #${ticket.id}*`,
-      `━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-      `*To:* ${admin.name || 'Admin'}`,
-      ``,
-      `*Employee Question / Doubt:*`,
-      employeeDoubt.trim()
-        ? `"${employeeDoubt.trim()}"`
-        : `[Employee ${employeeName} has a query regarding this ticket and needs assistance.]`,
-      ``,
-      `*Ticket Details:*`,
-      `• *ID:* #${ticket.id}`,
-      `• *Category:* ${ticket.category ? ticket.category.toUpperCase() : 'RECHARGE'}`,
-      `• *Priority:* ${ticket.priority ? ticket.priority.toUpperCase() : 'MEDIUM'}`,
-      `• *Status:* ${ticket.status ? ticket.status.toUpperCase() : 'OPEN'}`,
-      `• *Currently Assigned:* ${ticket.assignedTo || 'Unassigned'}`,
-    ];
-
-    if (ticket.transferNotes) {
-      lines.push(`• *Work Left:* ${ticket.transferNotes}`);
-    }
-
-    lines.push(
-      ``,
-      `*Client Profile:*`,
-      `• *Name:* ${clientName}`
-    );
-
-    if (clientMobile) {
-      lines.push(`• *Mobile:* ${clientMobile}`);
-    }
-    if (clientEmail) {
-      lines.push(`• *Email:* ${clientEmail}`);
-    }
-
-    lines.push(
-      ``,
-      `*Ticket Description:*`,
-      `"${ticket.description || '—'}"`,
-      ``,
-      `_Sent by: ${employeeName} via RI-Desk_`
-    );
-
-    return lines.join('\n');
+    return buildAskWhatsAppMessage({
+      recipientName: admin.name || 'Admin',
+      senderLabel: employeeName,
+      messageHeading: 'Query',
+      messageText:
+        employeeDoubt.trim() ||
+        `${employeeName} has a query on this ticket and needs assistance.`,
+      ticket,
+      clientName,
+      clientMobile,
+      clientEmail,
+      deskLink,
+    });
   }
 
   function notifyAdminChannel(channel, title, message, contactInfo) {
@@ -165,8 +131,8 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
       alert('No valid email address available for Admin.');
       return;
     }
-    const emailSubject = `[RI-Desk Support Query] Ticket #${ticket.id}${
-      ticket.category ? ` (${ticket.category.toUpperCase()})` : ''
+    const emailSubject = `RI-Desk Query - Ticket #${ticket.id}${
+      ticket.category ? ` (${String(ticket.category).toUpperCase()})` : ''
     }`;
     const summaryMsg = employeeDoubt.trim()
       ? employeeDoubt.trim()
@@ -177,35 +143,20 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
       summaryMsg,
       admin.email || ''
     );
-    const emailBody = [
-      `Hi ${admin.name || 'Admin'},`,
-      ``,
-      `I have a question / query regarding Ticket #${ticket.id} and would appreciate your guidance.`,
-      ``,
-      `MY QUERY / DOUBT:`,
-      employeeDoubt.trim() ? employeeDoubt.trim() : `(Please advise on the next steps for this ticket.)`,
-      ``,
-      `TICKET DETAILS:`,
-      `Ticket ID: #${ticket.id}`,
-      `Category: ${ticket.category || 'recharge'}`,
-      `Priority: ${ticket.priority || 'medium'}`,
-      `Status: ${ticket.status || 'open'}`,
-      `Currently Assigned: ${ticket.assignedTo || 'Unassigned'}`,
-      ticket.transferNotes ? `Work Left: ${ticket.transferNotes}\n` : '',
-      `Description:`,
-      `${ticket.description || '—'}`,
-      ``,
-      `CLIENT PROFILE:`,
-      `Client / Company: ${clientName}`,
-      clientMobile ? `Mobile: ${clientMobile}` : '',
-      clientEmail ? `Email: ${clientEmail}` : '',
-      ``,
-      `Thank you,`,
-      `${employeeName}`,
-      `RI-Desk Support Team`,
-    ]
-      .filter((l) => l !== '')
-      .join('\n');
+    const emailBody = buildAskEmailBody({
+      recipientName: admin.name || 'Admin',
+      messageHeading: 'Query',
+      messageText:
+        employeeDoubt.trim() ||
+        'Please advise on the next steps for this ticket.',
+      senderName: employeeName,
+      signatureLine: 'RI-Desk Support Team',
+      ticket,
+      clientName,
+      clientMobile,
+      clientEmail,
+      deskLink,
+    });
 
     const mailtoUrl = `mailto:${admin.email}?subject=${encodeURIComponent(
       emailSubject
@@ -318,6 +269,22 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
               placeholder="Describe your query or doubt here (max 250 characters)..."
               value={employeeDoubt}
               onChange={(e) => setEmployeeDoubt(e.target.value.slice(0, 250))}
+            />
+          </div>
+
+          {/* Desk Link Box */}
+          <div className="ask-admin-field">
+            <label htmlFor="ask-admin-desk-link" className="ask-admin-field-label">
+              Desk Link <span className="opt">(optional)</span>
+            </label>
+            <input
+              id="ask-admin-desk-link"
+              type="text"
+              inputMode="url"
+              className="ask-admin-input"
+              placeholder="https://your-desk-url/tickets"
+              value={deskLink}
+              onChange={(e) => setDeskLink(e.target.value)}
             />
           </div>
 

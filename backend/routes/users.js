@@ -9,7 +9,11 @@ import {
   updateUser,
   deleteUser,
 } from '../utils/userStore.js';
-import { isValidEntityStatusValue, slugifyStatusValue } from '../utils/statusStore.js';
+import {
+  isValidEntityStatusValue,
+  getStatusesByEntity,
+  slugifyStatusValue,
+} from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
@@ -73,9 +77,17 @@ router.post('/', requireAdmin, async (req, res) => {
         ? Math.max(...users.map((user) => Number(user.id) || 0)) + 1
         : 1;
 
-    const normalizedCreateStatus = slugifyStatusValue(status || 'active') || 'active';
-    if (!(await isValidEntityStatusValue('employee', normalizedCreateStatus))) {
-      return res.status(400).json({ error: 'Invalid employee status.' });
+    const activeEmployeeStatuses = await getStatusesByEntity('employee', { includeInactive: false });
+    const rawEmpStatus = String(status || '').trim();
+    const normalizedCreateStatus = slugifyStatusValue(
+      rawEmpStatus || activeEmployeeStatuses[0]?.value || 'active'
+    );
+    if (activeEmployeeStatuses.length > 0) {
+      if (!(await isValidEntityStatusValue('employee', normalizedCreateStatus))) {
+        return res.status(400).json({ error: 'Invalid employee status.' });
+      }
+    } else if (rawEmpStatus && rawEmpStatus.toLowerCase() !== 'active') {
+      return res.status(400).json({ error: 'No employee statuses configured in Masters.' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -126,7 +138,7 @@ router.get('/', authenticate, async (req, res) => {
     const users = await getAllUsers();
 
     const employees = users
-      .filter((user) => user.role === 'employee')
+      .filter((user) => String(user.role || '').trim().toLowerCase() === 'employee')
       .map((user) => ({
         id: user.id,
         name: user.name,

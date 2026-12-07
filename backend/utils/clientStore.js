@@ -320,9 +320,9 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
     if (existingIndex !== -1) {
       const existing = mergedClients[existingIndex];
       const mergedServices = Array.from(new Set([...(existing.services || []), ...servicesFromTickets]));
-      const features = (Array.isArray(existing.features) && existing.features.length > 0
+      const features = (Array.isArray(existing.features)
         ? existing.features
-        : ['WhatsApp', 'Email']
+        : []
       ).filter((f) => f !== 'SMS');
 
       mergedClients[existingIndex] = {
@@ -340,7 +340,7 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
         updatedAt: group.latestUpdatedAt || existing.updatedAt,
       };
     } else {
-      const features = ['WhatsApp', 'Email'];
+      const features = [];
       const newClient = {
         id: `CLI-${nextCliNumber++}`,
         name: group.name || 'Client',
@@ -352,9 +352,9 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
         whatsappNumber: group.mobileNumber || '',
         cityState: '',
         monthlyRental: 0,
-        services: servicesFromTickets.length > 0 ? servicesFromTickets : ['Recharge'],
+        services: servicesFromTickets,
         features,
-        servicesFeatures: Array.from(new Set([...servicesFromTickets, ...features])),
+        servicesFeatures: [...servicesFromTickets],
         status: 'active',
         createdAt: group.earliestCreatedAt || new Date().toISOString(),
         updatedAt: group.latestUpdatedAt || new Date().toISOString(),

@@ -50,37 +50,69 @@ function getLoggedInUser() {
   }
 }
 
-export default function TransferTicketDialog({ ticket, currentUser, onClose, onSuccess }) {
+export default function TransferTicketDialog({
+  ticket,
+  employees: initialEmployees = [],
+  currentUser,
+  onClose,
+  onSuccess,
+}) {
   if (!ticket) return null;
 
   const activeUser = currentUser || getLoggedInUser();
 
-  const [employees, setEmployees] = useState([]);
-  const [employeesLoading, setEmployeesLoading] = useState(true);
+  const [employees, setEmployees] = useState(
+    Array.isArray(initialEmployees) ? initialEmployees : []
+  );
+  const [employeesLoading, setEmployeesLoading] = useState(
+    !(Array.isArray(initialEmployees) && initialEmployees.length > 0)
+  );
   const [transferToId, setTransferToId] = useState('');
   const [workLeftDescription, setWorkLeftDescription] = useState('');
   const [transferring, setTransferring] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Fetch active employees
+  // Fetch employees (/tickets/employees with /users fallback)
   useEffect(() => {
     let isMounted = true;
     async function loadEmployees() {
+      const hasInitial = Array.isArray(initialEmployees) && initialEmployees.length > 0;
+      if (hasInitial) {
+        setEmployees(initialEmployees);
+      }
       try {
-        setEmployeesLoading(true);
-        const res = await fetch(`${API}/tickets/employees`, {
-          headers: {
-            Authorization: `Bearer ${getToken()}`,
-          },
-        });
-        const { ok, data } = await parseResponse(res);
-        if (ok && isMounted) {
-          const list = Array.isArray(data.employees) ? data.employees : [];
-          setEmployees(list.filter((e) => e.status !== 'inactive'));
+        if (!hasInitial) setEmployeesLoading(true);
+        const headers = {
+          Authorization: `Bearer ${getToken()}`,
+        };
+        let result = parseResponse(
+          await fetch(`${API}/tickets/employees`, { headers })
+        );
+        result = await result;
+        if (!result.ok) {
+          result = await parseResponse(await fetch(`${API}/users`, { headers }));
+        }
+
+        if (result.ok && isMounted) {
+          const list = Array.isArray(result.data.employees)
+            ? result.data.employees
+            : Array.isArray(result.data)
+            ? result.data.filter(
+                (u) => String(u.role || '').trim().toLowerCase() === 'employee'
+              )
+            : [];
+          if (list.length > 0 || !hasInitial) {
+            setEmployees(list);
+          }
+        } else if (!result.ok && isMounted && !hasInitial) {
+          setError(result.data?.error || 'Failed to load employees list.');
         }
       } catch (err) {
         console.error('Failed to load employees for transfer:', err);
+        if (isMounted && !hasInitial) {
+          setError('Failed to load employees list.');
+        }
       } finally {
         if (isMounted) setEmployeesLoading(false);
       }
@@ -90,7 +122,7 @@ export default function TransferTicketDialog({ ticket, currentUser, onClose, onS
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [initialEmployees]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -233,7 +265,7 @@ export default function TransferTicketDialog({ ticket, currentUser, onClose, onS
                 </span>
               </div>
               <div className="transfer-info-item">
-                <span className="transfer-info-label">Client / Customer</span>
+                <span className="transfer-info-label">Client Name</span>
                 <span className="transfer-info-val">
                   {ticket.client || ticket.customer || '—'}
                 </span>
@@ -293,19 +325,39 @@ export default function TransferTicketDialog({ ticket, currentUser, onClose, onS
                   {employeesLoading ? 'Loading employees...' : 'Select Employee to Transfer To...'}
                 </option>
                 {(() => {
-                  const availableEmployees = employees.filter(
-                    (emp) => !activeUser?.id || String(emp.id) !== String(activeUser.id)
-                  );
-                  if (availableEmployees.length === 0 && !employeesLoading) {
-                    return <option value="" disabled>No other active employees available</option>;
+                  const otherEmployees = employees
+                    .filter(
+                      (emp) => !activeUser?.id || String(emp.id) !== String(activeUser.id)
+                    )
+                    .sort((a, b) => {
+                      const aInactive = String(a.status || 'active').toLowerCase() === 'inactive' ? 1 : 0;
+                      const bInactive = String(b.status || 'active').toLowerCase() === 'inactive' ? 1 : 0;
+                      if (aInactive !== bInactive) return aInactive - bInactive;
+                      return String(a.name || '').localeCompare(String(b.name || ''));
+                    });
+
+                  if (otherEmployees.length === 0 && !employeesLoading) {
+                    return <option value="" disabled>No other employees available</option>;
                   }
-                  return availableEmployees.map((emp) => {
+
+                  return otherEmployees.map((emp) => {
+                    const isInactive =
+                      String(emp.status || 'active').trim().toLowerCase() === 'inactive';
                     const isCurrent =
                       String(emp.id) === String(ticket.assignedToId) ||
-                      emp.name === ticket.assignedTo;
+                      (ticket.assignedTo &&
+                        String(emp.name || '').trim().toLowerCase() ===
+                          String(ticket.assignedTo || '').trim().toLowerCase());
+
+                    const tags = [];
+                    if (isCurrent) tags.push('Currently Assigned');
+                    if (isInactive) tags.push('Inactive');
+                    const suffix = tags.length > 0 ? ` (${tags.join(', ')})` : '';
+
                     return (
-                      <option key={emp.id} value={emp.id} disabled={isCurrent}>
-                        {emp.name} {isCurrent ? '(Currently Assigned)' : ''}
+                      <option key={emp.id} value={emp.id} disabled={isCurrent || isInactive}>
+                        {emp.name}
+                        {suffix}
                       </option>
                     );
                   });

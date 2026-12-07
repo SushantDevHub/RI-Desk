@@ -113,10 +113,6 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   const [highlightedEmployeeId, setHighlightedEmployeeId] = useState(null);
 
   const { designationTitles } = useMasterDesignations();
-  const [isCustomCreate, setIsCustomCreate] = useState(false);
-  const [customCreateInput, setCustomCreateInput] = useState('');
-  const [isCustomEdit, setIsCustomEdit] = useState(false);
-  const [customEditInput, setCustomEditInput] = useState('');
   const [contactDialog, setContactDialog] = useState(null);
   const { employeeStatuses, getStatusLabel: getMasterEmployeeStatusLabel, getStatusColor } = useMasterStatuses();
 
@@ -172,10 +168,11 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
   // Open the Create Employee popup.
   function openCreateDialog() {
-    setCreateForm({ ...EMPTY_FORM });
+    setCreateForm({
+      ...EMPTY_FORM,
+      status: employeeStatuses[0]?.value || 'active',
+    });
     setCreateFieldErrors({});
-    setIsCustomCreate(false);
-    setCustomCreateInput('');
     setCreateError('');
     setMessage('');
     setError('');
@@ -202,9 +199,6 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     setShowEditPassword(false);
     setShowEditConfirmPassword(false);
     const existingDesig = employee.designation || '';
-    const isCustom = existingDesig && !designationTitles.includes(existingDesig);
-    setIsCustomEdit(Boolean(isCustom));
-    setCustomEditInput(existingDesig);
     setEditingEmployee({
       ...employee,
       status: employee.status || 'active',
@@ -747,66 +741,29 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </label>
 
-              {/* Designation Dropdown & Custom Option */}
+              {/* Designation Dropdown (Designation Master) */}
               <div className="employee-designation-field">
-                <div className="employee-label-action-row">
-                  <label htmlFor="create-designation-select">
-                    Designation
-                  </label>
-                  {!isCustomCreate ? (
-                    <button
-                      type="button"
-                      className="employee-label-action-btn"
-                      onClick={() => {
-                        setIsCustomCreate(true);
-                        setCustomCreateInput(createForm.designation || '');
-                      }}
-                      title="Add a custom designation"
-                    >
-                      + Add Custom
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="employee-label-action-btn"
-                      onClick={() => {
-                        setIsCustomCreate(false);
-                      }}
-                      title="Choose from standard dropdown"
-                    >
-                      ← From List
-                    </button>
-                  )}
-                </div>
-
-                {!isCustomCreate ? (
-                  <select
-                    id="create-designation-select"
-                    className="employee-form-select"
-                    value={
-                      designationTitles.includes(createForm.designation)
-                        ? createForm.designation
-                        : createForm.designation
-                        ? '__custom_val__'
-                        : ''
-                    }
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === '__custom__') {
-                        setIsCustomCreate(true);
-                        setCustomCreateInput('');
-                      } else if (val === '__custom_val__') {
-                        setIsCustomCreate(true);
-                        setCustomCreateInput(createForm.designation);
-                      } else {
-                        setCreateForm((prev) => ({
-                          ...prev,
-                          designation: val,
-                        }));
-                      }
-                    }}
-                  >
-                    <option value="">Select Designation...</option>
+                <label htmlFor="create-designation-select">
+                  Designation
+                </label>
+                <select
+                  id="create-designation-select"
+                  className="employee-form-select"
+                  value={createForm.designation || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCreateForm((prev) => ({
+                      ...prev,
+                      designation: val,
+                    }));
+                  }}
+                >
+                  <option value="">
+                    {designationTitles.length === 0
+                      ? 'No designations added in Masters'
+                      : 'Select Designation...'}
+                  </option>
+                  {designationTitles.length > 0 && (
                     <optgroup label="Designations">
                       {designationTitles.map((desig) => (
                         <option key={desig} value={desig}>
@@ -814,48 +771,8 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                         </option>
                       ))}
                     </optgroup>
-                    {createForm.designation &&
-                      !designationTitles.includes(createForm.designation) && (
-                        <option value="__custom_val__">
-                          Custom: {createForm.designation}
-                        </option>
-                      )}
-                  </select>
-                ) : (
-                  <div className="employee-custom-input-box">
-                    <input
-                      type="text"
-                      className="employee-custom-text-input"
-                      placeholder="Type custom designation..."
-                      value={customCreateInput}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCustomCreateInput(val);
-                        setCreateForm((prev) => ({
-                          ...prev,
-                          designation: val,
-                        }));
-                      }}
-                      autoFocus
-                    />
-                    {customCreateInput && (
-                      <button
-                        type="button"
-                        className="employee-custom-clear-btn"
-                        onClick={() => {
-                          setCustomCreateInput('');
-                          setCreateForm((prev) => ({
-                            ...prev,
-                            designation: '',
-                          }));
-                        }}
-                        title="Clear"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                )}
+                  )}
+                </select>
               </div>
 
               <label>
@@ -1052,66 +969,30 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </label>
 
-              {/* Designation Dropdown & Custom Option in Edit Dialog */}
+              {/* Designation Dropdown in Edit Dialog */}
               <div className="employee-designation-field">
-                <div className="employee-label-action-row">
-                  <label htmlFor="edit-designation-select">
-                    Designation
-                  </label>
-                  {!isCustomEdit ? (
-                    <button
-                      type="button"
-                      className="employee-label-action-btn"
-                      onClick={() => {
-                        setIsCustomEdit(true);
-                        setCustomEditInput(editingEmployee.designation || '');
-                      }}
-                      title="Add a custom designation"
-                    >
-                      + Add Custom
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="employee-label-action-btn"
-                      onClick={() => {
-                        setIsCustomEdit(false);
-                      }}
-                      title="Choose from standard dropdown"
-                    >
-                      ← From List
-                    </button>
-                  )}
-                </div>
+                <label htmlFor="edit-designation-select">
+                  Designation
+                </label>
 
-                {!isCustomEdit ? (
-                  <select
-                    id="edit-designation-select"
-                    className="employee-form-select"
-                    value={
-                      designationTitles.includes(editingEmployee.designation)
-                        ? editingEmployee.designation
-                        : editingEmployee.designation
-                        ? '__custom_val__'
-                        : ''
-                    }
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === '__custom__') {
-                        setIsCustomEdit(true);
-                        setCustomEditInput('');
-                      } else if (val === '__custom_val__') {
-                        setIsCustomEdit(true);
-                        setCustomEditInput(editingEmployee.designation);
-                      } else {
-                        setEditingEmployee((prev) => ({
-                          ...prev,
-                          designation: val,
-                        }));
-                      }
-                    }}
-                  >
-                    <option value="">Select Designation...</option>
+                <select
+                  id="edit-designation-select"
+                  className="employee-form-select"
+                  value={editingEmployee.designation || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setEditingEmployee((prev) => ({
+                      ...prev,
+                      designation: val,
+                    }));
+                  }}
+                >
+                  <option value="">
+                    {designationTitles.length === 0
+                      ? 'No designations added in Masters'
+                      : 'Select Designation...'}
+                  </option>
+                  {designationTitles.length > 0 && (
                     <optgroup label="Designations">
                       {designationTitles.map((desig) => (
                         <option key={desig} value={desig}>
@@ -1119,49 +1000,14 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                         </option>
                       ))}
                     </optgroup>
-                    {editingEmployee.designation &&
-                      !designationTitles.includes(editingEmployee.designation) && (
-                        <option value="__custom_val__">
-                          Custom: {editingEmployee.designation}
-                        </option>
-                      )}
-                    <option value="__custom__">+ Custom Designation...</option>
-                  </select>
-                ) : (
-                  <div className="employee-custom-input-box">
-                    <input
-                      type="text"
-                      className="employee-custom-text-input"
-                      placeholder="Type custom designation..."
-                      value={customEditInput}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCustomEditInput(val);
-                        setEditingEmployee((prev) => ({
-                          ...prev,
-                          designation: val,
-                        }));
-                      }}
-                      autoFocus
-                    />
-                    {customEditInput && (
-                      <button
-                        type="button"
-                        className="employee-custom-clear-btn"
-                        onClick={() => {
-                          setCustomEditInput('');
-                          setEditingEmployee((prev) => ({
-                            ...prev,
-                            designation: '',
-                          }));
-                        }}
-                        title="Clear"
-                      >
-                        ✕
-                      </button>
+                  )}
+                  {editingEmployee.designation &&
+                    !designationTitles.includes(editingEmployee.designation) && (
+                      <option value={editingEmployee.designation}>
+                        {editingEmployee.designation}
+                      </option>
                     )}
-                  </div>
-                )}
+                </select>
               </div>
 
               <label>

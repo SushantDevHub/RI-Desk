@@ -33,6 +33,7 @@ import {
   getExtrasSubTabFromPath,
 } from '../config/extrasConfig.js';
 import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
+import { useMasterCategories } from '../hooks/useMasterCategories.js';
 
 const EmployeeListPage = lazy(() => import('./EmployeeListPage.jsx'));
 const CreateEmployeePage = lazy(() => import('./CreateEmployeePage.jsx'));
@@ -533,6 +534,7 @@ export default function DashboardPage({
   const [tickets, setTickets] = useState([]);
   const [employees, setEmployees] = useState([]);
   const { ticketStatuses, getStatusLabel } = useMasterStatuses();
+  const { categoryNames: masterCategoryNames } = useMasterCategories();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -1617,38 +1619,43 @@ export default function DashboardPage({
 
                   <td>
                     <div className="ticket-row-cell-wrap" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}>
-                      <select
-                        className="ticket-row-badge-select"
-                        style={{
-                          color: '#334155',
-                          backgroundColor: '#ffffff',
-                          borderColor: '#e2e8f0',
-                          fontWeight: 500,
-                        }}
-                        value={
-                          ['recharge', 'payment', 'wallet', 'technical'].includes(
-                            String(ticket.category || '').toLowerCase()
-                          )
-                            ? String(ticket.category).toLowerCase()
-                            : 'custom_current'
-                        }
-                        onChange={(e) =>
-                          handleInlineUpdate(ticket, 'category', e.target.value)
-                        }
-                        title="Select category"
-                      >
-                        <option value="recharge">Recharge</option>
-                        <option value="payment">Payment</option>
-                        <option value="wallet">Wallet</option>
-                        <option value="technical">Technical</option>
-                        {!['recharge', 'payment', 'wallet', 'technical'].includes(
-                          String(ticket.category || '').toLowerCase()
-                        ) && (
-                          <option value="custom_current">
-                            {capitalize(ticket.category || 'Custom')}
-                          </option>
-                        )}
-                      </select>
+                      {(() => {
+                        const rawCat = String(ticket.category || '').trim();
+                        const matchedMasterCat = masterCategoryNames.find(
+                          (cat) => cat.toLowerCase() === rawCat.toLowerCase()
+                        );
+                        const selectVal = matchedMasterCat || rawCat || '';
+                        return (
+                          <select
+                            className="ticket-row-badge-select"
+                            style={{
+                              color: '#334155',
+                              backgroundColor: '#ffffff',
+                              borderColor: '#e2e8f0',
+                              fontWeight: 500,
+                            }}
+                            value={selectVal}
+                            onChange={(e) =>
+                              handleInlineUpdate(ticket, 'category', e.target.value)
+                            }
+                            title="Select category"
+                          >
+                            {masterCategoryNames.length === 0 && !rawCat && (
+                              <option value="">No categories in Masters</option>
+                            )}
+                            {masterCategoryNames.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                            {!matchedMasterCat && rawCat && (
+                              <option value={rawCat}>
+                                {capitalize(rawCat)}
+                              </option>
+                            )}
+                          </select>
+                        );
+                      })()}
                       {(ticket.providerName || ticket.operator) && (
                         <span
                           className="ticket-provider-badge"
@@ -3297,6 +3304,7 @@ export default function DashboardPage({
       {transferringTicket && (
         <TransferTicketDialog
           ticket={transferringTicket}
+          employees={employees}
           currentUser={user}
           onClose={() => setTransferringTicket(null)}
         />

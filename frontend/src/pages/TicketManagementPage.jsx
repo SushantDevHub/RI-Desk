@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { getToken } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
 import ContactClientDialog from '../components/ContactClientDialog.jsx';
@@ -24,11 +25,11 @@ const INITIAL_FORM = {
   customer: '',
   customerMobile: '',
   customerEmail: '',
-  category: 'Mobile Recharge',
+  category: '',
   priority: 'medium',
   description: '',
   assignedToId: '',
-  status: 'open',
+  status: '',
 };
 
 const PRIORITY_ORDER = {
@@ -347,17 +348,13 @@ export function TicketFormFields({
     !values.status || ticketStatuses.some((opt) => opt.value === values.status)
       ? ticketStatuses
       : [...ticketStatuses, { value: values.status, label: getStatusLabel('ticket', values.status) }];
-  const categoryOptions =
-    Array.isArray(categories) && categories.length > 0
-      ? categories
-      : defaultCategoryNames;
+  const categoryOptions = Array.isArray(categories)
+    ? categories
+    : defaultCategoryNames;
   const normCategory = String(values.category || '').trim().toLowerCase();
   const matchedPresetCategory = categoryOptions.find(
     (cat) => cat.toLowerCase() === normCategory
   );
-  const isCustomCategory =
-    Boolean(values.isCustomCategory) ||
-    (Boolean(normCategory) && !matchedPresetCategory);
 
   return (
     <div className="ticket-form-grid">
@@ -421,72 +418,29 @@ export function TicketFormFields({
       {!isEditMode && (
         <>
           <div className="ticket-form-field">
-            <div className="ticket-field-label-row">
-              <label htmlFor={isAdmin && isCustomCategory ? id('category-custom-input') : id('category-select')}>
-                Category *
-              </label>
-              {isAdmin && isCustomCategory && (
-                <div className="ticket-category-header-actions">
-                  <span className="ticket-char-counter">
-                    {(values.category || '').length}/75
-                  </span>
-                  <button
-                    type="button"
-                    className="ticket-category-switch-btn"
-                    title="Choose from category list"
-                    onClick={() => {
-                      onChange('isCustomCategory', false);
-                      onChange('category', categoryOptions[0] || 'Mobile Recharge');
-                    }}
-                  >
-                    Choose from list ▾
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* If custom category write-up is active, dropdown disappears and only the input box shows */}
-            {isAdmin && isCustomCategory ? (
-              <div className="ticket-category-custom-wrap">
-                <input
-                  id={id('category-custom-input')}
-                  type="text"
-                  maxLength={75}
-                  className={errors.category ? 'ri-input-invalid' : ''}
-                  aria-invalid={Boolean(errors.category)}
-                  value={values.category}
-                  onChange={(e) => onChange('category', e.target.value.slice(0, 75))}
-                  placeholder="Enter category name (up to 75 characters)..."
-                  autoFocus
-                  required
-                />
-              </div>
-            ) : (
-              /* Preset dropdown driven by Category Master */
-              <select
-                id={id('category-select')}
-                className={errors.category ? 'ri-input-invalid' : ''}
-                aria-invalid={Boolean(errors.category)}
-                value={matchedPresetCategory || categoryOptions[0] || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === 'custom') {
-                    onChange('isCustomCategory', true);
-                    onChange('category', '');
-                  } else {
-                    onChange('isCustomCategory', false);
-                    onChange('category', val);
-                  }
-                }}
-              >
-                {categoryOptions.map((cat) => (
+            <label htmlFor={id('category-select')}>Category *</label>
+            <select
+              id={id('category-select')}
+              className={errors.category ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(errors.category)}
+              value={matchedPresetCategory || values.category || ''}
+              onChange={(e) => {
+                onChange('category', e.target.value);
+              }}
+            >
+              {categoryOptions.length === 0 ? (
+                <option value="">No categories added in Masters</option>
+              ) : (
+                categoryOptions.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
-                ))}
-                {isAdmin && <option value="custom">✍ (Type your own)...</option>}
-              </select>
-            )}
+                ))
+              )}
+              {!matchedPresetCategory && values.category && (
+                <option value={values.category}>{values.category}</option>
+              )}
+            </select>
             {errors.category && <span className="ri-field-error">{errors.category}</span>}
           </div>
 
@@ -511,11 +465,15 @@ export function TicketFormFields({
               onChange={(e) => onChange('status', e.target.value)}
               title="Select status"
             >
-              {statusOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
+              {statusOptions.length === 0 ? (
+                <option value="">No statuses added in Masters</option>
+              ) : (
+                statusOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -607,9 +565,12 @@ export default function TicketManagementPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
+  const location = useLocation();
+  const navigate = useNavigate();
   const isAdmin = getCurrentRole() === 'admin';
   const ticketsInFlightRef = useRef(false);
   const lastTicketsSnapshotRef = useRef('');
+  const handledDeepLinkRef = useRef('');
 
   /* ---------- Data loading ---------- */
 
@@ -796,6 +757,36 @@ export default function TicketManagementPage() {
     setCurrentPage(1);
   }, [search, statusFilter, categoryFilter, priorityFilter, assignmentFilter, staffFilter, pageSize]);
 
+  // Open a specific ticket automatically when opened via a Desk Link (?ticket=...)
+  useEffect(() => {
+    if (loading) return;
+    const rawTarget = new URLSearchParams(location.search).get('ticket') || '';
+    const targetId = rawTarget.trim().replace(/^#/, '');
+    if (!targetId || handledDeepLinkRef.current === targetId) return;
+
+    handledDeepLinkRef.current = targetId;
+    const targetLower = targetId.toLowerCase();
+    const matched = tickets.find(
+      (t) =>
+        String(t.id ?? '').trim().replace(/^#/, '').toLowerCase() === targetLower ||
+        String(t.ticketNumber ?? '').trim().replace(/^#/, '').toLowerCase() === targetLower
+    );
+
+    if (matched) {
+      setViewingTicket(matched);
+    } else {
+      setSearch(targetId);
+    }
+
+    const params = new URLSearchParams(location.search);
+    params.delete('ticket');
+    const nextSearch = params.toString();
+    navigate(
+      `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`,
+      { replace: true }
+    );
+  }, [loading, tickets, location.pathname, location.search, navigate]);
+
   /* ---------- Create ---------- */
 
   function updateTicketForm(field, value) {
@@ -809,7 +800,8 @@ export default function TicketManagementPage() {
   function openCreateDialog() {
     setTicketForm({
       ...INITIAL_FORM,
-      category: masterCategoryNames[0] || INITIAL_FORM.category,
+      category: masterCategoryNames[0] || '',
+      status: ticketStatuses[0]?.value || '',
     });
     setCreateFieldErrors({});
     setFormError('');
@@ -1221,12 +1213,6 @@ export default function TicketManagementPage() {
         seen.set(clean.toLowerCase(), clean);
       }
     });
-    tickets.forEach((t) => {
-      const clean = String(t?.category || '').trim();
-      if (clean && !seen.has(clean.toLowerCase())) {
-        seen.set(clean.toLowerCase(), capitalize(clean));
-      }
-    });
     return Array.from(seen.values());
   })();
 
@@ -1441,6 +1427,7 @@ export default function TicketManagementPage() {
               {employees.map((emp) => (
                 <option key={emp.id} value={String(emp.id)}>
                   {emp.name} ({emp.mobileNumber || 'Support'})
+                  {String(emp.status || 'active').toLowerCase() === 'inactive' ? ' — Inactive' : ''}
                 </option>
               ))}
             </select>
@@ -1697,7 +1684,7 @@ export default function TicketManagementPage() {
                               const matchedMasterCat = masterCategoryNames.find(
                                 (cat) => cat.toLowerCase() === rawCat.toLowerCase()
                               );
-                              const selectVal = matchedMasterCat || rawCat || masterCategoryNames[0] || '';
+                              const selectVal = matchedMasterCat || rawCat || '';
                               return (
                                 <select
                                   className="ticket-row-badge-select"
@@ -1712,6 +1699,9 @@ export default function TicketManagementPage() {
                                   }
                                   title="Select category"
                                 >
+                                  {masterCategoryNames.length === 0 && !rawCat && (
+                                    <option value="">No categories in Masters</option>
+                                  )}
                                   {masterCategoryNames.map((cat) => (
                                     <option key={cat} value={cat}>
                                       {cat}
@@ -2554,6 +2544,7 @@ export default function TicketManagementPage() {
       {transferringTicket && (
         <TransferTicketDialog
           ticket={transferringTicket}
+          employees={employees}
           onClose={() => setTransferringTicket(null)}
         />
       )}

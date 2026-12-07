@@ -1,5 +1,6 @@
 import { getAllTickets, addTicket } from '../../utils/ticketStore.js';
 import { syncClientsWithTickets } from '../../utils/clientStore.js';
+import { getStatusesByEntity } from '../../utils/statusStore.js';
 
 /**
  * Creates and saves a new public ticket using existing ticket storage.
@@ -20,7 +21,8 @@ export async function raiseNewTicket(ticketData) {
   const ticketId = `TKT-${nextNumber}`;
   const now = new Date().toISOString();
   const priority = 'medium';
-  const status = 'open';
+  const activeTicketStatuses = await getStatusesByEntity('ticket', { includeInactive: false });
+  const status = activeTicketStatuses[0]?.value || 'open';
 
   // Capitalize category cleanly (e.g. recharge -> Recharge)
   const rawCat = ticketData.category.trim();

@@ -95,28 +95,41 @@ export default function MultiSelectDropdown({
           role="listbox"
           aria-multiselectable="true"
         >
-          {mergedOptions.map((option) => {
-            const isSelected = selected.includes(option);
-            return (
-              <button
-                key={option}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                className={`client-multi-option${isSelected ? ' is-selected' : ''}`}
-                onClick={() => onToggle?.(option)}
-              >
-                <input
-                  type="checkbox"
-                  checked={isSelected}
-                  tabIndex={-1}
-                  readOnly
-                  aria-hidden="true"
-                />
-                <span>{option}</span>
-              </button>
-            );
-          })}
+          {mergedOptions.length === 0 ? (
+            <div
+              style={{
+                padding: '10px 12px',
+                fontSize: '12.5px',
+                color: '#64748b',
+                textAlign: 'center',
+              }}
+            >
+              No {itemLabel}s added in Masters yet.
+            </div>
+          ) : (
+            mergedOptions.map((option) => {
+              const isSelected = selected.includes(option);
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`client-multi-option${isSelected ? ' is-selected' : ''}`}
+                  onClick={() => onToggle?.(option)}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    tabIndex={-1}
+                    readOnly
+                    aria-hidden="true"
+                  />
+                  <span>{option}</span>
+                </button>
+              );
+            })
+          )}
 
           {customActionLabel && onCustomAction && (
             <button

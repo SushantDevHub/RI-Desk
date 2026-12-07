@@ -8,7 +8,11 @@ import {
   bulkUpsertClients,
   normalizeClientStatus,
 } from '../utils/clientStore.js';
-import { isValidEntityStatusValue, slugifyStatusValue } from '../utils/statusStore.js';
+import {
+  isValidEntityStatusValue,
+  getStatusesByEntity,
+  slugifyStatusValue,
+} from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
@@ -293,10 +297,17 @@ router.post('/', authenticate, async (req, res) => {
         return match ? Math.max(max, Number(match[1])) : max;
       }, 1000) + 1;
 
-    const requestedClientStatus = slugifyStatusValue(status || 'active') || 'active';
-    const finalClientStatus = (await isValidEntityStatusValue('client', requestedClientStatus))
-      ? requestedClientStatus
-      : 'active';
+    const activeClientStatuses = await getStatusesByEntity('client', { includeInactive: false });
+    const rawClientStatus = String(status || '').trim();
+    const requestedClientStatus = slugifyStatusValue(
+      rawClientStatus || activeClientStatuses[0]?.value || 'active'
+    );
+    const finalClientStatus =
+      activeClientStatuses.length === 0
+        ? 'active'
+        : (await isValidEntityStatusValue('client', requestedClientStatus))
+        ? requestedClientStatus
+        : activeClientStatuses[0].value;
 
     const newClient = {
       id: `CLI-${nextNumber}`,

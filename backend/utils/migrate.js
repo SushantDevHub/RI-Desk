@@ -192,5 +192,21 @@ export async function migrateFromJSON() {
     );
   }
 
+  // Purge any previously system-seeded Master rows so only Admin-added Masters exist
+  const masterTables = [
+    'master_categories',
+    'master_statuses',
+    'master_designations',
+    'master_services',
+    'master_features',
+  ];
+  for (const tbl of masterTables) {
+    try {
+      await pool.execute(`DELETE FROM \`${tbl}\` WHERE createdBy = 'System'`);
+    } catch {
+      // Ignore if table doesn't exist yet
+    }
+  }
+
   return { usersMigrated, ticketsMigrated, clientsMigrated };
 }

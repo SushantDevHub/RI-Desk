@@ -59,15 +59,6 @@ export function normalizeStateName(value = '') {
     .trim();
 }
 
-export const CLIENT_STATUS_OPTIONS = [
-  { value: 'active', label: 'Active' },
-  { value: 'inactive', label: 'Inactive' },
-  { value: 'suspended', label: 'Suspended' },
-  { value: 'terminated', label: 'Terminated' },
-];
-
-const VALID_CLIENT_STATUS_SET = new Set(CLIENT_STATUS_OPTIONS.map((o) => o.value));
-
 export function normalizeClientStatus(value) {
   const norm = String(value || 'active').trim().toLowerCase();
   return norm || 'active';
@@ -79,8 +70,6 @@ export function getClientStatusLabel(value, customOptions = null) {
     const customMatch = customOptions.find((opt) => opt.value === norm);
     if (customMatch?.label) return customMatch.label;
   }
-  const builtIn = CLIENT_STATUS_OPTIONS.find((opt) => opt.value === norm);
-  if (builtIn) return builtIn.label;
   return norm
     .split('-')
     .map((p) => p.charAt(0).toUpperCase() + p.slice(1))

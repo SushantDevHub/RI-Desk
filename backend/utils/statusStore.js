@@ -26,116 +26,6 @@ export function normalizeMasterRowStatus(status, entityType = 'ticket') {
   return allowed.has(norm) ? norm : 'active';
 }
 
-export const CORE_DEFAULT_STATUS_VALUES = {
-  ticket: new Set(['open', 'in-progress', 'resolved']),
-  client: new Set(['active', 'inactive', 'suspended', 'terminated']),
-  employee: new Set(['active', 'inactive']),
-};
-
-const DEFAULT_STATUSES_SEED = [
-  {
-    id: 1,
-    entityType: 'ticket',
-    label: 'Open',
-    value: 'open',
-    color: '#2563eb',
-    description: 'Newly created or reopened tickets awaiting resolution.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 1,
-  },
-  {
-    id: 2,
-    entityType: 'ticket',
-    label: 'In Progress',
-    value: 'in-progress',
-    color: '#d97706',
-    description: 'Tickets actively being investigated or worked on.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 2,
-  },
-  {
-    id: 3,
-    entityType: 'ticket',
-    label: 'Resolved',
-    value: 'resolved',
-    color: '#059669',
-    description: 'Completed tickets marked resolved with closure notes.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 3,
-  },
-  {
-    id: 4,
-    entityType: 'client',
-    label: 'Active',
-    value: 'active',
-    color: '#059669',
-    description: 'Active client accounts with full portal & support access.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 1,
-  },
-  {
-    id: 5,
-    entityType: 'client',
-    label: 'Inactive',
-    value: 'inactive',
-    color: '#64748b',
-    description: 'Dormant or paused client accounts.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 2,
-  },
-  {
-    id: 6,
-    entityType: 'client',
-    label: 'Suspended',
-    value: 'suspended',
-    color: '#d97706',
-    description: 'Temporarily suspended client accounts pending review.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 3,
-  },
-  {
-    id: 7,
-    entityType: 'client',
-    label: 'Terminated',
-    value: 'terminated',
-    color: '#dc2626',
-    description: 'Closed or offboarded client accounts.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 4,
-  },
-  {
-    id: 8,
-    entityType: 'employee',
-    label: 'Active',
-    value: 'active',
-    color: '#059669',
-    description: 'Active staff members who can sign in and handle tickets.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 1,
-  },
-  {
-    id: 9,
-    entityType: 'employee',
-    label: 'Inactive',
-    value: 'inactive',
-    color: '#64748b',
-    description: 'Deactivated staff accounts blocked from signing in.',
-    isSystem: true,
-    status: 'active',
-    sortOrder: 2,
-  },
-];
-
-let seedPromise = null;
-
 /**
  * Converts a display label or key into a URL/DB-safe status slug.
  */
@@ -148,27 +38,17 @@ export function slugifyStatusValue(input = '') {
     .slice(0, 60);
 }
 
-function buildSeedRecords() {
-  const now = new Date().toISOString();
-  return DEFAULT_STATUSES_SEED.map((item) => ({
-    ...item,
-    createdBy: 'System',
-    createdAt: now,
-    updatedAt: now,
-  }));
-}
-
-function ensureJsonSeeded() {
+function ensureJsonFile() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   if (!fs.existsSync(STATUSES_FILE)) {
-    fs.writeFileSync(STATUSES_FILE, JSON.stringify(buildSeedRecords(), null, 2));
+    fs.writeFileSync(STATUSES_FILE, '[]');
   }
 }
 
 function readJsonStatuses() {
-  ensureJsonSeeded();
+  ensureJsonFile();
   try {
     const raw = fs.readFileSync(STATUSES_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
@@ -211,7 +91,7 @@ function mapStatusRow(row) {
     isSystem: Boolean(row.isSystem),
     status: normalizeMasterRowStatus(row.status, entityType),
     sortOrder: Number.isFinite(Number(row.sortOrder)) ? Number(row.sortOrder) : 0,
-    createdBy: row.createdBy || 'System',
+    createdBy: row.createdBy || 'Admin',
     createdAt: row.createdAt || new Date().toISOString(),
     updatedAt: row.updatedAt || new Date().toISOString(),
   };
@@ -227,55 +107,12 @@ function sortStatusesList(items = []) {
   );
 }
 
-async function ensureMySqlSeeded(pool) {
-  if (seedPromise) return seedPromise;
-  seedPromise = (async () => {
-    const [countRows] = await pool.query('SELECT COUNT(*) AS cnt FROM master_statuses');
-    const count = Number(countRows?.[0]?.cnt || 0);
-    if (count > 0) return;
-
-    const jsonHasFile = fs.existsSync(STATUSES_FILE);
-    const seedItems = jsonHasFile ? readJsonStatuses() : buildSeedRecords();
-    if (!jsonHasFile) {
-      writeJsonStatuses(seedItems);
-    }
-
-    for (const item of seedItems) {
-      const mapped = mapStatusRow(item);
-      if (!mapped || !mapped.label || !mapped.value) continue;
-      await pool.execute(
-        `INSERT IGNORE INTO master_statuses
-          (id, entityType, label, value, color, description, isSystem, status, sortOrder, createdBy, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          Number(mapped.id),
-          mapped.entityType,
-          mapped.label,
-          mapped.value,
-          mapped.color,
-          mapped.description,
-          mapped.isSystem ? 1 : 0,
-          mapped.status,
-          mapped.sortOrder,
-          String(mapped.createdBy || 'System'),
-          String(mapped.createdAt),
-          String(mapped.updatedAt),
-        ]
-      );
-    }
-  })().finally(() => {
-    seedPromise = null;
-  });
-  return seedPromise;
-}
-
 /**
  * Fetches all master status records across Ticket, Client, and Employee modules.
  */
 export async function getAllStatuses() {
   const pool = getPool();
   if (pool) {
-    await ensureMySqlSeeded(pool);
     const [rows] = await pool.query(
       "SELECT * FROM master_statuses ORDER BY FIELD(entityType, 'ticket', 'client', 'employee'), sortOrder ASC, id ASC"
     );
@@ -310,10 +147,7 @@ export async function isValidEntityStatusValue(entityType, candidateValue, exist
     return true;
   }
   const active = await getStatusesByEntity(entityType, { includeInactive: false });
-  if (active.length > 0) {
-    return active.some((item) => item.value === norm);
-  }
-  return Boolean(CORE_DEFAULT_STATUS_VALUES[entityType]?.has(norm));
+  return active.some((item) => item.value === norm);
 }
 
 /**
@@ -340,7 +174,6 @@ export async function findStatusById(id) {
 
   const pool = getPool();
   if (pool) {
-    await ensureMySqlSeeded(pool);
     const [rows] = await pool.execute(
       'SELECT * FROM master_statuses WHERE id = ? LIMIT 1',
       [numericId]
@@ -410,7 +243,6 @@ export async function addStatus(payload) {
 
   const pool = getPool();
   if (pool) {
-    await ensureMySqlSeeded(pool);
     await pool.execute(
       `INSERT INTO master_statuses
         (id, entityType, label, value, color, description, isSystem, status, sortOrder, createdBy, createdAt, updatedAt)

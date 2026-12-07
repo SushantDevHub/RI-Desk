@@ -2,6 +2,12 @@ import { useState, useEffect } from 'react';
 import { getToken } from '../api/authApi.js';
 import { sendChannelNotification } from '../api/notificationApi.js';
 import { API_BASE } from '../config/api.js';
+import {
+  getDefaultDeskLink,
+  buildAskWhatsAppMessage,
+  buildAskEmailBody,
+  resolveCurrentUserName,
+} from '../utils/askMessage.js';
 import './AskEmployeeDialog.css';
 
 const API = API_BASE;
@@ -12,15 +18,19 @@ export default function AskEmployeeDialog({
   currentUser,
   onClose,
 }) {
-  if (!ticket) return null;
-
   const [employeesList, setEmployeesList] = useState(initialEmployees);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [adminQuery, setAdminQuery] = useState('');
+  const [deskLink, setDeskLink] = useState(() => getDefaultDeskLink(ticket));
   const [loadingEmployees, setLoadingEmployees] = useState(false);
+
+  useEffect(() => {
+    setDeskLink(getDefaultDeskLink(ticket));
+  }, [ticket?.id, ticket?.ticketNumber]);
 
   // Fetch employees if initial list is empty
   useEffect(() => {
+    if (!ticket) return undefined;
     let isMounted = true;
     async function loadEmployees() {
       if (initialEmployees && initialEmployees.length > 0) {
@@ -51,11 +61,11 @@ export default function AskEmployeeDialog({
     return () => {
       isMounted = false;
     };
-  }, [initialEmployees]);
+  }, [initialEmployees, ticket]);
 
   // Set default selected employee based on ticket assignment or first employee
   useEffect(() => {
-    if (!employeesList || employeesList.length === 0) return;
+    if (!ticket || !employeesList || employeesList.length === 0) return;
 
     if (selectedEmployeeId) {
       // If already selected, ensure it exists in the list
@@ -93,29 +103,15 @@ export default function AskEmployeeDialog({
     }
   }, [employeesList, ticket, selectedEmployeeId]);
 
+  if (!ticket) return null;
+
   // Find currently selected employee object
   const selectedEmployee =
     employeesList.find((e) => String(e.id) === String(selectedEmployeeId)) ||
     employeesList[0] ||
     null;
 
-  // Resolve admin name
-  let adminName = currentUser?.name;
-  if (!adminName) {
-    try {
-      const token = getToken();
-      if (token) {
-        const payload = token.split('.')[1];
-        if (payload) {
-          const decoded = JSON.parse(
-            atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
-          );
-          adminName = decoded.name;
-        }
-      }
-    } catch {}
-  }
-  if (!adminName) adminName = 'Admin User';
+  const adminName = resolveCurrentUserName(currentUser, getToken(), 'Admin User');
 
   const clientName = ticket.client || ticket.customer || 'Client';
   const clientMobile = ticket.clientMobile || ticket.customerMobile || ticket.mobileNumber || '';
@@ -125,52 +121,21 @@ export default function AskEmployeeDialog({
   const employeeMobile = selectedEmployee?.mobileNumber || '';
   const employeeEmail = selectedEmployee?.email || '';
 
-  // Generate plain-text message for WhatsApp & Copy
+  // Generate clean plain-text message for WhatsApp
   function buildMessageText() {
-    const lines = [
-      `*RI-Desk Support: Instruction on Ticket #${ticket.id}*`,
-      `━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
-      `*To:* ${employeeName}`,
-      ``,
-      `*Admin Query / Instructions:*`,
-      adminQuery.trim()
-        ? `"${adminQuery.trim()}"`
-        : `[Please review this ticket and take the required action.]`,
-      ``,
-      `*Ticket Details:*`,
-      `• *ID:* #${ticket.id}`,
-      `• *Category:* ${ticket.category ? ticket.category.toUpperCase() : 'RECHARGE'}`,
-      `• *Priority:* ${ticket.priority ? ticket.priority.toUpperCase() : 'MEDIUM'}`,
-      `• *Status:* ${ticket.status ? ticket.status.toUpperCase() : 'OPEN'}`,
-      `• *Currently Assigned:* ${ticket.assignedTo || 'Unassigned'}`,
-    ];
-
-    if (ticket.transferNotes) {
-      lines.push(`• *Work Left / Notes:* ${ticket.transferNotes}`);
-    }
-
-    lines.push(
-      ``,
-      `*Client Profile:*`,
-      `• *Name / Company:* ${clientName}`
-    );
-
-    if (clientMobile) {
-      lines.push(`• *Mobile:* ${clientMobile}`);
-    }
-    if (clientEmail) {
-      lines.push(`• *Email:* ${clientEmail}`);
-    }
-
-    lines.push(
-      ``,
-      `*Ticket Description:*`,
-      `"${ticket.description || '—'}"`,
-      ``,
-      `_Sent by: ${adminName} (Admin) via RI-Desk_`
-    );
-
-    return lines.join('\n');
+    return buildAskWhatsAppMessage({
+      recipientName: employeeName,
+      senderLabel: `${adminName} (Admin)`,
+      messageHeading: 'Instruction',
+      messageText:
+        adminQuery.trim() ||
+        'Please review this ticket and take the required action.',
+      ticket,
+      clientName,
+      clientMobile,
+      clientEmail,
+      deskLink,
+    });
   }
 
   function notifyEmployeeChannel(channel, title, message, contactInfo) {
@@ -224,8 +189,8 @@ export default function AskEmployeeDialog({
       alert(`No valid email address available for ${employeeName}.`);
       return;
     }
-    const emailSubject = `[RI-Desk Admin Query] Ticket #${ticket.id}${
-      ticket.category ? ` (${ticket.category.toUpperCase()})` : ''
+    const emailSubject = `RI-Desk Instruction - Ticket #${ticket.id}${
+      ticket.category ? ` (${String(ticket.category).toUpperCase()})` : ''
     }`;
     const summaryMsg = adminQuery.trim()
       ? adminQuery.trim()
@@ -236,35 +201,20 @@ export default function AskEmployeeDialog({
       summaryMsg,
       employeeEmail || ''
     );
-    const emailBody = [
-      `Hi ${employeeName},`,
-      ``,
-      `ADMIN INSTRUCTION :`,
-      adminQuery.trim()
-        ? adminQuery.trim()
-        : `Please review Ticket #${ticket.id} and share an update on the progress.`,
-      ``,
-      `TICKET DETAILS:`,
-      `Ticket ID: #${ticket.id}`,
-      `Category: ${ticket.category || 'recharge'}`,
-      `Priority: ${ticket.priority || 'medium'}`,
-      `Status: ${ticket.status || 'open'}`,
-      `Currently Assigned: ${ticket.assignedTo || 'Unassigned'}`,
-      ticket.transferNotes ? `Work Left: ${ticket.transferNotes}\n` : '',
-      `Description:`,
-      `${ticket.description || '—'}`,
-      ``,
-      `CLIENT PROFILE:`,
-      `Client: ${clientName}`,
-      clientMobile ? `Mobile: ${clientMobile}` : '',
-      clientEmail ? `Email: ${clientEmail}` : '',
-      ``,
-      `Regards,`,
-      `${adminName}`,
-      `RI-Desk Administrator`,
-    ]
-      .filter((l) => l !== '')
-      .join('\n');
+    const emailBody = buildAskEmailBody({
+      recipientName: employeeName,
+      messageHeading: 'Instruction',
+      messageText:
+        adminQuery.trim() ||
+        `Please review Ticket #${ticket.id} and share an update on the progress.`,
+      senderName: adminName,
+      signatureLine: 'RI-Desk Administrator',
+      ticket,
+      clientName,
+      clientMobile,
+      clientEmail,
+      deskLink,
+    });
 
     const mailtoUrl = `mailto:${employeeEmail}?subject=${encodeURIComponent(
       emailSubject
@@ -407,6 +357,22 @@ export default function AskEmployeeDialog({
               placeholder="Describe your query or doubt here (max 250 characters)..."
               value={adminQuery}
               onChange={(e) => setAdminQuery(e.target.value.slice(0, 250))}
+            />
+          </div>
+
+          {/* Desk Link Box */}
+          <div className="ask-emp-field">
+            <label htmlFor="ask-emp-desk-link" className="ask-emp-field-label">
+              Desk Link <span className="opt">(optional)</span>
+            </label>
+            <input
+              id="ask-emp-desk-link"
+              type="text"
+              inputMode="url"
+              className="ask-emp-input"
+              placeholder="https://your-desk-url/tickets"
+              value={deskLink}
+              onChange={(e) => setDeskLink(e.target.value)}
             />
           </div>
 

@@ -1,19 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getActiveStatuses } from '../api/statusApi.js';
 
-const FALLBACK_STATUSES = [
-  { id: 1, entityType: 'ticket', label: 'Open', value: 'open', color: '#2563eb', status: 'active' },
-  { id: 2, entityType: 'ticket', label: 'In Progress', value: 'in-progress', color: '#d97706', status: 'active' },
-  { id: 3, entityType: 'ticket', label: 'Resolved', value: 'resolved', color: '#059669', status: 'active' },
-  { id: 4, entityType: 'client', label: 'Active', value: 'active', color: '#059669', status: 'active' },
-  { id: 5, entityType: 'client', label: 'Inactive', value: 'inactive', color: '#64748b', status: 'active' },
-  { id: 6, entityType: 'client', label: 'Suspended', value: 'suspended', color: '#d97706', status: 'active' },
-  { id: 7, entityType: 'client', label: 'Terminated', value: 'terminated', color: '#dc2626', status: 'active' },
-  { id: 8, entityType: 'employee', label: 'Active', value: 'active', color: '#059669', status: 'active' },
-  { id: 9, entityType: 'employee', label: 'Inactive', value: 'inactive', color: '#64748b', status: 'active' },
-];
-
-function formatFallbackLabel(value = '') {
+function formatStatusSlugLabel(value = '') {
   const str = String(value || '').trim();
   if (!str) return '';
   return str
@@ -23,22 +11,22 @@ function formatFallbackLabel(value = '') {
 }
 
 /**
- * Shared hook providing active Status Master entries synced with /api/statuses.
- * Falls back gracefully to built-in Ticket, Client, and Employee statuses if offline.
+ * Shared hook providing active Status Master entries dynamically synced with /api/statuses.
+ * Displays only records configured by Admin in Masters.
  */
 export function useMasterStatuses() {
-  const [statuses, setStatuses] = useState(FALLBACK_STATUSES);
+  const [statuses, setStatuses] = useState([]);
   const [loadedFromApi, setLoadedFromApi] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const list = await getActiveStatuses();
-      if (Array.isArray(list) && list.length > 0) {
+      if (Array.isArray(list)) {
         setStatuses(list);
         setLoadedFromApi(true);
       }
     } catch {
-      // Retain defaults smoothly if offline
+      // Keep current API-fetched statuses on transient network error
     }
   }, []);
 
@@ -70,10 +58,10 @@ export function useMasterStatuses() {
     (entityType, value) => {
       const norm = String(value || '').trim().toLowerCase();
       if (!norm) return '';
-      const found =
-        statuses.find((s) => s.entityType === entityType && s.value === norm) ||
-        FALLBACK_STATUSES.find((s) => s.entityType === entityType && s.value === norm);
-      return found ? found.label : formatFallbackLabel(norm);
+      const found = statuses.find(
+        (s) => s.entityType === entityType && s.value === norm
+      );
+      return found ? found.label : formatStatusSlugLabel(norm);
     },
     [statuses]
   );
@@ -81,9 +69,9 @@ export function useMasterStatuses() {
   const getStatusColor = useCallback(
     (entityType, value) => {
       const norm = String(value || '').trim().toLowerCase();
-      const found =
-        statuses.find((s) => s.entityType === entityType && s.value === norm) ||
-        FALLBACK_STATUSES.find((s) => s.entityType === entityType && s.value === norm);
+      const found = statuses.find(
+        (s) => s.entityType === entityType && s.value === norm
+      );
       return found?.color || '#475569';
     },
     [statuses]

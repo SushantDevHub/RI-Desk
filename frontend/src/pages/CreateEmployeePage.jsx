@@ -8,6 +8,7 @@ import {
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import { useMasterDesignations } from '../hooks/useMasterDesignations.js';
+import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
 import './CreateEmployeePage.css';
 
 function EyeIcon({ visible }) {
@@ -59,9 +60,9 @@ export default function CreateEmployeePage({ onBack }) {
     confirmPassword: '',
   });
 
-  const [isCustomDesignation, setIsCustomDesignation] = useState(false);
   const [designationDropdownOpen, setDesignationDropdownOpen] = useState(false);
   const { designationTitles: availableDesignations } = useMasterDesignations();
+  const { employeeStatuses } = useMasterStatuses();
   const designationRef = useRef(null);
 
   const [showPassword, setShowPassword] = useState(false);
@@ -171,11 +172,10 @@ export default function CreateEmployeePage({ onBack }) {
         email: '',
         mobileNumber: '',
         designation: '',
-        status: 'active',
+        status: employeeStatuses[0]?.value || 'active',
         password: '',
         confirmPassword: '',
       });
-      setIsCustomDesignation(false);
       setDesignationDropdownOpen(false);
     } catch (err) {
       setError(err.message);
@@ -214,139 +214,106 @@ export default function CreateEmployeePage({ onBack }) {
             {fieldErrors.name && <span className="ri-field-error">{fieldErrors.name}</span>}
           </div>
 
-          {/* Designation Row: Dropdown Button & Custom Option */}
+          {/* Designation Row (Designation Master Dropdown) */}
           <div className="form-group designation-form-group" ref={designationRef}>
             <div className="designation-header-row">
               <label>Designation</label>
-              <button
-                type="button"
-                className="designation-toggle-btn"
-                onClick={() => {
-                  setIsCustomDesignation((prev) => !prev);
-                  setDesignationDropdownOpen(false);
-                }}
-              >
-                {isCustomDesignation ? (
-                  <>
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                    >
-                      <line x1="8" y1="6" x2="21" y2="6"></line>
-                      <line x1="8" y1="12" x2="21" y2="12"></line>
-                      <line x1="8" y1="18" x2="21" y2="18"></line>
-                      <line x1="3" y1="6" x2="3.01" y2="6"></line>
-                      <line x1="3" y1="12" x2="3.01" y2="12"></line>
-                      <line x1="3" y1="18" x2="3.01" y2="18"></line>
-                    </svg>
-                    Choose from list
-                  </>
-                ) : (
-                  <>
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                    >
-                      <line x1="12" y1="5" x2="12" y2="19"></line>
-                      <line x1="5" y1="12" x2="19" y2="12"></line>
-                    </svg>
-                    Custom Designation
-                  </>
-                )}
-              </button>
             </div>
 
-            {!isCustomDesignation ? (
-              <div className="designation-dropdown-wrap">
-                {/* Button that toggles the basic dropdown */}
-                <button
-                  type="button"
-                  className={`designation-dropdown-trigger ${
-                    designationDropdownOpen ? 'active' : ''
-                  }`}
-                  onClick={() => setDesignationDropdownOpen((prev) => !prev)}
-                  aria-haspopup="listbox"
-                  aria-expanded={designationDropdownOpen}
-                >
-                  <span className="designation-trigger-label">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="designation-icon"
-                    >
-                      <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-                      <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
-                    </svg>
-                    <span
-                      className={`designation-text ${
-                        form.designation
-                          ? 'designation-value'
-                          : 'designation-placeholder'
-                      }`}
-                    >
-                      {form.designation || 'Select Designation...'}
-                    </span>
+            <div className="designation-dropdown-wrap">
+              {/* Button that toggles the Designation Master dropdown */}
+              <button
+                type="button"
+                className={`designation-dropdown-trigger ${
+                  designationDropdownOpen ? 'active' : ''
+                }`}
+                onClick={() => setDesignationDropdownOpen((prev) => !prev)}
+                aria-haspopup="listbox"
+                aria-expanded={designationDropdownOpen}
+              >
+                <span className="designation-trigger-label">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="designation-icon"
+                  >
+                    <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
+                    <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+                  </svg>
+                  <span
+                    className={`designation-text ${
+                      form.designation
+                        ? 'designation-value'
+                        : 'designation-placeholder'
+                    }`}
+                  >
+                    {form.designation || 'Select Designation...'}
                   </span>
+                </span>
 
-                  <span className="designation-trigger-end">
-                    {form.designation && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        className="designation-reset-btn"
-                        title="Clear designation"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setForm((prev) => ({ ...prev, designation: '' }));
+                <span className="designation-trigger-end">
+                  {form.designation && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className="designation-reset-btn"
+                      title="Clear designation"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setForm((prev) => ({ ...prev, designation: '' }));
+                      }}
+                    >
+                      ✕
+                    </span>
+                  )}
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`designation-arrow ${
+                      designationDropdownOpen ? 'open' : ''
+                    }`}
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </span>
+              </button>
+
+              {/* Dropdown Menu */}
+              {designationDropdownOpen && (
+                <div className="designation-dropdown-panel" role="listbox">
+                  <div className="designation-panel-header">
+                    <span>Designations</span>
+                    <span className="designation-counter">
+                      {availableDesignations.length} available
+                    </span>
+                  </div>
+
+                  <div className="designation-dropdown-list">
+                    {availableDesignations.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '12px 14px',
+                          fontSize: '13px',
+                          color: '#64748b',
+                          textAlign: 'center',
                         }}
                       >
-                        ✕
-                      </span>
-                    )}
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className={`designation-arrow ${
-                        designationDropdownOpen ? 'open' : ''
-                      }`}
-                    >
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </span>
-                </button>
-
-                {/* Dropdown Menu */}
-                {designationDropdownOpen && (
-                  <div className="designation-dropdown-panel" role="listbox">
-                    <div className="designation-panel-header">
-                      <span>Standard Designations</span>
-                      <span className="designation-counter">
-                        {availableDesignations.length} available
-                      </span>
-                    </div>
-
-                    <div className="designation-dropdown-list">
-                      {availableDesignations.map((title) => {
+                        No designations added in Masters yet.
+                      </div>
+                    ) : (
+                      availableDesignations.map((title) => {
                         const isSelected = form.designation === title;
                         return (
                           <div
@@ -377,26 +344,14 @@ export default function CreateEmployeePage({ onBack }) {
                             )}
                           </div>
                         );
-                      })}
-                    </div>
-
-                    <div className="designation-panel-footer">
-                      <button
-                        type="button"
-                        className="designation-custom-option-btn"
-                        onClick={() => {
-                          setIsCustomDesignation(true);
-                          setDesignationDropdownOpen(false);
-                        }}
-                      >
-                        <span className="designation-plus-icon">+</span>
-                        <span>Type a custom designation instead</span>
-                      </button>
-                    </div>
+                      })
+                    )}
                   </div>
-                )}
+                </div>
+              )}
 
-                {/* Quick Selection Pills */}
+              {/* Quick Selection Pills */}
+              {availableDesignations.length > 0 && (
                 <div className="designation-pills-row">
                   <span className="designation-pills-title">Quick Select:</span>
                   <div className="designation-pills-list">
@@ -416,61 +371,8 @@ export default function CreateEmployeePage({ onBack }) {
                     ))}
                   </div>
                 </div>
-              </div>
-            ) : (
-              /* Custom Designation Input Box */
-              <div className="designation-custom-box">
-                <div className="designation-custom-input-wrap">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="#64748b"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="designation-custom-icon"
-                  >
-                    <path d="M12 20h9" />
-                    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" />
-                  </svg>
-                  <input
-                    type="text"
-                    name="designation"
-                    value={form.designation}
-                    onChange={handleChange}
-                    placeholder="Enter custom designation (e.g. Lead DevOps Engineer)"
-                    autoFocus
-                    className="designation-custom-input"
-                  />
-                  {form.designation && (
-                    <button
-                      type="button"
-                      className="designation-custom-clear-btn"
-                      onClick={() =>
-                        setForm((prev) => ({ ...prev, designation: '' }))
-                      }
-                      title="Clear"
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-                <div className="designation-custom-footer">
-                  <span className="designation-custom-note">
-                    💡 Enter any custom role or specific job title for this employee.
-                  </span>
-                  <button
-                    type="button"
-                    className="designation-revert-btn"
-                    onClick={() => setIsCustomDesignation(false)}
-                  >
-                    ← Back to standard presets
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {/* Mobile Number */}

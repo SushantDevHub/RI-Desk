@@ -1,24 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getActiveDesignations } from '../api/designationApi.js';
 
-export const FALLBACK_DESIGNATIONS = [
-  { id: 1, title: 'Support Specialist', code: 'SSP', department: 'Support', status: 'active' },
-  { id: 2, title: 'Technical Support Engineer', code: 'TSE', department: 'Technical Support', status: 'active' },
-  { id: 3, title: 'Senior Support Executive', code: 'SSE', department: 'Support', status: 'active' },
-  { id: 4, title: 'Helpdesk Analyst', code: 'HDA', department: 'Helpdesk', status: 'active' },
-  { id: 5, title: 'Client Relationship Executive', code: 'CRE', department: 'Client Relations', status: 'active' },
-  { id: 6, title: 'Operations Executive', code: 'OPE', department: 'Operations', status: 'active' },
-  { id: 7, title: 'Billing & Accounts Executive', code: 'BAE', department: 'Billing & Accounts', status: 'active' },
-  { id: 8, title: 'System Administrator', code: 'SYS', department: 'IT & Admin', status: 'active' },
-  { id: 9, title: 'Team Lead', code: 'TML', department: 'Management', status: 'active' },
-];
-
 /**
- * Shared hook providing active Designation Master entries synced with /api/designations.
- * Falls back gracefully to built-in standard job titles when offline.
+ * Shared hook providing active Designation Master entries dynamically synced with /api/designations.
+ * Displays only records configured by Admin in Masters.
  */
 export function useMasterDesignations() {
-  const [designations, setDesignations] = useState(FALLBACK_DESIGNATIONS);
+  const [designations, setDesignations] = useState([]);
   const [loadedFromApi, setLoadedFromApi] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -29,7 +17,7 @@ export function useMasterDesignations() {
         setLoadedFromApi(true);
       }
     } catch {
-      // Retain default fallback list smoothly when offline
+      // Keep current API-fetched designations on transient network error
     }
   }, []);
 

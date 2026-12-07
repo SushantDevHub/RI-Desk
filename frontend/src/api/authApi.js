@@ -1,5 +1,4 @@
 import { API_BASE as API_ROOT_BASE } from '../config/api.js';
-
 const API_BASE = `${API_ROOT_BASE}/auth`;
 const TOKEN_KEY = 'auth_token';
 

@@ -1,40 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { servicesMasterApi, featuresMasterApi } from '../api/catalogMasterApi.js';
 
-export const DEFAULT_SERVICES_LIST = [
-  'Broadband',
-  'Cable TV',
-  'DTH',
-  'Electricity',
-  'Fastag',
-  'Finance',
-  'Gift Cards',
-  'Insurance',
-  'LPG Booking',
-  'Landline',
-  'Mobile',
-  'Payment',
-  'Pipe Gas',
-  'Postpaid',
-  'Recharge',
-  'Technical',
-  'Wallet',
-  'Water',
-];
-
-export const DEFAULT_FEATURES_LIST = ['WhatsApp', 'Email'];
-
-function toFallbackRecords(names = []) {
-  return names.map((name, idx) => ({
-    id: idx + 1,
-    name,
-    description: '',
-    status: 'active',
-  }));
-}
-
-function useCatalogHook({ apiClient, eventName, fallbackNames }) {
-  const [items, setItems] = useState(() => toFallbackRecords(fallbackNames));
+function useCatalogHook({ apiClient, eventName }) {
+  const [items, setItems] = useState([]);
   const [loadedFromApi, setLoadedFromApi] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -45,7 +13,7 @@ function useCatalogHook({ apiClient, eventName, fallbackNames }) {
         setLoadedFromApi(true);
       }
     } catch {
-      // Keep default catalog fallback cleanly when offline or unauthenticated
+      // Keep current API-fetched catalog items on transient network error
     }
   }, [apiClient]);
 
@@ -69,13 +37,12 @@ function useCatalogHook({ apiClient, eventName, fallbackNames }) {
 }
 
 /**
- * Shared hook providing active Client Services synced with /api/services.
+ * Shared hook providing active Client Services dynamically synced with /api/services.
  */
 export function useMasterServices() {
   const { items, names, loadedFromApi, refresh } = useCatalogHook({
     apiClient: servicesMasterApi,
     eventName: 'services-updated',
-    fallbackNames: DEFAULT_SERVICES_LIST,
   });
 
   return {
@@ -87,13 +54,12 @@ export function useMasterServices() {
 }
 
 /**
- * Shared hook providing active Client Features synced with /api/features.
+ * Shared hook providing active Client Features dynamically synced with /api/features.
  */
 export function useMasterFeatures() {
   const { items, names, loadedFromApi, refresh } = useCatalogHook({
     apiClient: featuresMasterApi,
     eventName: 'features-updated',
-    fallbackNames: DEFAULT_FEATURES_LIST,
   });
 
   return {

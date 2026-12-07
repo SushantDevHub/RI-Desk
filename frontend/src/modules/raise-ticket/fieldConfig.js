@@ -2,18 +2,6 @@
  * Field configuration and helper options for the Raise Ticket module.
  */
 
-export const CATEGORIES = [
-  'Mobile Recharge',
-  'DTH Recharge',
-  'Gateway / Payment',
-  'Electricity Bill',
-  'Wallet',
-  'Technical Issue',
-  'Fastag',
-  'Account & Profile',
-  'Other',
-];
-
 /**
  * Returns the provider category key ('mobile', 'dth', 'payment', 'electricity')
  * if the selected category requires a dependent searchable provider dropdown.
@@ -163,7 +151,7 @@ export const INITIAL_FORM_VALUES = {
   mobileNumber: '',
   email: '',
   userType: 'client',
-  category: 'Mobile Recharge',
+  category: '',
   provider: '',
   customProvider: '',
   subject: '',
