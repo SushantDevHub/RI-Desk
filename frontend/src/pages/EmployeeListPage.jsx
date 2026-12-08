@@ -112,7 +112,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   const [deleting, setDeleting] = useState(false);
   const [highlightedEmployeeId, setHighlightedEmployeeId] = useState(null);
 
-  const { designationTitles } = useMasterDesignations();
+  const { designationTitles, getDesignationByTitle } = useMasterDesignations();
   const [contactDialog, setContactDialog] = useState(null);
   const { employeeStatuses, getStatusLabel: getMasterEmployeeStatusLabel, getStatusColor } = useMasterStatuses();
 
@@ -198,11 +198,11 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     setEditFieldErrors({});
     setShowEditPassword(false);
     setShowEditConfirmPassword(false);
-    const existingDesig = employee.designation || '';
+    const matchedDesig = getDesignationByTitle(employee.designation);
     setEditingEmployee({
       ...employee,
       status: employee.status || 'active',
-      designation: existingDesig,
+      designation: matchedDesig ? matchedDesig.title : '',
       password: '',
       confirmPassword: '',
     });
@@ -309,11 +309,12 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     setMessage('');
 
     try {
+      const matchedEditDesig = getDesignationByTitle(editingEmployee.designation);
       const updatePayload = {
         name: (editingEmployee.name || '').trim(),
         email: (editingEmployee.email || '').trim(),
         mobileNumber: String(editingEmployee.mobileNumber || '').trim(),
-        designation: (editingEmployee.designation || '').trim(),
+        designation: matchedEditDesig ? matchedEditDesig.title : '',
       };
       if (trimmedPassword) {
         updatePayload.password = trimmedPassword;
@@ -486,6 +487,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                   <th>Email</th>
                   <th>Mobile Number</th>
                   <th>Designation</th>
+                  <th>Designation Code</th>
                   <th style={{ width: 120, textAlign: 'center' }}>Employee Status</th>
                   <th>Actions</th>
                 </tr>
@@ -570,16 +572,33 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                       )}
                     </td>
 
-                    <td>
-                      {employee.designation ? (
-                        <span className="employee-designation-plain">
-                          <span className="employee-designation-logo">💼</span>
-                          <span>{employee.designation}</span>
-                        </span>
-                      ) : (
-                        <span style={{ color: '#94a3b8' }}>—</span>
-                      )}
-                    </td>
+                    {(() => {
+                      const matchedEmpDesig = getDesignationByTitle(employee.designation);
+                      return (
+                        <>
+                          <td>
+                            {matchedEmpDesig ? (
+                              <span className="employee-designation-plain">
+                                <span className="employee-designation-logo">💼</span>
+                                <span>{matchedEmpDesig.title}</span>
+                              </span>
+                            ) : (
+                              <span style={{ color: '#94a3b8' }}>—</span>
+                            )}
+                          </td>
+
+                          <td>
+                            {matchedEmpDesig?.code ? (
+                              <span className="employee-designation-code-badge">
+                                {matchedEmpDesig.code}
+                              </span>
+                            ) : (
+                              <span style={{ color: '#94a3b8' }}>—</span>
+                            )}
+                          </td>
+                        </>
+                      );
+                    })()}
 
                     <td style={{ textAlign: 'center' }}>
                       {(() => {
@@ -722,7 +741,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
               className="employee-form"
               noValidate
             >
-              <label>
+              <label className="employee-form-full">
                 Full Name *
                 <input
                   name="name"
@@ -741,38 +760,52 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </label>
 
-              {/* Designation Dropdown (Designation Master) */}
-              <div className="employee-designation-field">
-                <label htmlFor="create-designation-select">
-                  Designation
+              {/* Designation & Designation Code (Designation Master) */}
+              <div className="employee-designation-row">
+                <div className="employee-designation-field">
+                  <label htmlFor="create-designation-select">
+                    Designation
+                  </label>
+                  <select
+                    id="create-designation-select"
+                    className="employee-form-select"
+                    value={getDesignationByTitle(createForm.designation)?.title || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCreateForm((prev) => ({
+                        ...prev,
+                        designation: val,
+                      }));
+                    }}
+                  >
+                    <option value="">
+                      {designationTitles.length === 0
+                        ? 'No designations added in Masters'
+                        : 'Select Designation...'}
+                    </option>
+                    {designationTitles.length > 0 && (
+                      <optgroup label="Designations">
+                        {designationTitles.map((desig) => (
+                          <option key={desig} value={desig}>
+                            {desig}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+
+                <label htmlFor="create-designation-code" className="employee-designation-code-field">
+                  Designation Code
+                  <input
+                    id="create-designation-code"
+                    type="text"
+                    className="employee-designation-code-input"
+                    value={getDesignationByTitle(createForm.designation)?.code || ''}
+                    placeholder="—"
+                    readOnly
+                  />
                 </label>
-                <select
-                  id="create-designation-select"
-                  className="employee-form-select"
-                  value={createForm.designation || ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setCreateForm((prev) => ({
-                      ...prev,
-                      designation: val,
-                    }));
-                  }}
-                >
-                  <option value="">
-                    {designationTitles.length === 0
-                      ? 'No designations added in Masters'
-                      : 'Select Designation...'}
-                  </option>
-                  {designationTitles.length > 0 && (
-                    <optgroup label="Designations">
-                      {designationTitles.map((desig) => (
-                        <option key={desig} value={desig}>
-                          {desig}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
               </div>
 
               <label>
@@ -947,7 +980,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
               className="employee-form"
               noValidate
             >
-              <label>
+              <label className="employee-form-full">
                 Full Name *
                 <input
                   type="text"
@@ -969,46 +1002,59 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </label>
 
-              {/* Designation Dropdown in Edit Dialog */}
-              <div className="employee-designation-field">
-                <label htmlFor="edit-designation-select">
-                  Designation
-                </label>
+              {/* Designation & Designation Code in Edit Dialog */}
+              {(() => {
+                const matchedEditDesig = getDesignationByTitle(editingEmployee.designation);
+                return (
+                  <div className="employee-designation-row">
+                    <div className="employee-designation-field">
+                      <label htmlFor="edit-designation-select">
+                        Designation
+                      </label>
 
-                <select
-                  id="edit-designation-select"
-                  className="employee-form-select"
-                  value={editingEmployee.designation || ''}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setEditingEmployee((prev) => ({
-                      ...prev,
-                      designation: val,
-                    }));
-                  }}
-                >
-                  <option value="">
-                    {designationTitles.length === 0
-                      ? 'No designations added in Masters'
-                      : 'Select Designation...'}
-                  </option>
-                  {designationTitles.length > 0 && (
-                    <optgroup label="Designations">
-                      {designationTitles.map((desig) => (
-                        <option key={desig} value={desig}>
-                          {desig}
+                      <select
+                        id="edit-designation-select"
+                        className="employee-form-select"
+                        value={matchedEditDesig ? matchedEditDesig.title : ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditingEmployee((prev) => ({
+                            ...prev,
+                            designation: val,
+                          }));
+                        }}
+                      >
+                        <option value="">
+                          {designationTitles.length === 0
+                            ? 'No designations added in Masters'
+                            : 'Select Designation...'}
                         </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {editingEmployee.designation &&
-                    !designationTitles.includes(editingEmployee.designation) && (
-                      <option value={editingEmployee.designation}>
-                        {editingEmployee.designation}
-                      </option>
-                    )}
-                </select>
-              </div>
+                        {designationTitles.length > 0 && (
+                          <optgroup label="Designations">
+                            {designationTitles.map((desig) => (
+                              <option key={desig} value={desig}>
+                                {desig}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+
+                    <label htmlFor="edit-designation-code" className="employee-designation-code-field">
+                      Designation Code
+                      <input
+                        id="edit-designation-code"
+                        type="text"
+                        className="employee-designation-code-input"
+                        value={matchedEditDesig?.code || ''}
+                        placeholder="—"
+                        readOnly
+                      />
+                    </label>
+                  </div>
+                );
+              })()}
 
               <label>
                 Mobile Number *

@@ -170,8 +170,8 @@ function sortClientsDescending(a, b) {
 export default function ClientManagementPage({ isAdmin = true }) {
   const [clients, setClients] = useState([]);
   const { clientStatuses, getStatusLabel: getMasterClientStatusLabel, getStatusColor } = useMasterStatuses();
-  const { serviceNames } = useMasterServices();
-  const { featureNames } = useMasterFeatures();
+  const { serviceNames, loadedFromApi: servicesLoaded } = useMasterServices();
+  const { featureNames, loadedFromApi: featuresLoaded } = useMasterFeatures();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -314,12 +314,22 @@ export default function ClientManagementPage({ isAdmin = true }) {
   function openEditDialog(client) {
     if (!isAdmin) return;
     setEditingClient(client);
-    const clientServices = Array.isArray(client.services)
-      ? [...client.services]
-      : Array.isArray(client.servicesFeatures)
-      ? [...client.servicesFeatures]
-      : [];
-    const clientFeatures = Array.isArray(client.features) ? [...client.features] : [];
+    const clientServices = (
+      Array.isArray(client.services)
+        ? [...client.services]
+        : Array.isArray(client.servicesFeatures)
+        ? [...client.servicesFeatures]
+        : []
+    ).filter((s) => {
+      const norm = String(s || '').trim().toLowerCase();
+      return norm && (!servicesLoaded || activeMasterServiceSet.has(norm));
+    });
+    const clientFeatures = (Array.isArray(client.features) ? [...client.features] : []).filter(
+      (f) => {
+        const norm = String(f || '').trim().toLowerCase();
+        return norm && norm !== 'sms' && (!featuresLoaded || activeMasterFeatureSet.has(norm));
+      }
+    );
 
     const digitsMobile = String(client.mobileNumber || '').replace(/\D/g, '');
     const extractedState = extractClientState(client.cityState);
@@ -759,34 +769,50 @@ export default function ClientManagementPage({ isAdmin = true }) {
     }
   }
 
-  // Distinct services and features actually assigned to registered clients (for stat cards)
+  // Active Master sets so deleted/preloaded non-Master tags never skew counts or filters
+  const activeMasterServiceSet = useMemo(
+    () => new Set(serviceNames.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)),
+    [serviceNames]
+  );
+  const activeMasterFeatureSet = useMemo(
+    () => new Set(featureNames.map((f) => String(f || '').trim().toLowerCase()).filter(Boolean)),
+    [featureNames]
+  );
+
+  function getClientMasterServices(client) {
+    if (!Array.isArray(client?.services)) return [];
+    return client.services.filter((s) => {
+      const val = String(s || '').trim();
+      if (!val) return false;
+      return !servicesLoaded || activeMasterServiceSet.has(val.toLowerCase());
+    });
+  }
+
+  function getClientMasterFeatures(client) {
+    if (!Array.isArray(client?.features)) return [];
+    return client.features.filter((f) => {
+      const val = String(f || '').trim();
+      if (!val || val.toUpperCase() === 'SMS') return false;
+      return !featuresLoaded || activeMasterFeatureSet.has(val.toLowerCase());
+    });
+  }
+
+  // Distinct active Master services and features actually assigned to registered clients (for stat cards)
   const activeClientServices = useMemo(() => {
     const set = new Set();
     clients.forEach((c) => {
-      if (Array.isArray(c.services)) {
-        c.services.forEach((s) => {
-          const val = String(s || '').trim();
-          if (val) set.add(val);
-        });
-      }
+      getClientMasterServices(c).forEach((s) => set.add(String(s).trim()));
     });
     return Array.from(set).sort();
-  }, [clients]);
+  }, [clients, servicesLoaded, activeMasterServiceSet]);
 
   const activeClientFeatures = useMemo(() => {
     const set = new Set();
     clients.forEach((c) => {
-      if (Array.isArray(c.features)) {
-        c.features.forEach((f) => {
-          const val = String(f || '').trim();
-          if (val && val.toUpperCase() !== 'SMS') {
-            set.add(val);
-          }
-        });
-      }
+      getClientMasterFeatures(c).forEach((f) => set.add(String(f).trim()));
     });
     return Array.from(set).sort();
-  }, [clients]);
+  }, [clients, featuresLoaded, activeMasterFeatureSet]);
 
   // Masters catalog lists for filter dropdowns (single source of truth)
   const allUsedServices = useMemo(() => [...serviceNames].sort(), [serviceNames]);
@@ -795,12 +821,12 @@ export default function ClientManagementPage({ isAdmin = true }) {
   // Statistics
   const totalRevenue = useMemo(() => {
     return clients
-      .filter((c) => c.status === 'active')
+      .filter((c) => normalizeClientStatus(c.status) === 'active')
       .reduce((sum, c) => sum + (Number(c.monthlyRental) || 0), 0);
   }, [clients]);
 
   const activeClientsCount = useMemo(() => {
-    return clients.filter((c) => c.status === 'active').length;
+    return clients.filter((c) => normalizeClientStatus(c.status) === 'active').length;
   }, [clients]);
 
   // Filtered clients list
@@ -808,18 +834,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
     const q = search.trim().toLowerCase();
     let result = clients.filter((client) => {
       // Interactive card filter
-      if (cardFilter === 'active' && client.status !== 'active') return false;
-      if (cardFilter === 'revenue' && (Number(client.monthlyRental) || 0) <= 0) return false;
+      if (cardFilter === 'active' && normalizeClientStatus(client.status) !== 'active') return false;
       if (
-        cardFilter === 'services' &&
-        (!Array.isArray(client.services) || client.services.length === 0)
+        cardFilter === 'revenue' &&
+        (normalizeClientStatus(client.status) !== 'active' || (Number(client.monthlyRental) || 0) <= 0)
       ) {
         return false;
       }
-      if (
-        cardFilter === 'features' &&
-        (!Array.isArray(client.features) || client.features.length === 0)
-      ) {
+      if (cardFilter === 'services' && getClientMasterServices(client).length === 0) {
+        return false;
+      }
+      if (cardFilter === 'features' && getClientMasterFeatures(client).length === 0) {
         return false;
       }
 
@@ -833,14 +858,12 @@ export default function ClientManagementPage({ isAdmin = true }) {
       }
 
       if (serviceFilter !== 'all') {
-        const hasService =
-          Array.isArray(client.services) && client.services.includes(serviceFilter);
+        const hasService = getClientMasterServices(client).includes(serviceFilter);
         if (!hasService) return false;
       }
 
       if (featureFilter !== 'all') {
-        const hasFeature =
-          Array.isArray(client.features) && client.features.includes(featureFilter);
+        const hasFeature = getClientMasterFeatures(client).includes(featureFilter);
         if (!hasFeature) return false;
       }
 
@@ -861,7 +884,19 @@ export default function ClientManagementPage({ isAdmin = true }) {
     }
 
     return result;
-  }, [clients, search, statusFilter, stateFilter, serviceFilter, featureFilter, cardFilter]);
+  }, [
+    clients,
+    search,
+    statusFilter,
+    stateFilter,
+    serviceFilter,
+    featureFilter,
+    cardFilter,
+    servicesLoaded,
+    featuresLoaded,
+    activeMasterServiceSet,
+    activeMasterFeatureSet,
+  ]);
 
   const effectivePageSize = pageSize;
   const totalPages = Math.max(1, Math.ceil(filteredClients.length / effectivePageSize));
@@ -1089,7 +1124,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
           tabIndex={0}
           aria-pressed={cardFilter === 'revenue'}
           aria-label={`Monthly Rental Revenue: ${formatCurrency(totalRevenue)}. Click to view paying clients.`}
-          title={`Click to filter paying clients (${clients.filter((c) => Number(c.monthlyRental) > 0).length} clients)`}
+          title={`Click to filter paying active clients (${clients.filter((c) => normalizeClientStatus(c.status) === 'active' && (Number(c.monthlyRental) || 0) > 0).length} clients)`}
           className={`client-stat-card stat-accent-indigo ${cardFilter === 'revenue' ? 'active' : ''}`}
           style={{
             '--card-accent': '#4f46e5',
@@ -1287,7 +1322,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
         </div>
 
         <label className="client-pagesize-label">
-          <span>Shows:</span>
+          <span>Show:</span>
           <select
             className="client-filter-select client-pagesize-select"
             value={pageSize}
@@ -1403,8 +1438,8 @@ export default function ClientManagementPage({ isAdmin = true }) {
               </thead>
               <tbody>
                 {paginatedClients.map((client) => {
-                  const servicesList = Array.isArray(client.services) ? client.services : [];
-                  const featuresList = Array.isArray(client.features) ? client.features : [];
+                  const servicesList = getClientMasterServices(client);
+                  const featuresList = getClientMasterFeatures(client);
 
                   const renderLimitedTagsCell = (items, label) => {
                     const visible = items.slice(0, 4);
@@ -2372,9 +2407,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   singular: 'feature',
                 },
               ].map((section) => {
-                const items = Array.isArray(viewingClient[section.key])
-                  ? viewingClient[section.key]
-                  : [];
+                const items =
+                  section.key === 'services'
+                    ? getClientMasterServices(viewingClient)
+                    : getClientMasterFeatures(viewingClient);
                 return (
                   <div key={section.key} className="client-view-section">
                     <div className="client-section-heading">

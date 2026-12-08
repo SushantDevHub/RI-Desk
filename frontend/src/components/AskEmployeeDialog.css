@@ -161,54 +161,69 @@
   box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
 }
 
-/* Action Buttons (WhatsApp & Email) just below description box */
-.ask-emp-action-buttons {
+/* Card Channel Icon Actions (WhatsApp & Email) */
+.ask-emp-summary-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 2px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.ask-emp-action-btn {
+.ask-emp-summary-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ask-emp-card-channels {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 15px;
+  gap: 6px;
+}
+
+.ask-emp-card-channel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
   border: 1px solid transparent;
-  line-height: 1.2;
+  cursor: pointer;
   transition: all 0.15s ease-in-out;
 }
 
-.ask-emp-action-btn svg {
-  flex-shrink: 0;
-}
-
-.ask-emp-action-btn.btn-wa {
+.ask-emp-card-channel-btn.btn-wa {
   background: #16a34a;
   color: #ffffff;
   border-color: #15803d;
 }
 
-.ask-emp-action-btn.btn-wa:hover {
+.ask-emp-card-channel-btn.btn-wa:hover:not(:disabled) {
   background: #15803d;
   box-shadow: 0 2px 8px rgba(22, 163, 74, 0.28);
   transform: translateY(-1px);
 }
 
-.ask-emp-action-btn.btn-email {
+.ask-emp-card-channel-btn.btn-email {
   background: #0284c7;
   color: #ffffff;
   border-color: #0369a1;
 }
 
-.ask-emp-action-btn.btn-email:hover {
+.ask-emp-card-channel-btn.btn-email:hover:not(:disabled) {
   background: #0369a1;
   box-shadow: 0 2px 8px rgba(2, 132, 199, 0.28);
   transform: translateY(-1px);
+}
+
+.ask-emp-card-channel-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 /* Summary Card */
@@ -220,13 +235,6 @@
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.ask-emp-summary-header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
 }
 

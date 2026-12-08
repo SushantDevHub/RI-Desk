@@ -2965,7 +2965,7 @@ export default function DashboardPage({
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <label className="ticket-pagesize-label">
-                    <span>Shows:</span>
+                    <span>Show:</span>
                     <select
                       className="ticket-pagesize-select"
                       value={ticketPageSize}

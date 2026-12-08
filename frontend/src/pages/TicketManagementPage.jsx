@@ -1309,7 +1309,7 @@ export default function TicketManagementPage() {
         </div>
       </div>
 
-      {isAdmin ? (
+      {isAdmin && (
         <div className="ticket-controls">
           <input
             className="ticket-search"
@@ -1394,55 +1394,6 @@ export default function TicketManagementPage() {
             )}
           </div>
         </div>
-      ) : (
-        <div
-          className="ticket-employee-controls"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            marginBottom: 20,
-            flexWrap: 'wrap',
-            background: '#ffffff',
-            padding: '12px 18px',
-            borderRadius: '10px',
-            border: '1px solid #e2e8f0',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#1e293b' }}>
-              Choose All Employees:
-            </span>
-            <select
-              id="employee-staff-filter"
-              className="ticket-filter-select select-staff-filter"
-              value={staffFilter}
-              onChange={(event) => setStaffFilter(event.target.value)}
-              aria-label="Choose support staff from the dropdown"
-              style={{ minWidth: 220 }}
-            >
-              <option value="all">All Employees</option>
-              <option value="unassigned">Unassigned Tickets</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={String(emp.id)}>
-                  {emp.name} ({emp.mobileNumber || 'Support'})
-                  {String(emp.status || 'active').toLowerCase() === 'inactive' ? ' — Inactive' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-          {staffFilter !== 'all' && (
-            <button
-              type="button"
-              className="db-clear-card-filter-btn"
-              onClick={() => setStaffFilter('all')}
-              style={{ padding: '6px 12px' }}
-            >
-              ✕ Reset to All Support Staff
-            </button>
-          )}
-        </div>
       )}
 
       {/* ── Rows Filter Bar (Just Below Search Nav) ── */}
@@ -1462,20 +1413,41 @@ export default function TicketManagementPage() {
           )}
         </div>
 
-        <label className="ticket-pagesize-label">
-          <span>Shows:</span>
-          <select
-            className="ticket-filter-select ticket-pagesize-select"
-            value={pageSize}
-            onChange={(e) => setPageSize(Number(e.target.value))}
-            aria-label="Tickets shown per page"
-          >
-            <option value={10}>10</option>
-            <option value={25}>25</option>
-            <option value={50}>50</option>
-            <option value={100}>100</option>
-          </select>
-        </label>
+        <div className="ticket-rows-controls">
+          {!isAdmin && (
+            <select
+              id="employee-staff-filter"
+              className="ticket-filter-select select-staff-filter ticket-rows-staff-select"
+              value={staffFilter}
+              onChange={(event) => setStaffFilter(event.target.value)}
+              aria-label="Filter by employee"
+            >
+              <option value="all">All Employees</option>
+              <option value="unassigned">Unassigned</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={String(emp.id)}>
+                  {emp.name}
+                  {String(emp.status || 'active').toLowerCase() === 'inactive' ? ' — Inactive' : ''}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <label className="ticket-pagesize-label">
+            <span>Show:</span>
+            <select
+              className="ticket-filter-select ticket-pagesize-select"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              aria-label="Tickets shown per page"
+            >
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       {message && (

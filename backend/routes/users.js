@@ -14,6 +14,7 @@ import {
   getStatusesByEntity,
   slugifyStatusValue,
 } from '../utils/statusStore.js';
+import { getAllDesignations } from '../utils/designationStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
@@ -135,19 +136,35 @@ router.post('/', requireAdmin, async (req, res) => {
 
 router.get('/', authenticate, async (req, res) => {
   try {
-    const users = await getAllUsers();
+    const [users, allDesignations] = await Promise.all([
+      getAllUsers(),
+      getAllDesignations(),
+    ]);
+    const designationByTitle = new Map();
+    allDesignations.forEach((d) => {
+      if (d.status === 'inactive') return;
+      const key = String(d.title || '').trim().toLowerCase();
+      if (key && !designationByTitle.has(key)) {
+        designationByTitle.set(key, d);
+      }
+    });
 
     const employees = users
       .filter((user) => String(user.role || '').trim().toLowerCase() === 'employee')
-      .map((user) => ({
-        id: user.id,
-        name: user.name,
-        email: user.email || '',
-        mobileNumber: user.mobileNumber,
-        role: user.role,
-        designation: user.designation || '',
-        status: String(user.status || 'active').trim().toLowerCase() || 'active',
-      }));
+      .map((user) => {
+        const key = String(user.designation || '').trim().toLowerCase();
+        const masterDesig = key ? designationByTitle.get(key) : null;
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email || '',
+          mobileNumber: user.mobileNumber,
+          role: user.role,
+          designation: masterDesig ? masterDesig.title : '',
+          designationCode: masterDesig ? masterDesig.code : '',
+          status: String(user.status || 'active').trim().toLowerCase() || 'active',
+        };
+      });
 
     return res.json({
       employees,

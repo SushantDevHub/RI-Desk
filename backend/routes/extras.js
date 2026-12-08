@@ -12,6 +12,9 @@ import {
   updateEmailSettings,
   toPublicEmailSettings,
 } from '../utils/emailSettingsStore.js';
+import { sendTestEmail, mapSmtpError } from '../utils/emailService.js';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const router = express.Router();
 
@@ -331,6 +334,61 @@ router.put('/email/format', requireAdmin, async (req, res) => {
   } catch (error) {
     console.error('Save Email notification format error:', error);
     return res.status(500).json({ error: 'Failed to save Email notification format.' });
+  }
+});
+
+// POST /api/extras/email/test - Send a real test email using saved SMTP settings (admin only)
+router.post('/email/test', requireAdmin, async (req, res) => {
+  try {
+    const rawRecipient =
+      req.body?.to ?? req.body?.email ?? req.body?.recipientEmail ?? '';
+    const recipient = String(rawRecipient).trim();
+    const subject =
+      req.body?.subject !== undefined ? String(req.body.subject).trim() : '';
+    const message =
+      req.body?.message !== undefined ? String(req.body.message).trim() : '';
+
+    if (!recipient || recipient.length > 254 || !EMAIL_REGEX.test(recipient)) {
+      return res.status(400).json({
+        error: 'Please provide a valid recipient email address.',
+        errors: { to: 'Please provide a valid recipient email address.' },
+      });
+    }
+
+    if (subject.length > 255) {
+      return res.status(400).json({
+        error: 'Subject cannot exceed 255 characters.',
+        errors: { subject: 'Subject cannot exceed 255 characters.' },
+      });
+    }
+
+    if (message.length > 1000) {
+      return res.status(400).json({
+        error: 'Message cannot exceed 1000 characters.',
+        errors: { message: 'Message cannot exceed 1000 characters.' },
+      });
+    }
+
+    const delivery = await sendTestEmail({
+      to: recipient,
+      subject,
+      message,
+      triggeredBy: req.user?.name || req.user?.mobileNumber || 'Admin',
+    });
+
+    return res.json({
+      message: `Test email sent successfully to ${delivery.to}.`,
+      delivery,
+    });
+  } catch (error) {
+    const safeError = mapSmtpError(error);
+    if (safeError.status >= 500) {
+      console.error('Send test email error:', safeError.code, error?.message || '');
+    }
+    return res.status(safeError.status).json({
+      error: safeError.message,
+      code: safeError.code,
+    });
   }
 });
 

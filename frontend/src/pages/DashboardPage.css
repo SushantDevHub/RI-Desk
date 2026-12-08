@@ -1967,6 +1967,21 @@ html {
   line-height: 1;
 }
 
+.employee-designation-code-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #3730a3;
+  font-family: 'IBM Plex Mono', monospace, ui-monospace, SFMono-Regular;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
 .employee-contact-cell,
 .employee-email-cell {
   display: inline-flex;
@@ -2249,10 +2264,49 @@ background: linear-gradient(#312b9b, #4f46e5);}
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
+.employee-form-full {
+  grid-column: 1 / -1;
+}
+
+.employee-designation-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 150px;
+  gap: 16px;
+  align-items: start;
+}
+
 .employee-designation-field {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  min-width: 0;
+}
+
+.employee-designation-field label {
+  margin: 0;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.employee-designation-code-field {
+  min-width: 0;
+}
+
+.employee-form input.employee-designation-code-input,
+.employee-form-select {
+  min-height: 44px;
+}
+
+.employee-form input.employee-designation-code-input {
+  background: #f8fafc;
+  color: #3730a3;
+  font-family: 'IBM Plex Mono', monospace, ui-monospace, SFMono-Regular;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-align: center;
+  cursor: default;
 }
 
 .employee-label-action-row {
@@ -2500,6 +2554,10 @@ background: linear-gradient(#312b9b, #4f46e5);}
   }
 
   .employee-form {
+    grid-template-columns: 1fr;
+  }
+
+  .employee-designation-row {
     grid-template-columns: 1fr;
   }
 

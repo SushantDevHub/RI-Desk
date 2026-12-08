@@ -30,12 +30,34 @@ export function useMasterDesignations() {
     return () => window.removeEventListener('designations-updated', onUpdated);
   }, [refresh]);
 
+  const getDesignationByTitle = useCallback(
+    (title = '') => {
+      const norm = String(title || '').trim().toLowerCase();
+      if (!norm) return null;
+      return (
+        designations.find(
+          (d) =>
+            d.status !== 'inactive' &&
+            String(d.title || '').trim().toLowerCase() === norm
+        ) || null
+      );
+    },
+    [designations]
+  );
+
+  const getDesignationCode = useCallback(
+    (title = '') => getDesignationByTitle(title)?.code || '',
+    [getDesignationByTitle]
+  );
+
   return {
     designations,
     designationTitles: designations
       .filter((d) => d.status !== 'inactive')
       .map((d) => String(d.title || '').trim())
       .filter(Boolean),
+    getDesignationByTitle,
+    getDesignationCode,
     loadedFromApi,
     refresh,
   };

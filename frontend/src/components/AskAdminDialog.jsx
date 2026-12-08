@@ -63,6 +63,7 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
   const clientName = ticket.client || ticket.customer || 'Client';
   const clientMobile = ticket.clientMobile || ticket.customerMobile || ticket.mobileNumber || '';
   const clientEmail = ticket.clientEmail || ticket.customerEmail || ticket.email || '';
+  const hasQuery = employeeDoubt.trim().length > 0;
 
   // Generate clean plain-text message for WhatsApp
   function buildMessageText() {
@@ -105,6 +106,7 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
 
   // Handle WhatsApp action
   function handleSendWhatsApp() {
+    if (!hasQuery) return;
     const rawDigits = String(admin.mobileNumber || '').replace(/\D/g, '');
     const waNumber = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
     if (!waNumber) {
@@ -127,6 +129,7 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
 
   // Handle Email action
   function handleSendEmail() {
+    if (!hasQuery) return;
     if (!admin.email) {
       alert('No valid email address available for Admin.');
       return;
@@ -205,16 +208,55 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
           {/* Ticket & Client Summary Card */}
           <div className="ask-admin-summary-card">
             <div className="ask-admin-summary-header">
-              <span className="ask-admin-ticket-id">#{ticket.id}</span>
-              <span className="ask-admin-badge status">{ticket.status || 'open'}</span>
-              <span className={`ask-admin-badge priority-${ticket.priority || 'medium'}`}>
-                {ticket.priority || 'medium'}
-              </span>
-              {ticket.category && (
-                <span className="ask-admin-badge category">
-                  {ticket.category.toUpperCase()}
+              <div className="ask-admin-summary-badges">
+                <span className="ask-admin-ticket-id">#{ticket.id}</span>
+                <span className="ask-admin-badge status">{ticket.status || 'open'}</span>
+                <span className={`ask-admin-badge priority-${ticket.priority || 'medium'}`}>
+                  {ticket.priority || 'medium'}
                 </span>
-              )}
+                {ticket.category && (
+                  <span className="ask-admin-badge category">
+                    {ticket.category.toUpperCase()}
+                  </span>
+                )}
+              </div>
+
+              <div className="ask-admin-card-channels">
+                <button
+                  type="button"
+                  className="ask-admin-card-channel-btn btn-wa"
+                  onClick={handleSendWhatsApp}
+                  disabled={!hasQuery}
+                  aria-label="Send WhatsApp to Admin"
+                  title={
+                    hasQuery
+                      ? `Open WhatsApp chat with Admin (${admin.mobileNumber || ''})`
+                      : 'Enter a query first to enable WhatsApp'
+                  }
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                  </svg>
+                </button>
+
+                <button
+                  type="button"
+                  className="ask-admin-card-channel-btn btn-email"
+                  onClick={handleSendEmail}
+                  disabled={!hasQuery}
+                  aria-label="Send Email to Admin"
+                  title={
+                    hasQuery
+                      ? `Send Email to Admin (${admin.email || ''})`
+                      : 'Enter a query first to enable Email'
+                  }
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                    <polyline points="22,6 12,13 2,6" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
             <div className="ask-admin-client-box">
@@ -255,7 +297,7 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
           <div className="ask-admin-field">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label htmlFor="ask-admin-doubt-input" className="ask-admin-field-label">
-                Query for Admin <span className="opt">(optional)</span>
+                Query for Admin <span className="req">*</span>
               </label>
               <span style={{ fontSize: '11px', color: employeeDoubt.length >= 250 ? '#dc2626' : '#64748b', fontWeight: 600 }}>
                 {employeeDoubt.length}/250
@@ -286,34 +328,6 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
               value={deskLink}
               onChange={(e) => setDeskLink(e.target.value)}
             />
-          </div>
-
-          {/* Two small buttons just below the description box */}
-          <div className="ask-admin-action-buttons">
-            <button
-              type="button"
-              className="ask-admin-action-btn btn-wa"
-              onClick={handleSendWhatsApp}
-              title={`Open WhatsApp chat with Admin (${admin.mobileNumber || ''})`}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-              </svg>
-              <span>WhatsApp</span>
-            </button>
-
-            <button
-              type="button"
-              className="ask-admin-action-btn btn-email"
-              onClick={handleSendEmail}
-              title={`Send Email to Admin (${admin.email || ''})`}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-                <polyline points="22,6 12,13 2,6" />
-              </svg>
-              <span>Email</span>
-            </button>
           </div>
         </div>
 

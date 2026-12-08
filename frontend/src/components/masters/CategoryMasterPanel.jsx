@@ -449,7 +449,7 @@ export default function CategoryMasterPanel() {
         </div>
 
         <label className="masters-pagesize-label">
-          <span>Shows:</span>
+          <span>Show:</span>
           <select
             className="masters-filter-select masters-pagesize-select"
             value={pageSize}
