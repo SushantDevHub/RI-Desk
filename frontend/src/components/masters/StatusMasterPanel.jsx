@@ -33,13 +33,6 @@ const STANDARD_ROW_STATES = [
   { value: 'inactive', label: 'Inactive' },
 ];
 
-const CLIENT_ROW_STATES = [
-  { value: 'active', label: 'Active' },
-  { value: 'inactive', label: 'Inactive' },
-  { value: 'suspended', label: 'Suspended' },
-  { value: 'terminated', label: 'Terminated' },
-];
-
 const EMPTY_STATUS_FORM = {
   entityType: 'ticket',
   label: '',
@@ -301,14 +294,8 @@ export default function StatusMasterPanel() {
     setCardFilter(next);
     if (next === 'ticket' || next === 'client' || next === 'employee') {
       setEntityFilter(next);
-      if (next !== 'client' && (stateFilter === 'suspended' || stateFilter === 'terminated')) {
-        setStateFilter('all');
-      }
     } else {
       setEntityFilter('all');
-      if (stateFilter === 'suspended' || stateFilter === 'terminated') {
-        setStateFilter('all');
-      }
     }
   }
 
@@ -463,9 +450,6 @@ export default function StatusMasterPanel() {
                   ? val
                   : null
               );
-              if (val !== 'client' && (stateFilter === 'suspended' || stateFilter === 'terminated')) {
-                setStateFilter('all');
-              }
             }}
             aria-label="Filter by module"
           >
@@ -482,10 +466,7 @@ export default function StatusMasterPanel() {
             aria-label="Filter by active state"
           >
             <option value="all">All Statuses</option>
-            {(cardFilter === 'client' || entityFilter === 'client'
-              ? CLIENT_ROW_STATES
-              : STANDARD_ROW_STATES
-            ).map((opt) => (
+            {STANDARD_ROW_STATES.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label} Only
               </option>
@@ -598,10 +579,7 @@ export default function StatusMasterPanel() {
               </thead>
               <tbody>
                 {paginatedStatuses.map((item, idx) => {
-                  const rowStates =
-                    item.entityType === 'client'
-                      ? CLIENT_ROW_STATES
-                      : STANDARD_ROW_STATES;
+                  const rowStates = STANDARD_ROW_STATES;
                   const rowStatusValue = rowStates.some(
                     (opt) => opt.value === item.status
                   )
@@ -797,10 +775,9 @@ export default function StatusMasterPanel() {
                         ...prev,
                         entityType: nextEntity,
                         status:
-                          nextEntity !== 'client' &&
-                          (prev.status === 'suspended' || prev.status === 'terminated')
-                            ? 'active'
-                            : prev.status,
+                          prev.status === 'active' || prev.status === 'inactive'
+                            ? prev.status
+                            : 'active',
                       }));
                       if (fieldErrors.entityType) {
                         setFieldErrors((prev) => ({ ...prev, entityType: '' }));
@@ -825,10 +802,7 @@ export default function StatusMasterPanel() {
                       setForm((prev) => ({ ...prev, status: e.target.value }))
                     }
                   >
-                    {(form.entityType === 'client'
-                      ? CLIENT_ROW_STATES
-                      : STANDARD_ROW_STATES
-                    ).map((opt) => (
+                    {STANDARD_ROW_STATES.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>

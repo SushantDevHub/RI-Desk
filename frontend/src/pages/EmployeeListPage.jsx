@@ -315,6 +315,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
         email: (editingEmployee.email || '').trim(),
         mobileNumber: String(editingEmployee.mobileNumber || '').trim(),
         designation: matchedEditDesig ? matchedEditDesig.title : '',
+        status: editingEmployee.status || 'active',
       };
       if (trimmedPassword) {
         updatePayload.password = trimmedPassword;
@@ -598,10 +599,17 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                       {(() => {
                         const empStatus = employee.status || 'active';
                         const isBuiltIn = empStatus === 'active' || empStatus === 'inactive';
-                        const rowOptions = employeeStatuses.some((opt) => opt.value === empStatus)
-                          ? employeeStatuses
+                        const baseOptions =
+                          employeeStatuses.length > 0
+                            ? employeeStatuses
+                            : [
+                                { value: 'active', label: 'Active' },
+                                { value: 'inactive', label: 'Inactive' },
+                              ];
+                        const rowOptions = baseOptions.some((opt) => opt.value === empStatus)
+                          ? baseOptions
                           : [
-                              ...employeeStatuses,
+                              ...baseOptions,
                               {
                                 value: empStatus,
                                 label: getMasterEmployeeStatusLabel('employee', empStatus),
@@ -1167,6 +1175,45 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 {editFieldErrors.confirmPassword && (
                   <span className="ri-field-error">{editFieldErrors.confirmPassword}</span>
                 )}
+              </label>
+
+              <label className="employee-form-full">
+                Employee Status
+                <select
+                  className="employee-form-select"
+                  value={editingEmployee.status || 'active'}
+                  onChange={(event) =>
+                    setEditingEmployee((prev) => ({
+                      ...prev,
+                      status: event.target.value,
+                    }))
+                  }
+                >
+                  {(() => {
+                    const currentVal = editingEmployee.status || 'active';
+                    const baseOptions =
+                      employeeStatuses.length > 0
+                        ? employeeStatuses
+                        : [
+                            { value: 'active', label: 'Active' },
+                            { value: 'inactive', label: 'Inactive' },
+                          ];
+                    const modalOptions = baseOptions.some((opt) => opt.value === currentVal)
+                      ? baseOptions
+                      : [
+                          ...baseOptions,
+                          {
+                            value: currentVal,
+                            label: getMasterEmployeeStatusLabel('employee', currentVal),
+                          },
+                        ];
+                    return modalOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ));
+                  })()}
+                </select>
               </label>
               {error && (
                 <div className="employee-form-error" role="alert">

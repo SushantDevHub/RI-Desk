@@ -130,49 +130,52 @@ export function isChannelRecipient(n, userId, userRole = 'employee') {
 }
 
 /**
- * Check if a user is allowed to read or delete a specific notification.
+ * Check if a user is the authorized receiver for an in-app notification.
+ * Only the targeted recipient receives notifications and unread counts (never the sender).
  */
 export function isUserRecipient(n, userId, userRole = 'employee') {
-  const normUserId = String(userId);
-  const normRole = String(userRole || '').toLowerCase();
+  const normUserId = String(userId || '').trim();
+  const normRole = String(userRole || '').trim().toLowerCase();
 
-  // Admin can supervise all ticket transfers and notifications in RI-Desk
-  if (normRole === 'admin') {
-    return true;
+  // Senders must never receive notifications or unread counts for actions they triggered
+  if (
+    normUserId &&
+    n.senderId !== undefined &&
+    n.senderId !== null &&
+    String(n.senderId) === normUserId
+  ) {
+    return false;
   }
 
   // If directly targeted by recipientId
-  if (n.recipientId && String(n.recipientId) === normUserId) {
-    return true;
+  if (
+    n.recipientId !== undefined &&
+    n.recipientId !== null &&
+    String(n.recipientId).trim() !== ''
+  ) {
+    const targetLower = String(n.recipientId).trim().toLowerCase();
+    if (targetLower === 'all') return true;
+    if (targetLower === 'employees') return normRole === 'employee';
+    if (targetLower === 'clients') return normRole === 'client';
+    return String(n.recipientId) === normUserId;
   }
 
   // If specific targetId is set
-  if (n.targetId && String(n.targetId) === normUserId) {
-    return true;
-  }
-
-  // If sender of the notification (they can view their transfer confirmation)
-  if (n.senderId && String(n.senderId) === normUserId) {
-    return true;
+  if (n.targetId !== undefined && n.targetId !== null && String(n.targetId).trim() !== '') {
+    return String(n.targetId) === normUserId;
   }
 
   // Broadcast mobile notifications
   if (n.type === 'mobile_notification') {
     const target = String(n.target || n.recipientType || '').toLowerCase();
-    
-    // "All Users" or "all" matches everyone
     if (target === 'all' || target === 'all users') {
       return true;
     }
-
-    // Target employees
-    if ((target === 'employees' || target === 'employee') && (normRole === 'employee' || normRole === 'admin')) {
-      return true;
+    if (target === 'employees' || target === 'employee') {
+      return normRole === 'employee';
     }
-
-    // Target clients
-    if ((target === 'clients' || target === 'client') && (normRole === 'client' || normRole === 'admin')) {
-      return true;
+    if (target === 'clients' || target === 'client') {
+      return normRole === 'client';
     }
   }
 

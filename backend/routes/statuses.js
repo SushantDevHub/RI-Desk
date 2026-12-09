@@ -64,10 +64,7 @@ function validateStatusPayload(body = {}, { isUpdate = false, existing = null } 
       VALID_ROW_STATUSES_BY_ENTITY.ticket;
     const normState = String(body.status).trim().toLowerCase();
     if (!allowedStates.has(normState)) {
-      errors.status =
-        resolvedEntity === 'client'
-          ? 'Status must be active, inactive, suspended, or terminated.'
-          : 'Status must be active or inactive.';
+      errors.status = 'Status must be active or inactive.';
     }
   }
 
@@ -226,10 +223,7 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
 
     if (!allowedStates.has(requested)) {
       return res.status(400).json({
-        error:
-          existing.entityType === 'client'
-            ? 'Status must be active, inactive, suspended, or terminated.'
-            : 'Status must be active or inactive.',
+        error: 'Status must be active or inactive.',
       });
     }
 

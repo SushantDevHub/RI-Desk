@@ -623,7 +623,7 @@
 /* History Toolbar & Filters (Matched to Masters / Client Panels) */
 .notif-toolbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
@@ -665,7 +665,7 @@
 
 .notif-filters-wrap {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -698,6 +698,159 @@
 
 .notif-filter-select.select-status-filter {
   border-left: 3px solid #6366f1;
+}
+
+/* Custom From Date / To Date Calendar Picker (Reference Matched) */
+.notif-date-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.notif-date-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.1;
+}
+
+.notif-date-input {
+  width: 132px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: all 0.15s ease;
+}
+
+.notif-date-input:hover {
+  background: #e2e8f0;
+}
+
+.notif-date-input.is-open,
+.notif-date-input:focus {
+  outline: none;
+  background: #cbd5e1;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.notif-cal-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 1100;
+  width: 268px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.notif-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.notif-cal-nav-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  font-size: 18px;
+  line-height: 1;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notif-cal-nav-btn:hover {
+  background: #f1f5f9;
+}
+
+.notif-cal-selects {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notif-cal-select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notif-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 6px;
+}
+
+.notif-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.notif-cal-day {
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease;
+}
+
+.notif-cal-day:hover:not(:disabled):not(.is-selected) {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+.notif-cal-day.is-muted {
+  color: #94a3b8;
+}
+
+.notif-cal-day.is-disabled {
+  color: #94a3b8;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
+.notif-cal-day.is-selected {
+  background: #5b69d4;
+  color: #ffffff;
+  font-weight: 600;
 }
 
 .notif-clear-filters-btn {
@@ -783,4 +936,83 @@
   background: #fef3c7;
   color: #92400e;
   margin-left: 6px;
+}
+
+.notif-view-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.notif-view-icon-btn:hover {
+  border-color: #4338ca;
+  color: #4338ca;
+  background: #eef2ff;
+}
+
+.notif-log-modal {
+  max-width: 600px;
+}
+
+.notif-log-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px;
+}
+
+@media (max-width: 560px) {
+  .notif-log-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.notif-log-detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.notif-log-detail-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748b;
+}
+
+.notif-log-detail-val {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.notif-log-content-box {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #0f172a;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.notif-log-content-box.is-error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
 }

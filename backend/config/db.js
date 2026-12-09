@@ -341,6 +341,25 @@ export async function ensureTables(activePool = pool) {
     );
   }
 
+  const [empStatusCountRows] = await activePool.query(
+    "SELECT COUNT(*) AS cnt FROM master_statuses WHERE entityType = 'employee'"
+  );
+  if (Number(empStatusCountRows?.[0]?.cnt || 0) === 0) {
+    const [maxStatusIdRows] = await activePool.query(
+      'SELECT COALESCE(MAX(id), 0) AS maxId FROM master_statuses'
+    );
+    const nextStatusId = Number(maxStatusIdRows?.[0]?.maxId || 0) + 1;
+    const nowIso = new Date().toISOString();
+    await activePool.execute(
+      `INSERT IGNORE INTO master_statuses
+        (id, entityType, label, value, color, description, isSystem, status, sortOrder, createdBy, createdAt, updatedAt)
+       VALUES
+        (?, 'employee', 'Active', 'active', '#059669', 'Employee can sign in and handle tickets', 0, 'active', 1, 'System', ?, ?),
+        (?, 'employee', 'Inactive', 'inactive', '#64748b', 'Employee account is deactivated', 0, 'active', 2, 'System', ?, ?)`,
+      [nextStatusId, nowIso, nowIso, nextStatusId + 1, nowIso, nowIso]
+    );
+  }
+
   await activePool.query(`
     CREATE TABLE IF NOT EXISTS master_designations (
       id BIGINT PRIMARY KEY,

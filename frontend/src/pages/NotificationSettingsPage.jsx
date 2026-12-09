@@ -5,6 +5,7 @@ import {
   saveNotificationEventTemplate,
   getNotificationHistory,
 } from '../api/notificationSettingsApi.js';
+import DateFilterInput from '../components/DateFilterInput.jsx';
 import './NotificationSettingsPage.css';
 
 const MAX_CONTENT_LENGTH = 165;
@@ -21,6 +22,16 @@ function formatDateTime(value) {
     minute: '2-digit',
     hour12: true,
   });
+}
+
+function toLocalDateInputKey(value) {
+  if (!value) return '';
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return '';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export default function NotificationSettingsPage() {
@@ -49,6 +60,9 @@ export default function NotificationSettingsPage() {
   const [historyItems, setHistoryItems] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [viewingLog, setViewingLog] = useState(null);
   const [historyFilters, setHistoryFilters] = useState({
     eventKey: '',
     channel: '',
@@ -327,14 +341,24 @@ export default function NotificationSettingsPage() {
 
       {activeTab === 'history' && (() => {
         const searchLower = historySearch.trim().toLowerCase();
-        const filteredHistory = searchLower
-          ? historyItems.filter((log) =>
-              [log.recipient, log.recipientName, log.eventLabel, log.eventKey, log.errorMessage]
-                .some((val) => String(val || '').toLowerCase().includes(searchLower))
-            )
-          : historyItems;
+        const filteredHistory = historyItems.filter((log) => {
+          const logDate = toLocalDateInputKey(log.createdAt);
+          if (fromDate && (!logDate || logDate < fromDate)) {
+            return false;
+          }
+          if (toDate && (!logDate || logDate > toDate)) {
+            return false;
+          }
+          if (searchLower) {
+            return [log.recipient, log.recipientName, log.eventLabel, log.eventKey, log.errorMessage]
+              .some((val) => String(val || '').toLowerCase().includes(searchLower));
+          }
+          return true;
+        });
         const hasActiveHistoryFilters =
           Boolean(historySearch.trim()) ||
+          Boolean(fromDate) ||
+          Boolean(toDate) ||
           Boolean(historyFilters.eventKey) ||
           Boolean(historyFilters.channel) ||
           Boolean(historyFilters.status);
@@ -391,9 +415,9 @@ export default function NotificationSettingsPage() {
                   onChange={(e) =>
                     setHistoryFilters((prev) => ({ ...prev, channel: e.target.value }))
                   }
-                  aria-label="Filter by Channel"
+                  aria-label="Filter by Platform"
                 >
-                  <option value="">All Channels</option>
+                  <option value="">All Platforms</option>
                   <option value="email">Email</option>
                   <option value="whatsapp">WhatsApp</option>
                 </select>
@@ -411,11 +435,29 @@ export default function NotificationSettingsPage() {
                   <option value="failed">Failed</option>
                 </select>
 
+                <DateFilterInput
+                  id="history-from-date"
+                  label="From Date"
+                  value={fromDate}
+                  maxDate={toDate || undefined}
+                  onChange={setFromDate}
+                />
+
+                <DateFilterInput
+                  id="history-to-date"
+                  label="To Date"
+                  value={toDate}
+                  minDate={fromDate || undefined}
+                  onChange={setToDate}
+                />
+
                 <button
                   type="button"
                   className="notif-clear-filters-btn"
                   onClick={() => {
                     setHistorySearch('');
+                    setFromDate('');
+                    setToDate('');
                     setHistoryFilters({ eventKey: '', channel: '', status: '' });
                   }}
                   disabled={!hasActiveHistoryFilters}
@@ -439,21 +481,22 @@ export default function NotificationSettingsPage() {
                     <tr>
                       <th>Recipient</th>
                       <th>Event</th>
-                      <th>Channel</th>
+                      <th>Platform</th>
                       <th>Status</th>
                       <th>Date</th>
+                      <th style={{ width: 90, textAlign: 'center' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {historyLoading ? (
                       <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>
+                        <td colSpan={6} style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>
                           Loading notification history...
                         </td>
                       </tr>
                     ) : filteredHistory.length === 0 ? (
                       <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>
+                        <td colSpan={6} style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>
                           No notification delivery history recorded yet.
                         </td>
                       </tr>
@@ -476,14 +519,33 @@ export default function NotificationSettingsPage() {
                           </td>
                           <td>
                             <span className={`notif-badge ${log.status}`}>{log.status}</span>
-                            {log.errorMessage && (
-                              <div className="notif-event-desc" style={{ color: '#b91c1c' }}>
-                                {log.errorMessage}
-                              </div>
-                            )}
                           </td>
                           <td style={{ whiteSpace: 'nowrap', color: '#475569' }}>
                             {formatDateTime(log.createdAt)}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              className="notif-view-icon-btn"
+                              onClick={() => setViewingLog(log)}
+                              title="View delivered content"
+                              aria-label="View delivered content"
+                            >
+                              <svg
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                <circle cx="12" cy="12" r="3" />
+                              </svg>
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -698,6 +760,104 @@ export default function NotificationSettingsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── View Notification Log Modal ── */}
+      {viewingLog && (
+        <div
+          className="notif-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setViewingLog(null);
+            }
+          }}
+        >
+          <div
+            className="notif-modal notif-log-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="notif-log-modal-title"
+          >
+            <div className="notif-modal-header">
+              <div>
+                <h2 id="notif-log-modal-title">
+                  Notification Log — {viewingLog.eventLabel || viewingLog.eventKey}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="notif-modal-close"
+                onClick={() => setViewingLog(null)}
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="notif-modal-body">
+              <div className="notif-log-detail-grid">
+                <div className="notif-log-detail-item">
+                  <span className="notif-log-detail-label">Platform</span>
+                  <div>
+                    <span className={`notif-badge ${viewingLog.channel}`}>
+                      {viewingLog.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}
+                    </span>
+                  </div>
+                </div>
+                <div className="notif-log-detail-item">
+                  <span className="notif-log-detail-label">Status</span>
+                  <div>
+                    <span className={`notif-badge ${viewingLog.status}`}>{viewingLog.status}</span>
+                  </div>
+                </div>
+                <div className="notif-log-detail-item">
+                  <span className="notif-log-detail-label">Recipient</span>
+                  <div className="notif-log-detail-val">
+                    {viewingLog.recipient || '—'}
+                    {viewingLog.recipientName ? ` (${viewingLog.recipientName})` : ''}
+                  </div>
+                </div>
+                <div className="notif-log-detail-item">
+                  <span className="notif-log-detail-label">Date</span>
+                  <div className="notif-log-detail-val">{formatDateTime(viewingLog.createdAt)}</div>
+                </div>
+              </div>
+
+              {viewingLog.channel === 'email' && viewingLog.subject && (
+                <div>
+                  <span className="notif-field-label">Subject</span>
+                  <div className="notif-log-content-box">{viewingLog.subject}</div>
+                </div>
+              )}
+
+              <div>
+                <span className="notif-field-label">
+                  {viewingLog.channel === 'whatsapp' ? 'WhatsApp Content' : 'Email Content'}
+                </span>
+                <div className="notif-log-content-box">
+                  {viewingLog.messagePreview || 'No content recorded.'}
+                </div>
+              </div>
+
+              {viewingLog.status === 'failed' && viewingLog.errorMessage && (
+                <div>
+                  <span className="notif-field-label">Failure Reason</span>
+                  <div className="notif-log-content-box is-error">{viewingLog.errorMessage}</div>
+                </div>
+              )}
+            </div>
+
+            <div className="notif-modal-footer">
+              <button
+                type="button"
+                className="notif-btn-secondary"
+                onClick={() => setViewingLog(null)}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

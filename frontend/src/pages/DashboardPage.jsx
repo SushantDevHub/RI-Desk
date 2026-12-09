@@ -2394,57 +2394,21 @@ export default function DashboardPage({
                                 <>
                                   <div className="db-notif-item-title">
                                     {isAssigned ? (
-                                      String(notif.senderId) === String(user?.id) ? (
-                                        <>
-                                          <strong>You</strong> assigned ticket{' '}
-                                          <span className="db-notif-ticket-id">
-                                            #{notif.ticketNumber || notif.ticketId}
-                                          </span>{' '}
-                                          to <strong>{notif.recipientName || 'assigned employee'}</strong>
-                                        </>
-                                      ) : String(notif.recipientId) === String(user?.id) ? (
-                                        <>
-                                          <strong>{notif.senderName || 'Admin'}</strong> assigned ticket{' '}
-                                          <span className="db-notif-ticket-id">
-                                            #{notif.ticketNumber || notif.ticketId}
-                                          </span>{' '}
-                                          to you
-                                        </>
-                                      ) : (
-                                        <>
-                                          <strong>{notif.senderName || 'Admin'}</strong> assigned ticket{' '}
-                                          <span className="db-notif-ticket-id">
-                                            #{notif.ticketNumber || notif.ticketId}
-                                          </span>{' '}
-                                          to <strong>{notif.recipientName || 'assigned employee'}</strong>
-                                        </>
-                                      )
+                                      <>
+                                        <strong>{notif.senderName || 'Admin'}</strong> assigned ticket{' '}
+                                        <span className="db-notif-ticket-id">
+                                          #{notif.ticketNumber || notif.ticketId}
+                                        </span>{' '}
+                                        to you
+                                      </>
                                     ) : (
-                                      String(notif.senderId) === String(user?.id) ? (
-                                        <>
-                                          <strong>You</strong> transferred ticket{' '}
-                                          <span className="db-notif-ticket-id">
-                                            #{notif.ticketNumber || notif.ticketId}
-                                          </span>{' '}
-                                          to <strong>{notif.recipientName || 'assigned employee'}</strong>
-                                        </>
-                                      ) : String(notif.recipientId) === String(user?.id) ? (
-                                        <>
-                                          <strong>{notif.senderName}</strong> transferred ticket{' '}
-                                          <span className="db-notif-ticket-id">
-                                            #{notif.ticketNumber || notif.ticketId}
-                                          </span>{' '}
-                                          to you
-                                        </>
-                                      ) : (
-                                        <>
-                                          <strong>{notif.senderName}</strong> transferred ticket{' '}
-                                          <span className="db-notif-ticket-id">
-                                            #{notif.ticketNumber || notif.ticketId}
-                                          </span>{' '}
-                                          to <strong>{notif.recipientName || 'assigned employee'}</strong>
-                                        </>
-                                      )
+                                      <>
+                                        <strong>{notif.senderName || 'Team Member'}</strong> transferred ticket{' '}
+                                        <span className="db-notif-ticket-id">
+                                          #{notif.ticketNumber || notif.ticketId}
+                                        </span>{' '}
+                                        to you
+                                      </>
                                     )}
                                   </div>
                                   {notif.ticketSubject && (

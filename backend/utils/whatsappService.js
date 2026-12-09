@@ -121,9 +121,7 @@ export async function sendWhatsAppMessage({ to, content, settings = null }) {
     }
 
     if (!rawUrl) {
-      throw new Error(
-        'Personal WhatsApp API URL is not configured. Please enter your gateway URL or Meta Cloud API credentials in Extras -> Personal WhatsApp Settings.'
-      );
+      throw new Error('Personal WhatsApp API URL is not configured.');
     }
 
     const normalizedTo = normalizeWhatsAppNumber(to, { forMetaCloud: false });

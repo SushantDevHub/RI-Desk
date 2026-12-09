@@ -12,7 +12,7 @@ export const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 
 export const VALID_ROW_STATUSES_BY_ENTITY = {
   ticket: new Set(['active', 'inactive']),
-  client: new Set(['active', 'inactive', 'suspended', 'terminated']),
+  client: new Set(['active', 'inactive']),
   employee: new Set(['active', 'inactive']),
 };
 
@@ -147,6 +147,9 @@ export async function isValidEntityStatusValue(entityType, candidateValue, exist
     return true;
   }
   const active = await getStatusesByEntity(entityType, { includeInactive: false });
+  if (active.length === 0 && (entityType === 'employee' || entityType === 'client')) {
+    return norm === 'active' || norm === 'inactive';
+  }
   return active.some((item) => item.value === norm);
 }
 
