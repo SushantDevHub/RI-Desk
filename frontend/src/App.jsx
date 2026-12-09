@@ -13,6 +13,7 @@ const RaiseTicketPage = lazy(() => import('./modules/raise-ticket/RaiseTicketPag
 
 import {
   loginUser,
+  verifyLoginOtp,
   setToken,
   clearToken,
   getToken,
@@ -66,11 +67,37 @@ function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
     }
   }
 
+  async function handleOtpLogin({ mobileNumber, otp, remember }) {
+    if (submittingRef.current) return;
+
+    submittingRef.current = true;
+    setLoading(true);
+    setError('');
+
+    try {
+      const data = await verifyLoginOtp({
+        mobileNumber,
+        otp,
+        remember,
+      });
+
+      setToken(data.token, remember);
+      onSuccess(data.user);
+      navigate(redirectTo, { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+      submittingRef.current = false;
+    }
+  }
+
   return (
     <LoginPage
       loading={loading}
       error={error}
       onLogin={handleLogin}
+      onOtpLogin={handleOtpLogin}
     />
   );
 }

@@ -169,6 +169,15 @@ export async function ensureTables(activePool = pool) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  const [userPinCols] = await activePool.query(
+    "SHOW COLUMNS FROM users LIKE 'pin'"
+  );
+  if (userPinCols.length === 0) {
+    await activePool.query(
+      "ALTER TABLE users ADD COLUMN pin VARCHAR(255) NOT NULL DEFAULT '' AFTER password"
+    );
+  }
+
   await activePool.query(`
     CREATE TABLE IF NOT EXISTS tickets (
       id VARCHAR(64) PRIMARY KEY,
@@ -391,6 +400,33 @@ export async function ensureTables(activePool = pool) {
     );
   }
 
+  const [waModeCols] = await activePool.query(
+    "SHOW COLUMNS FROM whatsapp_settings LIKE 'providerMode'"
+  );
+  if (waModeCols.length === 0) {
+    await activePool.query(
+      "ALTER TABLE whatsapp_settings ADD COLUMN providerMode VARCHAR(32) NOT NULL DEFAULT 'gateway' AFTER enabled"
+    );
+  }
+
+  const [waPhoneIdCols] = await activePool.query(
+    "SHOW COLUMNS FROM whatsapp_settings LIKE 'cloudPhoneNumberId'"
+  );
+  if (waPhoneIdCols.length === 0) {
+    await activePool.query(
+      "ALTER TABLE whatsapp_settings ADD COLUMN cloudPhoneNumberId VARCHAR(128) NOT NULL DEFAULT '' AFTER apiUrl"
+    );
+  }
+
+  const [waCloudTokenCols] = await activePool.query(
+    "SHOW COLUMNS FROM whatsapp_settings LIKE 'cloudAccessToken'"
+  );
+  if (waCloudTokenCols.length === 0) {
+    await activePool.query(
+      "ALTER TABLE whatsapp_settings ADD COLUMN cloudAccessToken VARCHAR(1000) NOT NULL DEFAULT '' AFTER cloudPhoneNumberId"
+    );
+  }
+
   await activePool.query(`
     CREATE TABLE IF NOT EXISTS email_settings (
       id INT PRIMARY KEY,
@@ -421,6 +457,43 @@ export async function ensureTables(activePool = pool) {
       "ALTER TABLE email_settings MODIFY COLUMN encryption ENUM('SSL', 'TLS') NOT NULL DEFAULT 'SSL'"
     );
   }
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS notification_event_settings (
+      eventKey VARCHAR(64) PRIMARY KEY,
+      label VARCHAR(120) NOT NULL,
+      description VARCHAR(500) NOT NULL DEFAULT '',
+      emailEnabled TINYINT(1) NOT NULL DEFAULT 1,
+      whatsappEnabled TINYINT(1) NOT NULL DEFAULT 1,
+      emailSubject VARCHAR(500) NOT NULL DEFAULT '',
+      emailHtmlBody LONGTEXT NOT NULL,
+      whatsappBody LONGTEXT NOT NULL,
+      updatedAt VARCHAR(64) DEFAULT NULL,
+      updatedBy VARCHAR(255) DEFAULT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS notification_delivery_history (
+      id VARCHAR(64) PRIMARY KEY,
+      eventKey VARCHAR(64) NOT NULL,
+      eventLabel VARCHAR(120) NOT NULL DEFAULT '',
+      channel ENUM('email', 'whatsapp') NOT NULL,
+      recipient VARCHAR(255) NOT NULL DEFAULT '',
+      recipientName VARCHAR(255) NOT NULL DEFAULT '',
+      status ENUM('sent', 'failed', 'skipped') NOT NULL DEFAULT 'sent',
+      isTest TINYINT(1) NOT NULL DEFAULT 0,
+      subject VARCHAR(500) NOT NULL DEFAULT '',
+      messagePreview TEXT,
+      errorMessage VARCHAR(500) NOT NULL DEFAULT '',
+      triggeredBy VARCHAR(255) NOT NULL DEFAULT 'System',
+      createdAt VARCHAR(64) NOT NULL,
+      INDEX idx_ndh_event (eventKey),
+      INDEX idx_ndh_channel (channel),
+      INDEX idx_ndh_status (status),
+      INDEX idx_ndh_createdAt (createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 }
 
 async function createBootstrapConnection({ host, port, user, password }) {

@@ -63,6 +63,38 @@ export const changePassword = async ({ currentPassword, newPassword }) => {
   return data;
 };
 
+// Step 4: Change security PIN for authenticated user
+export const changePin = async ({ currentPassword, newPin }) => {
+  const token = getToken();
+  const res = await fetch(`${API_BASE}/change-pin`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ currentPassword, newPin }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    throw new Error(
+      data.error ||
+      data.message ||
+      (res.status === 404 ? 'Service endpoint not found (404).' : `Request failed with status ${res.status}`)
+    );
+  }
+
+  return data;
+};
+
+// Step 5: Login with OTP request & verify
+export const requestLoginOtp = ({ mobileNumber }) =>
+  request('/request-login-otp', { mobileNumber });
+
+export const verifyLoginOtp = ({ mobileNumber, otp, remember = true }) =>
+  request('/verify-login-otp', { mobileNumber, otp, remember });
+
 // Token functions
 export const getToken = () =>
   localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);

@@ -117,3 +117,17 @@ export async function saveEmailNotificationFormat({ notificationSubject, notific
     body: JSON.stringify({ notificationSubject, notificationFormat }),
   });
 }
+
+export async function testEmailSettings({ to, subject, message }) {
+  return req(`${API_BASE}/email/test`, {
+    method: 'POST',
+    body: JSON.stringify({ to, subject, message }),
+  });
+}
+
+export async function testWhatsAppSettings({ to, message }) {
+  return req(`${API_BASE}/whatsapp/test`, {
+    method: 'POST',
+    body: JSON.stringify({ to, message }),
+  });
+}

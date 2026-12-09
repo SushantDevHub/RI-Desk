@@ -1051,13 +1051,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
         </div>
       </div>
 
-      {/* ── Notice Toast ── */}
-      {notice && (
-        <div className="client-notice" role="status">
-          {notice}
-        </div>
-      )}
-
       {/* ── Overview Statistics Cards (Accessible & Filterable) ── */}
       <div className="client-stat-grid" role="region" aria-label="Client statistics overview">
         {/* Total Clients Card */}

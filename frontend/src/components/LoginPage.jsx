@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { resetPassword } from '../api/authApi.js';
+import { resetPassword, requestLoginOtp } from '../api/authApi.js';
 import {
   sanitizeDigits,
   validateLoginForm,
@@ -12,8 +12,8 @@ import { LOGIN_BG_LAYERS } from '../config/loginAssets.js';
 import '../styles/base.css';
 import '../styles/login.css';
 
-export default function LoginPage({ onLogin, error, loading }) {
-  const [view, setView] = useState('login'); // 'login' | 'forgot'
+export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
+  const [view, setView] = useState('login'); // 'login' | 'forgot' | 'otp'
 
   // Login form state
   const [showPassword, setShowPassword] = useState(false);
@@ -43,6 +43,13 @@ export default function LoginPage({ onLogin, error, loading }) {
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState('');
   const [forgotSuccess, setForgotSuccess] = useState('');
+
+  // OTP login state
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpStatusMsg, setOtpStatusMsg] = useState('');
+  const [otpError, setOtpError] = useState('');
 
   function handleLoginSubmit(e) {
     e.preventDefault();
@@ -111,7 +118,19 @@ export default function LoginPage({ onLogin, error, loading }) {
     setForgotError('');
     setForgotFieldErrors({});
     setForgotSuccess('');
+    setOtpError('');
+    setOtpStatusMsg('');
     setView('forgot');
+  }
+
+  function switchToOtp() {
+    setLocalError('');
+    setLoginFieldErrors({});
+    setOtpError('');
+    setOtpStatusMsg('');
+    setOtpCode('');
+    setOtpSent(false);
+    setView('otp');
   }
 
   function switchToLogin() {
@@ -120,7 +139,48 @@ export default function LoginPage({ onLogin, error, loading }) {
     setForgotError('');
     setForgotFieldErrors({});
     setForgotSuccess('');
+    setOtpError('');
+    setOtpStatusMsg('');
     setView('login');
+  }
+
+  async function handleSendOtp() {
+    setOtpError('');
+    setOtpStatusMsg('');
+    const trimmedMobile = mobileNumber.trim();
+    if (!/^\d{10}$/.test(trimmedMobile)) {
+      setOtpError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    setOtpSending(true);
+    try {
+      const data = await requestLoginOtp({ mobileNumber: trimmedMobile });
+      setOtpSent(true);
+      setOtpStatusMsg(
+        data.message || 'If an active account matches this number, an OTP has been sent.'
+      );
+    } catch (err) {
+      setOtpError(err.message || 'Failed to dispatch OTP.');
+    } finally {
+      setOtpSending(false);
+    }
+  }
+
+  function handleOtpVerifySubmit(e) {
+    e.preventDefault();
+    setOtpError('');
+    const trimmedMobile = mobileNumber.trim();
+    const cleanOtp = otpCode.trim();
+    if (!/^\d{10}$/.test(trimmedMobile)) {
+      setOtpError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setOtpError('Please enter the 6-digit OTP code.');
+      return;
+    }
+    onOtpLogin?.({ mobileNumber: trimmedMobile, otp: cleanOtp, remember });
   }
 
   const displayError = error || localError;
@@ -304,8 +364,18 @@ export default function LoginPage({ onLogin, error, loading }) {
                   {loading ? 'Signing In...' : 'Sign In'}
                 </button>
 
+                <div style={{ marginTop: '10px', textAlign: 'center' }}>
+                  <button
+                    type="button"
+                    className="ri-reset-link"
+                    onClick={switchToOtp}
+                  >
+                    Sign in with Login OTP
+                  </button>
+                </div>
+
                 {/* Public Raise Ticket Link */}
-                <div style={{ marginTop: '16px', textAlign: 'center', fontSize: '13px', color: '#64748b' }}>
+                <div style={{ marginTop: '14px', textAlign: 'center', fontSize: '13px', color: '#64748b' }}>
                   Facing an issue?{' '}
                   <Link
                     to="/raise-ticket"
@@ -313,6 +383,108 @@ export default function LoginPage({ onLogin, error, loading }) {
                   >
                     Raise Support Ticket
                   </Link>
+                </div>
+              </form>
+            </>
+          ) : view === 'otp' ? (
+            <>
+              <h2 className="ri-login-heading">Login with OTP</h2>
+              <p className="ri-login-subtext">Request a one-time 6-digit verification code on your enabled Email or WhatsApp.</p>
+
+              {(otpError || displayError) && (
+                <div className="ri-login-alert ri-login-alert-error" role="alert">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                  <span>{otpError || displayError}</span>
+                </div>
+              )}
+
+              {otpStatusMsg && (
+                <div className="ri-login-alert ri-login-alert-success" role="status">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                    <polyline points="22 4 12 14.01 9 11.01" />
+                  </svg>
+                  <span>{otpStatusMsg}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleOtpVerifySubmit} className="ri-login-form" noValidate>
+                <div className="ri-field-wrap">
+                  <input
+                    id="otp-mobile"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    className="ri-input"
+                    placeholder="10-digit Mobile No"
+                    value={mobileNumber}
+                    onChange={(e) => {
+                      setMobileNumber(sanitizeDigits(e.target.value, 10));
+                      if (otpError) setOtpError('');
+                    }}
+                  />
+                </div>
+
+                {otpSent && (
+                  <div className="ri-field-wrap">
+                    <input
+                      id="otp-code"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      className="ri-input"
+                      placeholder="Enter 6-digit OTP"
+                      value={otpCode}
+                      onChange={(e) => {
+                        setOtpCode(sanitizeDigits(e.target.value, 6));
+                        if (otpError) setOtpError('');
+                      }}
+                    />
+                  </div>
+                )}
+
+                {!otpSent ? (
+                  <button
+                    type="button"
+                    className="ri-signin-btn"
+                    onClick={handleSendOtp}
+                    disabled={otpSending}
+                  >
+                    {otpSending ? 'Sending OTP...' : 'Send Login OTP'}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="submit"
+                      className="ri-signin-btn"
+                      disabled={loading}
+                    >
+                      {loading ? 'Verifying OTP...' : 'Verify & Sign In'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ri-back-btn"
+                      onClick={handleSendOtp}
+                      disabled={otpSending}
+                      style={{ marginTop: 4 }}
+                    >
+                      {otpSending ? 'Resending...' : 'Resend OTP'}
+                    </button>
+                  </>
+                )}
+
+                <div className="ri-back-wrap">
+                  <button
+                    type="button"
+                    className="ri-back-btn"
+                    onClick={switchToLogin}
+                  >
+                    ← Back to Password Login
+                  </button>
                 </div>
               </form>
             </>

@@ -29,6 +29,7 @@ function mapUserRow(row) {
     email: row.email || '',
     mobileNumber: row.mobileNumber || '',
     password: row.password || '',
+    pin: row.pin || '',
     role: row.role || 'employee',
     designation: row.designation || '',
     status: row.status || 'active',
@@ -95,13 +96,14 @@ export async function saveAllUsers(users) {
       const now = new Date().toISOString();
       await pool.execute(
         `INSERT INTO users
-          (id, name, email, mobileNumber, password, role, designation, status, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, name, email, mobileNumber, password, pin, role, designation, status, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
           name = VALUES(name),
           email = VALUES(email),
           mobileNumber = VALUES(mobileNumber),
           password = VALUES(password),
+          pin = VALUES(pin),
           role = VALUES(role),
           designation = VALUES(designation),
           status = VALUES(status),
@@ -112,6 +114,7 @@ export async function saveAllUsers(users) {
           String(u.email || ''),
           String(u.mobileNumber || ''),
           String(u.password || ''),
+          String(u.pin || ''),
           ['admin', 'employee', 'client'].includes(String(u.role)) ? String(u.role) : 'employee',
           String(u.designation || ''),
           String(u.status || 'active').trim().toLowerCase().slice(0, 60) || 'active',
@@ -189,6 +192,7 @@ export async function addUser(userData) {
     email: String(userData.email || ''),
     mobileNumber: String(userData.mobileNumber || ''),
     password: String(userData.password || ''),
+    pin: String(userData.pin || ''),
     role: ['admin', 'employee', 'client'].includes(String(userData.role))
       ? String(userData.role)
       : 'employee',
@@ -202,14 +206,15 @@ export async function addUser(userData) {
   if (pool) {
     await pool.execute(
       `INSERT INTO users
-        (id, name, email, mobileNumber, password, role, designation, status, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, name, email, mobileNumber, password, pin, role, designation, status, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         normalized.id,
         normalized.name,
         normalized.email,
         normalized.mobileNumber,
         normalized.password,
+        normalized.pin,
         normalized.role,
         normalized.designation,
         normalized.status,
@@ -232,6 +237,7 @@ const USER_UPDATABLE_COLUMNS = new Set([
   'email',
   'mobileNumber',
   'password',
+  'pin',
   'role',
   'designation',
   'status',

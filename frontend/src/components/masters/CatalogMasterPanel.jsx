@@ -374,11 +374,6 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
         ))}
       </div>
 
-      {notice && (
-        <div className="masters-banner is-success" role="status">
-          {notice}
-        </div>
-      )}
       {pageError && (
         <div className="masters-banner is-error" role="alert">
           {pageError}

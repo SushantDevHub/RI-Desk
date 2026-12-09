@@ -360,11 +360,6 @@ export default function CategoryMasterPanel() {
         ))}
       </div>
 
-      {notice && (
-        <div className="masters-banner is-success" role="status">
-          {notice}
-        </div>
-      )}
       {pageError && (
         <div className="masters-banner is-error" role="alert">
           {pageError}

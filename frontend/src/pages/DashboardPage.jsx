@@ -5,6 +5,7 @@ import {
   clearToken,
   getToken,
   changePassword,
+  changePin,
 } from '../api/authApi.js';
 import { API_BASE } from '../config/api.js';
 import TicketManagementPage, {
@@ -40,6 +41,7 @@ const CreateEmployeePage = lazy(() => import('./CreateEmployeePage.jsx'));
 const ClientManagementPage = lazy(() => import('./ClientManagementPage.jsx'));
 const MastersPage = lazy(() => import('./MastersPage.jsx'));
 const ExtrasPage = lazy(() => import('./ExtrasPage.jsx'));
+const NotificationSettingsPage = lazy(() => import('./NotificationSettingsPage.jsx'));
 import './TicketManagementPage.css';
 import './DashboardPage.css';
 
@@ -365,6 +367,7 @@ function getActiveTabFromPath(pathname = '') {
   if (p.includes('/clients')) return 'clients';
   if (p.includes('/tickets')) return 'tickets';
   if (p.includes('/masters')) return 'masters';
+  if (p.includes('/notification-settings')) return 'notification-settings';
   if (p.includes('/extras')) return 'extras';
   return 'dashboard';
 }
@@ -396,6 +399,7 @@ export default function DashboardPage({
     else if (targetTab === 'clients') targetPath = '/clients';
     else if (targetTab === 'tickets') targetPath = '/tickets';
     else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;
+    else if (targetTab === 'notification-settings') targetPath = '/notification-settings';
     else if (targetTab === 'extras') targetPath = `/extras/${subTab || 'whatsapp'}`;
 
     if (location.pathname.toLowerCase() !== targetPath.toLowerCase()) {
@@ -422,6 +426,7 @@ export default function DashboardPage({
         active === 'employees' ||
         active === 'create-employee' ||
         active === 'masters' ||
+        active === 'notification-settings' ||
         active === 'extras'
       ) {
         navigate('/dashboard', { replace: true });
@@ -464,6 +469,15 @@ export default function DashboardPage({
   const [passwordError, setPasswordError] = useState('');
   const [pwdFieldErrors, setPwdFieldErrors] = useState({});
   const [passwordSuccess, setPasswordSuccess] = useState('');
+
+  /* ── Change PIN modal state ── */
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [pinCurrentPassword, setPinCurrentPassword] = useState('');
+  const [newPinValue, setNewPinValue] = useState('');
+  const [confirmPinValue, setConfirmPinValue] = useState('');
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState('');
+  const [pinSuccess, setPinSuccess] = useState('');
   const userDropdownRef = useRef(null);
 
   useEffect(() => {
@@ -511,21 +525,58 @@ export default function DashboardPage({
 
     try {
       setPasswordLoading(true);
-      const res = await changePassword({
+      await changePassword({
         currentPassword: currentPassword.trim(),
         newPassword: newPassword.trim(),
       });
 
-      setPasswordSuccess(res.message || 'Password changed successfully!');
-
-      setTimeout(() => {
-        resetPasswordForm();
-        setShowPasswordModal(false);
-      }, 1000);
+      resetPasswordForm();
+      setShowPasswordModal(false);
     } catch (err) {
       setPasswordError(err.message || 'Failed to change password.');
     } finally {
       setPasswordLoading(false);
+    }
+  }
+
+  function resetPinForm() {
+    setPinCurrentPassword('');
+    setNewPinValue('');
+    setConfirmPinValue('');
+    setPinError('');
+    setPinSuccess('');
+  }
+
+  async function handleChangePin(e) {
+    e.preventDefault();
+    setPinError('');
+    setPinSuccess('');
+
+    if (!pinCurrentPassword.trim()) {
+      setPinError('Current password is required.');
+      return;
+    }
+    if (!/^\d{4,6}$/.test(newPinValue.trim())) {
+      setPinError('New PIN must be 4 to 6 numeric digits.');
+      return;
+    }
+    if (newPinValue.trim() !== confirmPinValue.trim()) {
+      setPinError('New PIN and confirm PIN do not match.');
+      return;
+    }
+
+    try {
+      setPinLoading(true);
+      await changePin({
+        currentPassword: pinCurrentPassword.trim(),
+        newPin: newPinValue.trim(),
+      });
+      resetPinForm();
+      setShowPinModal(false);
+    } catch (err) {
+      setPinError(err.message || 'Failed to update PIN.');
+    } finally {
+      setPinLoading(false);
     }
   }
 
@@ -2519,6 +2570,48 @@ export default function DashboardPage({
 
                   <button
                     type="button"
+                    className="db-dropdown-item"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      resetPinForm();
+                      setShowPinModal(true);
+                    }}
+                  >
+                    <div className="db-dropdown-item-left">
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="4" y="4" width="16" height="16" rx="2" />
+                        <path d="M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01" />
+                      </svg>
+                      <span>Change PIN</span>
+                    </div>
+                    <svg
+                      className="db-dropdown-item-arrow"
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="9 18 15 12 9 6" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
                     className="db-dropdown-item db-dropdown-item-logout"
                     onClick={() => {
                       setUserMenuOpen(false);
@@ -2848,6 +2941,37 @@ export default function DashboardPage({
               )}
             </div>
           )}
+
+          {/* Admin-only Notification Settings section */}
+          {isAdmin && (
+            <div className="db-nav-group">
+              <button
+                type="button"
+                className={`db-nav-item ${
+                  active === 'notification-settings' ? 'active' : ''
+                }`}
+                onClick={() => {
+                  setActive('notification-settings');
+                  setMobileMenuOpen(false);
+                }}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                <span>Notification</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ─────────────────────────────────────
@@ -2880,6 +3004,12 @@ export default function DashboardPage({
                 onSelectSubTab={(sub) => setActive('masters', sub)}
               />
             </Suspense>
+          ) : active === 'notification-settings' && isAdmin ? (
+            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Notification Settings...</div>}>
+              <NotificationSettingsPage
+                onOpenExtras={(sub) => setActive('extras', sub)}
+              />
+            </Suspense>
           ) : active === 'extras' && isAdmin ? (
             <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Extras...</div>}>
               <ExtrasPage
@@ -2894,17 +3024,6 @@ export default function DashboardPage({
               <h1 className="db-page-title">
                 {isEmployee ? 'Employee Dashboard' : 'Dashboard'}
               </h1>
-
-              {/* ── Notice Message ── */}
-              {noticeMessage && (
-                <div
-                  className="ticket-notice ticket-success"
-                  role="status"
-                  style={{ marginBottom: 16 }}
-                >
-                  {noticeMessage}
-                </div>
-              )}
 
               {/* ── Statistics (Clickable for anyone to view as a list) ── */}
 
@@ -3785,12 +3904,6 @@ export default function DashboardPage({
                 </div>
               )}
 
-              {passwordSuccess && (
-                <div className="pwd-dialog-notice success" role="status">
-                  <span className="pwd-dialog-notice-check">✓</span> {passwordSuccess}
-                </div>
-              )}
-
               <div className="pwd-dialog-field">
                 <label htmlFor="modal-current-password">Current Password *</label>
                 <div className="pwd-dialog-input-wrap">
@@ -3916,6 +4029,151 @@ export default function DashboardPage({
                   disabled={passwordLoading}
                 >
                   {passwordLoading ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ═══════════════════════════════════════
+          CHANGE PIN POP-UP DIALOG
+      ═══════════════════════════════════════ */}
+      {showPinModal && (
+        <div
+          className="pwd-dialog-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !pinLoading) {
+              resetPinForm();
+              setShowPinModal(false);
+            }
+          }}
+        >
+          <div
+            className="pwd-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pin-dialog-title"
+          >
+            <div className="pwd-dialog-header">
+              <div className="pwd-dialog-header-left">
+                <div className="pwd-dialog-icon" aria-hidden="true">
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="4" y="4" width="16" height="16" rx="2" />
+                    <path d="M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01" />
+                  </svg>
+                </div>
+                <div>
+                  <h2 id="pin-dialog-title">Change Security PIN</h2>
+                  <p>Set a 4 to 6 digit security PIN for {user?.name || 'Admin User'}.</p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="pwd-dialog-close"
+                onClick={() => {
+                  resetPinForm();
+                  setShowPinModal(false);
+                }}
+                disabled={pinLoading}
+                aria-label="Close dialog"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleChangePin} className="pwd-dialog-form" noValidate>
+              {pinError && (
+                <div className="pwd-dialog-notice error" role="alert">
+                  {pinError}
+                </div>
+              )}
+
+              <div className="pwd-dialog-field">
+                <label htmlFor="pin-current-password">Current Password *</label>
+                <div className="pwd-dialog-input-wrap">
+                  <input
+                    id="pin-current-password"
+                    type="password"
+                    value={pinCurrentPassword}
+                    maxLength={128}
+                    onChange={(e) => {
+                      setPinCurrentPassword(e.target.value);
+                      if (pinError) setPinError('');
+                    }}
+                    placeholder="Verify with current password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="pwd-dialog-field">
+                <label htmlFor="pin-new-value">New Security PIN (4-6 digits) *</label>
+                <div className="pwd-dialog-input-wrap">
+                  <input
+                    id="pin-new-value"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={newPinValue}
+                    onChange={(e) => {
+                      setNewPinValue(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (pinError) setPinError('');
+                    }}
+                    placeholder="Enter 4 to 6 digit PIN"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="pwd-dialog-field">
+                <label htmlFor="pin-confirm-value">Confirm Security PIN *</label>
+                <div className="pwd-dialog-input-wrap">
+                  <input
+                    id="pin-confirm-value"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={confirmPinValue}
+                    onChange={(e) => {
+                      setConfirmPinValue(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (pinError) setPinError('');
+                    }}
+                    placeholder="Confirm PIN"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="pwd-dialog-actions">
+                <button
+                  type="button"
+                  className="pwd-dialog-cancel-btn"
+                  onClick={() => {
+                    resetPinForm();
+                    setShowPinModal(false);
+                  }}
+                  disabled={pinLoading}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="pwd-dialog-submit-btn"
+                  disabled={pinLoading}
+                >
+                  {pinLoading ? 'Updating...' : 'Update PIN'}
                 </button>
               </div>
             </form>

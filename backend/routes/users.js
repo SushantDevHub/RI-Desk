@@ -15,6 +15,7 @@ import {
   slugifyStatusValue,
 } from '../utils/statusStore.js';
 import { getAllDesignations } from '../utils/designationStore.js';
+import { dispatchEventNotification } from '../utils/eventNotificationService.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 
 const router = express.Router();
@@ -105,6 +106,24 @@ router.post('/', requireAdmin, async (req, res) => {
     };
 
     await addUser(employee);
+
+    void dispatchEventNotification({
+      eventKey: 'new_employee_created',
+      recipient: {
+        name: employee.name,
+        email: employee.email,
+        mobileNumber: employee.mobileNumber,
+      },
+      data: {
+        name: employee.name,
+        email: employee.email,
+        mobileNumber: employee.mobileNumber,
+        designation: employee.designation || 'Team Member',
+      },
+      triggeredBy: req.user?.name || req.user?.mobileNumber || 'Admin',
+    }).catch((notifErr) => {
+      console.error('New employee notification failed:', notifErr);
+    });
 
     return res.status(201).json({
       message: 'Employee created successfully.',
@@ -295,7 +314,10 @@ router.put('/:id', requireAdmin, async (req, res) => {
       status: nextUpdateStatus,
     };
 
-    if (password && typeof password === 'string' && password.trim()) {
+    const hasAdminPasswordReset = Boolean(
+      password && typeof password === 'string' && password.trim()
+    );
+    if (hasAdminPasswordReset) {
       if (password.length < 8 || password.length > 128) {
         return res.status(400).json({
           error: 'Password must be between 8 and 128 characters long.',
@@ -305,6 +327,25 @@ router.put('/:id', requireAdmin, async (req, res) => {
     }
 
     const updatedEmployee = await updateUser(employeeId, updates);
+
+    if (hasAdminPasswordReset && updatedEmployee) {
+      void dispatchEventNotification({
+        eventKey: 'admin_password_reset',
+        recipient: {
+          name: updatedEmployee.name,
+          email: updatedEmployee.email,
+          mobileNumber: updatedEmployee.mobileNumber,
+        },
+        data: {
+          name: updatedEmployee.name,
+          email: updatedEmployee.email,
+          mobileNumber: updatedEmployee.mobileNumber,
+        },
+        triggeredBy: req.user?.name || req.user?.mobileNumber || 'Admin',
+      }).catch((notifErr) => {
+        console.error('Admin password reset notification failed:', notifErr);
+      });
+    }
 
     return res.json({
       message: 'Employee updated successfully.',

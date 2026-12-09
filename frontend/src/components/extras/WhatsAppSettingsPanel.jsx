@@ -1,5 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { getWhatsAppSettings, saveWhatsAppSettings } from '../../api/extrasApi.js';
+import {
+  getWhatsAppSettings,
+  saveWhatsAppSettings,
+  testWhatsAppSettings,
+} from '../../api/extrasApi.js';
 import { validateWhatsAppSettingsForm, firstErrorMessage } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import {
@@ -8,7 +12,6 @@ import {
   useAutoDismissMessage,
 } from './extrasUtils.js';
 import { ExtrasAlertBanners, ExtrasSettingsBottomBar } from './ExtrasSharedControls.jsx';
-import WhatsAppNotificationFormatDialog from './WhatsAppNotificationFormatPanel.jsx';
 
 const DEFAULT_FORM = {
   enabled: false,
@@ -21,16 +24,20 @@ const KEYWORD_TOKENS = ['[MOBILE_NO]', '[CONTENT]'];
 export default function WhatsAppSettingsPanel() {
   const [form, setForm] = useState(DEFAULT_FORM);
   const [savedSnapshot, setSavedSnapshot] = useState(DEFAULT_FORM);
-  const [notificationFormat, setNotificationFormat] = useState('');
   const [updatedMeta, setUpdatedMeta] = useState({ updatedAt: '', updatedBy: '' });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [toggling, setToggling] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
-  const [formatDialogOpen, setFormatDialogOpen] = useState(false);
   const apiUrlInputRef = useRef(null);
+
+  const [testOpen, setTestOpen] = useState(false);
+  const [testMobile, setTestMobile] = useState('');
+  const [testMessage, setTestMessage] = useState(
+    'Test WhatsApp notification from RI-Desk. Your gateway configuration is working properly.'
+  );
+  const [testing, setTesting] = useState(false);
 
   const clearSuccess = useCallback(() => setSuccessMessage(''), []);
   useAutoDismissMessage(successMessage, clearSuccess, 2000);
@@ -50,7 +57,6 @@ export default function WhatsAppSettingsPanel() {
         };
         setForm(normalized);
         setSavedSnapshot(normalized);
-        setNotificationFormat(String(settings.notificationFormat || ''));
         setUpdatedMeta({
           updatedAt: settings.updatedAt || '',
           updatedBy: settings.updatedBy || '',
@@ -99,7 +105,7 @@ export default function WhatsAppSettingsPanel() {
     setSaving(true);
     try {
       const data = await saveWhatsAppSettings({
-        enabled: Boolean(nextPayload.enabled),
+        enabled: true,
         requestType: nextPayload.requestType,
         apiUrl: String(nextPayload.apiUrl || '').trim(),
         requireUrl: true,
@@ -112,9 +118,6 @@ export default function WhatsAppSettingsPanel() {
       };
       setForm(normalized);
       setSavedSnapshot(normalized);
-      if (s.notificationFormat !== undefined) {
-        setNotificationFormat(String(s.notificationFormat || ''));
-      }
       setUpdatedMeta({
         updatedAt: s.updatedAt || '',
         updatedBy: s.updatedBy || '',
@@ -142,40 +145,42 @@ export default function WhatsAppSettingsPanel() {
     setSuccessMessage('');
   }
 
-  async function handleToggleNotificationButton() {
-    if (saving || toggling || loading) return;
-    const prevEnabled = form.enabled;
-    const nextEnabled = !prevEnabled;
+  function handleOpenTestDialog() {
     setErrorMessage('');
-    setSuccessMessage('');
-    setFieldErrors({});
-    setForm((prev) => ({ ...prev, enabled: nextEnabled }));
-    setSavedSnapshot((prev) => ({ ...prev, enabled: nextEnabled }));
-    setToggling(true);
+    if (hasUnsavedChanges) {
+      setErrorMessage('Please save your Personal WhatsApp settings before testing.');
+      return;
+    }
+    if (!savedSnapshot.apiUrl.trim()) {
+      setErrorMessage('Please enter and save a valid Personal WhatsApp API URL before testing.');
+      return;
+    }
+    setTestOpen(true);
+  }
 
+  async function handleSendTestWhatsApp(e) {
+    e.preventDefault();
+    const digits = testMobile.replace(/\D+/g, '');
+    if (digits.length < 10) {
+      return;
+    }
+    setTesting(true);
     try {
-      const data = await saveWhatsAppSettings({ enabled: nextEnabled });
-      const savedEnabled =
-        data.settings?.enabled !== undefined ? Boolean(data.settings.enabled) : nextEnabled;
-
-      setForm((prev) => ({ ...prev, enabled: savedEnabled }));
-      setSavedSnapshot((prev) => ({ ...prev, enabled: savedEnabled }));
-      setUpdatedMeta({
-        updatedAt: data.settings?.updatedAt || updatedMeta.updatedAt,
-        updatedBy: data.settings?.updatedBy || updatedMeta.updatedBy,
+      await testWhatsAppSettings({
+        to: digits,
+        message: testMessage.trim(),
       });
-    } catch (err) {
-      setForm((prev) => ({ ...prev, enabled: prevEnabled }));
-      setSavedSnapshot((prev) => ({ ...prev, enabled: prevEnabled }));
-      setErrorMessage(err.message || 'Failed to update WhatsApp notification status.');
+      setTestOpen(false);
+    } catch {
+      setTestOpen(false);
     } finally {
-      setToggling(false);
+      setTesting(false);
     }
   }
 
   return (
     <div className="extras-wa-wrapper">
-      <ExtrasAlertBanners successMessage={successMessage} errorMessage={errorMessage} />
+      <ExtrasAlertBanners errorMessage={errorMessage} />
 
       <div className="extras-wa-card">
         <div className="extras-wa-header">
@@ -273,36 +278,96 @@ export default function WhatsAppSettingsPanel() {
 
             <ExtrasSettingsBottomBar
               saving={saving}
-              toggling={toggling}
-              loading={loading}
               canReset={hasUnsavedChanges}
               onReset={handleReset}
-              enabled={form.enabled}
-              switchAriaLabel={
-                form.enabled ? 'Disable WhatsApp Notification' : 'Enable WhatsApp Notification'
-              }
-              onToggleNotification={handleToggleNotificationButton}
-              onOpenEditFormat={() => setFormatDialogOpen(true)}
+              onTest={handleOpenTestDialog}
+              testLabel="Test WhatsApp"
+              testDisabled={loading}
             />
           </form>
         )}
       </div>
 
-      <WhatsAppNotificationFormatDialog
-        open={formatDialogOpen}
-        initialValue={notificationFormat}
-        updatedMeta={updatedMeta}
-        onClose={() => setFormatDialogOpen(false)}
-        onSaved={(result) => {
-          setNotificationFormat(result.notificationFormat);
-          setUpdatedMeta({
-            updatedAt: result.updatedAt || updatedMeta.updatedAt,
-            updatedBy: result.updatedBy || updatedMeta.updatedBy,
-          });
-          setErrorMessage('');
-          setSuccessMessage(result.message || 'WhatsApp notification format saved successfully.');
-        }}
-      />
+      {testOpen && (
+        <div
+          className="extras-format-dialog-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !testing) {
+              setTestOpen(false);
+            }
+          }}
+        >
+          <div className="extras-format-dialog" role="dialog" aria-modal="true" aria-labelledby="test-wa-dialog-title">
+            <div className="extras-format-dialog-header">
+              <h3 id="test-wa-dialog-title" className="extras-format-dialog-title">
+                Test Personal WhatsApp
+              </h3>
+              <button
+                type="button"
+                className="extras-format-dialog-close"
+                onClick={() => setTestOpen(false)}
+                disabled={testing}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleSendTestWhatsApp} className="extras-format-dialog-body" noValidate>
+              <div className="extras-format-dialog-field">
+                <label className="extras-format-dialog-label" htmlFor="test-wa-mobile">
+                  Recipient WhatsApp / Mobile Number *
+                </label>
+                <input
+                  id="test-wa-mobile"
+                  type="tel"
+                  className="extras-wa-pill-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  placeholder="10-digit mobile number"
+                  value={testMobile}
+                  onChange={(e) => setTestMobile(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="extras-format-dialog-field">
+                <label className="extras-format-dialog-label" htmlFor="test-wa-msg">
+                  Test Message
+                </label>
+                <textarea
+                  id="test-wa-msg"
+                  rows={3}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    fontFamily: 'inherit',
+                    fontSize: 13.5,
+                    resize: 'none',
+                  }}
+                  value={testMessage}
+                  onChange={(e) => setTestMessage(e.target.value)}
+                />
+              </div>
+
+              <div className="extras-format-dialog-footer">
+                <button
+                  type="button"
+                  className="extras-wa-reset-btn"
+                  onClick={() => setTestOpen(false)}
+                  disabled={testing}
+                >
+                  Close
+                </button>
+                <button type="submit" className="extras-screenshot-submit" disabled={testing}>
+                  {testing ? 'Sending...' : 'Send Test WhatsApp'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

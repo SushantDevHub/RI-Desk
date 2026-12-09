@@ -443,13 +443,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
         </button>
       </header>
 
-      {/* Success and error messages */}
-      {message && (
-        <div className="employee-success" role="status">
-          {message}
-        </div>
-      )}
-
+      {/* Error messages */}
       {error && (
         <div className="employee-error" role="alert">
           {error}

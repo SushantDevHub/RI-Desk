@@ -207,11 +207,9 @@ router.patch('/:id/read', authenticate, (req, res) => {
 
     const isChNotif =
       isChannelNotification(existing, 'whatsapp') || isChannelNotification(existing, 'email');
-    const canAccess = isAdminUser
-      ? true
-      : isChNotif
+    const canAccess = isChNotif
       ? isChannelRecipient(existing, userId, userRole)
-      : isUserRecipient(existing, userId, userRole);
+      : isAdminUser || isUserRecipient(existing, userId, userRole);
 
     if (!canAccess) {
       return res.status(403).json({ error: 'Access denied for this notification.' });

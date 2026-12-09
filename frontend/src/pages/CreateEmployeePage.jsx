@@ -160,12 +160,9 @@ export default function CreateEmployeePage({ onBack }) {
         );
       }
 
-      setMessage('Employee created successfully.');
-      setTimeout(() => {
-        if (typeof onBack === 'function') {
-          onBack();
-        }
-      }, 1000);
+      if (typeof onBack === 'function') {
+        onBack();
+      }
 
       setForm({
         name: '',
@@ -479,12 +476,6 @@ export default function CreateEmployeePage({ onBack }) {
           {error && (
             <div className="employee-error">
               {error}
-            </div>
-          )}
-
-          {message && (
-            <div className="employee-success">
-              {message}
             </div>
           )}
 

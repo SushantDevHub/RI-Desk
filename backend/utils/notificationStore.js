@@ -89,23 +89,41 @@ export function isChannelNotification(n, channel) {
  * Check if a user is an authorized recipient for a WhatsApp/Email channel notification.
  */
 export function isChannelRecipient(n, userId, userRole = 'employee') {
+  const normUserId = String(userId || '').trim();
   const normRole = String(userRole || '').trim().toLowerCase();
-  if (normRole === 'admin') {
-    return true;
+
+  // Senders must never receive notifications or unread counts for WhatsApp/Email messages they sent
+  if (
+    normUserId &&
+    n.senderId !== undefined &&
+    n.senderId !== null &&
+    String(n.senderId) === normUserId
+  ) {
+    return false;
   }
 
-  const normUserId = String(userId || '');
-  if (n.recipientId && String(n.recipientId) === normUserId) {
-    return true;
+  // When a specific recipientId is targeted, only that receiver gets the notification and count
+  if (
+    n.recipientId !== undefined &&
+    n.recipientId !== null &&
+    String(n.recipientId).trim() !== ''
+  ) {
+    const targetIdLower = String(n.recipientId).trim().toLowerCase();
+    if (targetIdLower === 'all') return true;
+    if (targetIdLower === 'employees') return normRole === 'employee';
+    return String(n.recipientId) === normUserId;
   }
 
+  // Fallback role-based targeting when no specific recipientId was set
   const targetRole = String(n.recipientRole || '').trim().toLowerCase();
-  const targetIdLower = String(n.recipientId || '').trim().toLowerCase();
-  if (!n.recipientId && (targetRole === 'employee' || targetRole === 'employees' || targetRole === 'all')) {
+  if (targetRole === 'all') {
     return true;
   }
-  if (targetIdLower === 'employees' || targetIdLower === 'all') {
-    return true;
+  if (normRole === 'admin') {
+    return !targetRole || targetRole === 'admin' || targetRole === 'admins';
+  }
+  if (targetRole === 'employee' || targetRole === 'employees') {
+    return normRole === 'employee';
   }
 
   return false;

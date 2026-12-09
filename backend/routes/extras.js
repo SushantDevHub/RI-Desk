@@ -2,8 +2,11 @@ import express from 'express';
 import { requireAdmin } from '../middleware/verifyToken.js';
 import {
   VALID_REQUEST_TYPES,
+  VALID_PROVIDER_MODES,
   getWhatsAppSettings,
   updateWhatsAppSettings,
+  toPublicWhatsAppSettings,
+  isWhatsAppConfigured,
 } from '../utils/whatsappSettingsStore.js';
 import {
   VALID_EMAIL_PROVIDERS,
@@ -13,6 +16,7 @@ import {
   toPublicEmailSettings,
 } from '../utils/emailSettingsStore.js';
 import { sendTestEmail, mapSmtpError } from '../utils/emailService.js';
+import { sendWhatsAppMessage } from '../utils/whatsappService.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -33,12 +37,25 @@ function isValidHttpUrlWithPlaceholders(rawUrl) {
   }
 }
 
-function validateWhatsAppPayload(body = {}) {
+function validateWhatsAppPayload(body = {}, existing = {}) {
   const errors = {};
   const cleaned = {};
 
   if (body.enabled !== undefined) {
     cleaned.enabled = Boolean(body.enabled);
+  }
+
+  const nextMode =
+    body.providerMode !== undefined
+      ? String(body.providerMode || 'gateway').trim().toLowerCase()
+      : existing.providerMode || 'gateway';
+
+  if (body.providerMode !== undefined) {
+    if (!VALID_PROVIDER_MODES.has(nextMode)) {
+      errors.providerMode = 'Provider mode must be gateway or meta_cloud.';
+    } else {
+      cleaned.providerMode = nextMode;
+    }
   }
 
   if (body.requestType !== undefined) {
@@ -50,8 +67,25 @@ function validateWhatsAppPayload(body = {}) {
     }
   }
 
-  if (body.apiUrl !== undefined || body.requireUrl) {
-    const apiUrl = String(body.apiUrl || '').trim();
+  if (nextMode === 'meta_cloud') {
+    if (body.cloudPhoneNumberId !== undefined || body.requireUrl) {
+      const phoneId = String(body.cloudPhoneNumberId ?? existing.cloudPhoneNumberId ?? '').trim();
+      if (body.requireUrl && !phoneId) {
+        errors.cloudPhoneNumberId = 'Meta WhatsApp Phone Number ID is required.';
+      } else if (body.cloudPhoneNumberId !== undefined) {
+        cleaned.cloudPhoneNumberId = phoneId;
+      }
+    }
+    if (body.cloudAccessToken !== undefined || body.requireUrl) {
+      const token = String(body.cloudAccessToken ?? '').trim();
+      if (body.requireUrl && !token && !existing.cloudAccessToken) {
+        errors.cloudAccessToken = 'Meta WhatsApp Access Token is required.';
+      } else if (token) {
+        cleaned.cloudAccessToken = token;
+      }
+    }
+  } else if (body.apiUrl !== undefined || body.requireUrl) {
+    const apiUrl = String(body.apiUrl ?? '').trim();
     if (body.requireUrl && !apiUrl) {
       errors.apiUrl = 'API URL is required.';
     } else if (apiUrl.length > 1000) {
@@ -60,6 +94,16 @@ function validateWhatsAppPayload(body = {}) {
       errors.apiUrl = 'API URL must be a valid http:// or https:// link.';
     } else if (body.apiUrl !== undefined) {
       cleaned.apiUrl = apiUrl;
+    }
+  }
+
+  if (cleaned.enabled === true) {
+    const mergedCandidate = { ...existing, ...cleaned };
+    if (!isWhatsAppConfigured(mergedCandidate)) {
+      errors.apiUrl =
+        nextMode === 'meta_cloud'
+          ? 'Please enter Meta Phone Number ID and Access Token before enabling WhatsApp notifications.'
+          : 'Please enter and save a valid Personal WhatsApp API URL before enabling WhatsApp notifications.';
     }
   }
 
@@ -180,7 +224,7 @@ function validateNotificationFormatPayload(body = {}, { includeSubject = false }
 router.get('/whatsapp', requireAdmin, async (req, res) => {
   try {
     const settings = await getWhatsAppSettings();
-    return res.json({ settings });
+    return res.json({ settings: toPublicWhatsAppSettings(settings) });
   } catch (error) {
     console.error('Fetch WhatsApp settings error:', error);
     return res.status(500).json({ error: 'Failed to load Personal WhatsApp settings.' });
@@ -189,7 +233,8 @@ router.get('/whatsapp', requireAdmin, async (req, res) => {
 
 router.put('/whatsapp', requireAdmin, async (req, res) => {
   try {
-    const { errors, cleaned } = validateWhatsAppPayload(req.body || {});
+    const existing = await getWhatsAppSettings();
+    const { errors, cleaned } = validateWhatsAppPayload(req.body || {}, existing);
     if (Object.keys(errors).length > 0) {
       return res.status(400).json({ error: Object.values(errors)[0], errors });
     }
@@ -201,7 +246,7 @@ router.put('/whatsapp', requireAdmin, async (req, res) => {
 
     return res.json({
       message: 'Personal WhatsApp settings updated successfully.',
-      settings: updated,
+      settings: toPublicWhatsAppSettings(updated),
     });
   } catch (error) {
     console.error('Update WhatsApp settings error:', error);
@@ -218,7 +263,7 @@ router.get('/whatsapp/format', requireAdmin, async (req, res) => {
         updatedBy: settings.updatedBy,
         updatedAt: settings.updatedAt,
       },
-      settings,
+      settings: toPublicWhatsAppSettings(settings),
     });
   } catch (error) {
     console.error('Fetch WhatsApp notification format error:', error);
@@ -245,7 +290,7 @@ router.put('/whatsapp/format', requireAdmin, async (req, res) => {
         updatedBy: updated.updatedBy,
         updatedAt: updated.updatedAt,
       },
-      settings: updated,
+      settings: toPublicWhatsAppSettings(updated),
     });
   } catch (error) {
     console.error('Save WhatsApp notification format error:', error);
@@ -388,6 +433,55 @@ router.post('/email/test', requireAdmin, async (req, res) => {
     return res.status(safeError.status).json({
       error: safeError.message,
       code: safeError.code,
+    });
+  }
+});
+
+// POST /api/extras/whatsapp/test - Send a test WhatsApp message using saved gateway settings (admin only)
+router.post('/whatsapp/test', requireAdmin, async (req, res) => {
+  try {
+    const rawRecipient =
+      req.body?.to ?? req.body?.mobileNumber ?? req.body?.recipientMobile ?? '';
+    const digits = String(rawRecipient || '').replace(/\D+/g, '');
+    const message =
+      req.body?.message !== undefined && String(req.body.message).trim()
+        ? String(req.body.message).trim()
+        : 'Test WhatsApp notification from RI-Desk. Your gateway configuration is working properly.';
+
+    if (!digits || digits.length < 10) {
+      return res.status(400).json({
+        error: 'Please provide a valid 10+ digit recipient WhatsApp/mobile number.',
+        errors: { to: 'Please provide a valid 10+ digit recipient WhatsApp/mobile number.' },
+      });
+    }
+
+    if (message.length > 500) {
+      return res.status(400).json({
+        error: 'Message cannot exceed 500 characters.',
+        errors: { message: 'Message cannot exceed 500 characters.' },
+      });
+    }
+
+    const settings = await getWhatsAppSettings();
+    if (!settings?.apiUrl) {
+      return res.status(400).json({
+        error: 'Personal WhatsApp API URL is not configured. Save a valid API URL first.',
+      });
+    }
+
+    const delivery = await sendWhatsAppMessage({
+      to: digits,
+      content: message,
+      settings: { ...settings, enabled: true },
+    });
+
+    return res.json({
+      message: `Test WhatsApp message sent successfully to ${delivery.recipient}.`,
+      delivery,
+    });
+  } catch (error) {
+    return res.status(502).json({
+      error: error?.message || 'Failed to send test WhatsApp message.',
     });
   }
 });

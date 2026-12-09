@@ -2,26 +2,17 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   getEmailSettings,
   saveEmailSettings,
-  saveEmailNotificationFormat,
+  testEmailSettings,
 } from '../../api/extrasApi.js';
 import {
   validateEmailSettingsForm,
-  validateEmailNotificationFormat,
   firstErrorMessage,
 } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import { formatUpdatedTime, useAutoDismissMessage } from './extrasUtils.js';
 import { ExtrasAlertBanners, ExtrasSettingsBottomBar } from './ExtrasSharedControls.jsx';
-import { NotificationFormatDialog } from './WhatsAppNotificationFormatPanel.jsx';
 
 const EMAIL_ENCRYPTIONS = ['SSL', 'TLS'];
-const EMAIL_FORMAT_KEYWORDS = [
-  '[CLIENT_NAME]',
-  '[TICKET_NO]',
-  '[SUBJECT]',
-  '[STATUS]',
-  '[EMAIL]',
-];
 
 const DEFAULT_FORM = {
   enabled: false,
@@ -38,16 +29,20 @@ export default function EmailSettingsPanel() {
   const [savedSnapshot, setSavedSnapshot] = useState(DEFAULT_FORM);
   const [hasSavedPassword, setHasSavedPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [notificationSubject, setNotificationSubject] = useState('');
-  const [notificationFormat, setNotificationFormat] = useState('');
   const [updatedMeta, setUpdatedMeta] = useState({ updatedAt: '', updatedBy: '' });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [toggling, setToggling] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
-  const [formatDialogOpen, setFormatDialogOpen] = useState(false);
+
+  const [testOpen, setTestOpen] = useState(false);
+  const [testTo, setTestTo] = useState('');
+  const [testSubject, setTestSubject] = useState('RI-Desk Email SMTP Test');
+  const [testMessage, setTestMessage] = useState(
+    'This is a test email from RI-Desk to verify your SMTP configuration.'
+  );
+  const [testing, setTesting] = useState(false);
 
   const clearSuccess = useCallback(() => setSuccessMessage(''), []);
   useAutoDismissMessage(successMessage, clearSuccess, 2000);
@@ -72,8 +67,6 @@ export default function EmailSettingsPanel() {
         setForm(normalized);
         setSavedSnapshot(normalized);
         setHasSavedPassword(Boolean(s.hasPassword));
-        setNotificationSubject(String(s.notificationSubject || ''));
-        setNotificationFormat(String(s.notificationFormat || ''));
         setUpdatedMeta({
           updatedAt: s.updatedAt || '',
           updatedBy: s.updatedBy || '',
@@ -126,7 +119,7 @@ export default function EmailSettingsPanel() {
     setSaving(true);
     try {
       const data = await saveEmailSettings({
-        enabled: Boolean(form.enabled),
+        enabled: true,
         provider: form.provider,
         host: form.host.trim(),
         port: String(form.port).trim(),
@@ -169,40 +162,44 @@ export default function EmailSettingsPanel() {
     setSuccessMessage('');
   }
 
-  async function handleToggleNotificationButton() {
-    if (saving || toggling || loading) return;
-    const prevEnabled = form.enabled;
-    const nextEnabled = !prevEnabled;
+  function handleOpenTestDialog() {
     setErrorMessage('');
-    setSuccessMessage('');
-    setFieldErrors({});
-    setForm((prev) => ({ ...prev, enabled: nextEnabled }));
-    setSavedSnapshot((prev) => ({ ...prev, enabled: nextEnabled }));
-    setToggling(true);
+    if (hasUnsavedChanges) {
+      setErrorMessage('Please save your Email settings before testing.');
+      return;
+    }
+    if (!savedSnapshot.host || !savedSnapshot.username) {
+      setErrorMessage('Please configure and save your SMTP settings before testing.');
+      return;
+    }
+    setTestTo((prev) => prev || savedSnapshot.username || '');
+    setTestOpen(true);
+  }
 
+  async function handleSendTestEmail(e) {
+    e.preventDefault();
+    const cleanTo = testTo.trim();
+    if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+      return;
+    }
+    setTesting(true);
     try {
-      const data = await saveEmailSettings({ enabled: nextEnabled });
-      const savedEnabled =
-        data.settings?.enabled !== undefined ? Boolean(data.settings.enabled) : nextEnabled;
-
-      setForm((prev) => ({ ...prev, enabled: savedEnabled }));
-      setSavedSnapshot((prev) => ({ ...prev, enabled: savedEnabled }));
-      setUpdatedMeta({
-        updatedAt: data.settings?.updatedAt || updatedMeta.updatedAt,
-        updatedBy: data.settings?.updatedBy || updatedMeta.updatedBy,
+      await testEmailSettings({
+        to: cleanTo,
+        subject: testSubject.trim(),
+        message: testMessage.trim(),
       });
-    } catch (err) {
-      setForm((prev) => ({ ...prev, enabled: prevEnabled }));
-      setSavedSnapshot((prev) => ({ ...prev, enabled: prevEnabled }));
-      setErrorMessage(err.message || 'Failed to update Email notification status.');
+      setTestOpen(false);
+    } catch {
+      setTestOpen(false);
     } finally {
-      setToggling(false);
+      setTesting(false);
     }
   }
 
   return (
     <div className="extras-wa-wrapper">
-      <ExtrasAlertBanners successMessage={successMessage} errorMessage={errorMessage} />
+      <ExtrasAlertBanners errorMessage={errorMessage} />
 
       <div className="extras-wa-card">
         <div className="extras-wa-header">
@@ -411,45 +408,110 @@ export default function EmailSettingsPanel() {
 
             <ExtrasSettingsBottomBar
               saving={saving}
-              toggling={toggling}
-              loading={loading}
               canReset={hasUnsavedChanges}
               onReset={handleReset}
-              enabled={form.enabled}
-              switchAriaLabel={
-                form.enabled ? 'Disable Email Notification' : 'Enable Email Notification'
-              }
-              onToggleNotification={handleToggleNotificationButton}
-              onOpenEditFormat={() => setFormatDialogOpen(true)}
+              onTest={handleOpenTestDialog}
+              testLabel="Test Email"
+              testDisabled={loading}
             />
           </form>
         )}
       </div>
 
-      <NotificationFormatDialog
-        open={formatDialogOpen}
-        title="Email Notification Format"
-        showSubject
-        initialSubject={notificationSubject}
-        initialValue={notificationFormat}
-        keywords={EMAIL_FORMAT_KEYWORDS}
-        subjectPlaceholder="Update on Ticket #[TICKET_NO] - [SUBJECT]"
-        messagePlaceholder="Hello [CLIENT_NAME], update on Ticket #[TICKET_NO] ([SUBJECT]): status is now [STATUS]."
-        updatedMeta={updatedMeta}
-        validateFn={validateEmailNotificationFormat}
-        onSaveRequest={saveEmailNotificationFormat}
-        onClose={() => setFormatDialogOpen(false)}
-        onSaved={(result) => {
-          setNotificationSubject(result.notificationSubject || '');
-          setNotificationFormat(result.notificationFormat || '');
-          setUpdatedMeta({
-            updatedAt: result.updatedAt || updatedMeta.updatedAt,
-            updatedBy: result.updatedBy || updatedMeta.updatedBy,
-          });
-          setErrorMessage('');
-          setSuccessMessage(result.message || 'Email notification format saved successfully.');
-        }}
-      />
+      {testOpen && (
+        <div
+          className="extras-format-dialog-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !testing) {
+              setTestOpen(false);
+            }
+          }}
+        >
+          <div className="extras-format-dialog" role="dialog" aria-modal="true" aria-labelledby="test-email-dialog-title">
+            <div className="extras-format-dialog-header">
+              <h3 id="test-email-dialog-title" className="extras-format-dialog-title">
+                Test Email SMTP
+              </h3>
+              <button
+                type="button"
+                className="extras-format-dialog-close"
+                onClick={() => setTestOpen(false)}
+                disabled={testing}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleSendTestEmail} className="extras-format-dialog-body" noValidate>
+              <div className="extras-format-dialog-field">
+                <label className="extras-format-dialog-label" htmlFor="test-email-to">
+                  Recipient Email *
+                </label>
+                <input
+                  id="test-email-to"
+                  type="email"
+                  className="extras-wa-pill-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  placeholder="recipient@example.com"
+                  value={testTo}
+                  onChange={(e) => setTestTo(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="extras-format-dialog-field">
+                <label className="extras-format-dialog-label" htmlFor="test-email-subject">
+                  Subject
+                </label>
+                <input
+                  id="test-email-subject"
+                  type="text"
+                  className="extras-wa-pill-input"
+                  style={{ width: '100%', boxSizing: 'border-box' }}
+                  value={testSubject}
+                  onChange={(e) => setTestSubject(e.target.value)}
+                />
+              </div>
+
+              <div className="extras-format-dialog-field">
+                <label className="extras-format-dialog-label" htmlFor="test-email-msg">
+                  Message
+                </label>
+                <textarea
+                  id="test-email-msg"
+                  rows={3}
+                  style={{
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    fontFamily: 'inherit',
+                    fontSize: 13.5,
+                    resize: 'none',
+                  }}
+                  value={testMessage}
+                  onChange={(e) => setTestMessage(e.target.value)}
+                />
+              </div>
+
+              <div className="extras-format-dialog-footer">
+                <button
+                  type="button"
+                  className="extras-wa-reset-btn"
+                  onClick={() => setTestOpen(false)}
+                  disabled={testing}
+                >
+                  Close
+                </button>
+                <button type="submit" className="extras-screenshot-submit" disabled={testing}>
+                  {testing ? 'Sending...' : 'Send Test Email'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

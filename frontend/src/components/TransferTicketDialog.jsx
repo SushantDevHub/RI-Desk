@@ -186,10 +186,9 @@ export default function TransferTicketDialog({
         // ignore
       }
 
-      // Close dialog shortly after displaying success
-      setTimeout(() => {
+      if (onClose) {
         onClose();
-      }, 700);
+      }
     } catch (err) {
       setError(err.message || 'Error occurred while transferring ticket.');
     } finally {
@@ -293,15 +292,6 @@ export default function TransferTicketDialog({
                   <line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
                 <span>{error}</span>
-              </div>
-            )}
-
-            {success && (
-              <div className="transfer-alert success">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                <span>{success}</span>
               </div>
             )}
 

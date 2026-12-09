@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
@@ -9,10 +10,23 @@ import {
   updateUser,
 } from '../utils/userStore.js';
 import { createChannelNotification } from '../utils/notificationStore.js';
+import { dispatchEventNotification } from '../utils/eventNotificationService.js';
 import { authenticate } from '../middleware/verifyToken.js';
 import { createRateLimiter } from '../modules/tickets/rateLimiter.js';
 
 const router = express.Router();
+
+const OTP_EXPIRY_MS = 10 * 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+const loginOtpStore = new Map();
+
+function hashOtpCode(mobileNumber, otp) {
+  const secret = process.env.JWT_SECRET || 'ri_desk_otp_salt';
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${mobileNumber}:${otp}`)
+    .digest('hex');
+}
 
 const loginRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -227,12 +241,232 @@ router.post('/change-password', authenticate, async (req, res) => {
     const hashedPassword = await bcrypt.hash(String(newPassword), 10);
     await updateUser(user.id, { password: hashedPassword });
 
+    void dispatchEventNotification({
+      eventKey: 'change_password',
+      recipient: {
+        name: user.name,
+        email: user.email,
+        mobileNumber: user.mobileNumber,
+      },
+      data: {
+        name: user.name,
+        email: user.email,
+        mobileNumber: user.mobileNumber,
+      },
+      triggeredBy: user.name || user.mobileNumber || 'User',
+    }).catch((notifErr) => {
+      console.error('Change password notification failed:', notifErr);
+    });
+
     return res.json({
       message: 'Password changed successfully.',
     });
   } catch (error) {
     console.error('Change password error:', error);
     return res.status(500).json({ error: 'Failed to change password.' });
+  }
+});
+
+// ==============================
+// CHANGE PIN (Authenticated + Current Password Required)
+// ==============================
+
+router.post('/change-pin', authenticate, async (req, res) => {
+  try {
+    const { currentPassword, newPin } = req.body || {};
+
+    if (typeof currentPassword !== 'string' || !currentPassword.trim()) {
+      return res.status(400).json({
+        error: 'Current password is required to update PIN.',
+      });
+    }
+
+    const cleanPin = typeof newPin === 'string' ? newPin.trim() : String(newPin || '').trim();
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      return res.status(400).json({
+        error: 'New PIN must be 4 to 6 numeric digits.',
+      });
+    }
+
+    const user = await findUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const isBcrypt =
+      user.password &&
+      (user.password.startsWith('$2a$') || user.password.startsWith('$2b$'));
+    const isCurrentValid = isBcrypt
+      ? await bcrypt.compare(currentPassword, user.password)
+      : currentPassword === user.password;
+
+    if (!isCurrentValid) {
+      return res.status(400).json({
+        error: 'Current password is incorrect.',
+      });
+    }
+
+    const hashedPin = await bcrypt.hash(cleanPin, 10);
+    await updateUser(user.id, { pin: hashedPin });
+
+    void dispatchEventNotification({
+      eventKey: 'change_pin',
+      recipient: {
+        name: user.name,
+        email: user.email,
+        mobileNumber: user.mobileNumber,
+      },
+      data: {
+        name: user.name,
+        email: user.email,
+        mobileNumber: user.mobileNumber,
+      },
+      triggeredBy: user.name || user.mobileNumber || 'User',
+    }).catch((notifErr) => {
+      console.error('Change PIN notification failed:', notifErr);
+    });
+
+    return res.json({
+      message: 'Security PIN updated successfully.',
+    });
+  } catch (error) {
+    console.error('Change PIN error:', error);
+    return res.status(500).json({ error: 'Failed to update security PIN.' });
+  }
+});
+
+// ==============================
+// LOGIN OTP REQUEST & VERIFICATION
+// ==============================
+
+router.post('/request-login-otp', loginRateLimiter, async (req, res) => {
+  try {
+    const { mobileNumber } = req.body || {};
+    const cleanMobile = typeof mobileNumber === 'string' ? mobileNumber.trim() : '';
+
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res.status(400).json({
+        error: 'Please enter a valid 10-digit mobile number.',
+      });
+    }
+
+    const user = await findUserByMobile(cleanMobile);
+    if (user && String(user.status || '').toLowerCase() === 'active') {
+      const otp = String(crypto.randomInt(100000, 1000000));
+      loginOtpStore.set(cleanMobile, {
+        otpHash: hashOtpCode(cleanMobile, otp),
+        expiresAt: Date.now() + OTP_EXPIRY_MS,
+        attempts: 0,
+      });
+
+      void dispatchEventNotification({
+        eventKey: 'login_otp',
+        recipient: {
+          name: user.name,
+          email: user.email,
+          mobileNumber: user.mobileNumber,
+        },
+        data: {
+          name: user.name,
+          email: user.email,
+          mobileNumber: user.mobileNumber,
+          otp,
+          expiresIn: '10 minutes',
+        },
+        triggeredBy: user.name || cleanMobile,
+      }).catch((notifErr) => {
+        console.error('Login OTP notification failed:', notifErr);
+      });
+    }
+
+    return res.json({
+      message:
+        'If an active account matches that mobile number, a login OTP has been dispatched via enabled notification channels.',
+    });
+  } catch (error) {
+    console.error('Request login OTP error:', error);
+    return res.status(500).json({ error: 'Failed to send login OTP.' });
+  }
+});
+
+router.post('/verify-login-otp', loginRateLimiter, async (req, res) => {
+  try {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      return res.status(500).json({ error: 'Server authentication configuration error.' });
+    }
+
+    const { mobileNumber, otp, remember = true } = req.body || {};
+    const cleanMobile = typeof mobileNumber === 'string' ? mobileNumber.trim() : '';
+    const cleanOtp = typeof otp === 'string' ? otp.trim() : String(otp || '').trim();
+
+    if (!/^\d{10}$/.test(cleanMobile) || !/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({
+        error: 'Valid 10-digit mobile number and 6-digit OTP are required.',
+      });
+    }
+
+    const challenge = loginOtpStore.get(cleanMobile);
+    if (!challenge || challenge.expiresAt < Date.now()) {
+      loginOtpStore.delete(cleanMobile);
+      return res.status(401).json({ error: 'OTP has expired or was not requested.' });
+    }
+
+    challenge.attempts += 1;
+    if (challenge.attempts > MAX_OTP_ATTEMPTS) {
+      loginOtpStore.delete(cleanMobile);
+      return res.status(429).json({
+        error: 'Too many invalid OTP attempts. Please request a new OTP.',
+      });
+    }
+
+    const submittedHash = hashOtpCode(cleanMobile, cleanOtp);
+    const isMatch = crypto.timingSafeEqual(
+      Buffer.from(challenge.otpHash, 'utf8'),
+      Buffer.from(submittedHash, 'utf8')
+    );
+
+    if (!isMatch) {
+      return res.status(401).json({ error: 'Invalid OTP code.' });
+    }
+
+    const user = await findUserByMobile(cleanMobile);
+    if (!user || String(user.status || '').toLowerCase() !== 'active') {
+      loginOtpStore.delete(cleanMobile);
+      return res.status(403).json({
+        error: 'Your account is inactive. Please contact Admin.',
+      });
+    }
+
+    loginOtpStore.delete(cleanMobile);
+
+    const payload = {
+      id: user.id,
+      name: user.name,
+      email: user.email || '',
+      mobileNumber: user.mobileNumber,
+      role: user.role,
+    };
+
+    const token = jwt.sign(payload, secret, {
+      expiresIn: remember ? '7d' : '1d',
+    });
+
+    return res.json({
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email || '',
+        mobileNumber: user.mobileNumber,
+        role: user.role,
+        designation: user.designation || '',
+        status: user.status,
+      },
+    });
+  } catch (error) {
+    console.error('Verify login OTP error:', error);
+    return res.status(500).json({ error: 'Failed to verify login OTP.' });
   }
 });
 

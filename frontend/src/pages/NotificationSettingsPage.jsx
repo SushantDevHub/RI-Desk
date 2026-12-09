@@ -1,0 +1,706 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  getNotificationSettings,
+  toggleEventChannel,
+  saveNotificationEventTemplate,
+  getNotificationHistory,
+} from '../api/notificationSettingsApi.js';
+import './NotificationSettingsPage.css';
+
+const MAX_CONTENT_LENGTH = 165;
+
+function formatDateTime(value) {
+  if (!value) return '—';
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return String(value);
+  return dt.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export default function NotificationSettingsPage() {
+  const [activeTab, setActiveTab] = useState('events'); // 'events' | 'history'
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [busyToggleKey, setBusyToggleKey] = useState('');
+
+  // Edit modal state
+  const [editingEvent, setEditingEvent] = useState(null);
+  const [editorTab, setEditorTab] = useState('email'); // 'email' | 'whatsapp'
+  const [editorForm, setEditorForm] = useState({
+    emailEnabled: true,
+    whatsappEnabled: true,
+    emailSubject: '',
+    emailHtmlBody: '',
+    whatsappBody: '',
+  });
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [modalError, setModalError] = useState('');
+  const emailBodyRef = useRef(null);
+  const whatsappBodyRef = useRef(null);
+
+  // History state
+  const [historyItems, setHistoryItems] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyFilters, setHistoryFilters] = useState({
+    eventKey: '',
+    channel: '',
+    status: '',
+  });
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const data = await getNotificationSettings();
+      setEvents(Array.isArray(data.events) ? data.events : []);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to load notification settings.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadHistory = useCallback(async (filters = historyFilters) => {
+    setHistoryLoading(true);
+    try {
+      const data = await getNotificationHistory({
+        eventKey: filters.eventKey,
+        channel: filters.channel,
+        status: filters.status,
+        limit: 100,
+      });
+      setHistoryItems(Array.isArray(data.history) ? data.history : []);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to load notification history.');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [historyFilters]);
+
+  useEffect(() => {
+    loadSettings();
+  }, [loadSettings]);
+
+  useEffect(() => {
+    if (activeTab === 'history') {
+      loadHistory(historyFilters);
+    }
+  }, [activeTab, historyFilters, loadHistory]);
+
+  async function handleToggle(eventItem, channel) {
+    const busyId = `${eventItem.eventKey}:${channel}`;
+    const nextValue =
+      channel === 'email' ? !eventItem.emailEnabled : !eventItem.whatsappEnabled;
+
+    setBusyToggleKey(busyId);
+    setErrorMsg('');
+    try {
+      const res = await toggleEventChannel(eventItem.eventKey, channel, nextValue);
+      setEvents((prev) =>
+        prev.map((item) =>
+          item.eventKey === eventItem.eventKey ? res.event : item
+        )
+      );
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to update toggle.');
+    } finally {
+      setBusyToggleKey('');
+    }
+  }
+
+  function openEditModal(eventItem) {
+    setEditingEvent(eventItem);
+    setEditorTab('email');
+    setModalError('');
+    setEditorForm({
+      emailEnabled: Boolean(eventItem.emailEnabled),
+      whatsappEnabled: Boolean(eventItem.whatsappEnabled),
+      emailSubject: eventItem.emailSubject || '',
+      emailHtmlBody: eventItem.emailHtmlBody || '',
+      whatsappBody: eventItem.whatsappBody || '',
+    });
+  }
+
+  function insertPlaceholder(token) {
+    const targetRef = editorTab === 'email' ? emailBodyRef.current : whatsappBodyRef.current;
+    const fieldName = editorTab === 'email' ? 'emailHtmlBody' : 'whatsappBody';
+    const currentValue = editorForm[fieldName] || '';
+
+    if (targetRef && typeof targetRef.selectionStart === 'number') {
+      const start = targetRef.selectionStart;
+      const end = targetRef.selectionEnd ?? start;
+      const next = `${currentValue.slice(0, start)}${token}${currentValue.slice(end)}`.slice(
+        0,
+        MAX_CONTENT_LENGTH
+      );
+      setEditorForm((prev) => ({ ...prev, [fieldName]: next }));
+      requestAnimationFrame(() => {
+        targetRef.focus();
+        const cursorPos = Math.min(start + token.length, MAX_CONTENT_LENGTH);
+        targetRef.setSelectionRange(cursorPos, cursorPos);
+      });
+    } else {
+      const next = `${currentValue}${token}`.slice(0, MAX_CONTENT_LENGTH);
+      setEditorForm((prev) => ({ ...prev, [fieldName]: next }));
+    }
+  }
+
+  async function handleSaveTemplate(e) {
+    e.preventDefault();
+    if (!editingEvent) return;
+    setModalError('');
+
+    const cleanSubject = editorForm.emailSubject.trim();
+    const cleanEmailContent = editorForm.emailHtmlBody.trim();
+    const cleanWhatsappContent = editorForm.whatsappBody.trim();
+
+    if (!cleanSubject) {
+      setModalError('Email subject cannot be empty.');
+      return;
+    }
+    if (!cleanEmailContent) {
+      setModalError('Email message content cannot be empty.');
+      return;
+    }
+    if (cleanEmailContent.length > MAX_CONTENT_LENGTH) {
+      setModalError(`Email message content cannot exceed ${MAX_CONTENT_LENGTH} characters.`);
+      return;
+    }
+    if (!cleanWhatsappContent) {
+      setModalError('WhatsApp message content cannot be empty.');
+      return;
+    }
+    if (cleanWhatsappContent.length > MAX_CONTENT_LENGTH) {
+      setModalError(`WhatsApp message content cannot exceed ${MAX_CONTENT_LENGTH} characters.`);
+      return;
+    }
+
+    setSavingTemplate(true);
+    try {
+      const res = await saveNotificationEventTemplate(editingEvent.eventKey, {
+        ...editorForm,
+        emailSubject: cleanSubject,
+        emailHtmlBody: cleanEmailContent,
+        whatsappBody: cleanWhatsappContent,
+      });
+      setEvents((prev) =>
+        prev.map((item) =>
+          item.eventKey === editingEvent.eventKey ? res.event : item
+        )
+      );
+      setEditingEvent(null);
+    } catch (err) {
+      setModalError(err.message || 'Failed to save notification template.');
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  return (
+    <div className="notif-settings-page">
+      <div className="notif-header-row">
+        <div>
+          <h1 className="db-page-title" style={{ marginBottom: 2 }}>
+            Notification Settings
+          </h1>
+        </div>
+      </div>
+
+      <div className="notif-tab-bar" role="tablist" aria-label="Notification Management Tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'events'}
+          className={`notif-tab-btn ${activeTab === 'events' ? 'active' : ''}`}
+          onClick={() => setActiveTab('events')}
+        >
+          Notification Events ({events.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'history'}
+          className={`notif-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+          onClick={() => setActiveTab('history')}
+        >
+          Notification History
+        </button>
+      </div>
+
+      {errorMsg && (
+        <div className="notif-banner error" role="alert">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg('')}
+            style={{ background: 'none', border: 0, cursor: 'pointer', color: 'inherit', fontWeight: 700 }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'events' && (
+        <div className="notif-events-card">
+          {loading ? (
+            <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
+              Loading notification events...
+            </div>
+          ) : (
+            <div className="notif-events-table-wrap">
+              <table className="notif-events-table">
+                <thead>
+                  <tr>
+                    <th>Notification</th>
+                    <th>Email</th>
+                    <th>WhatsApp</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {events.map((item) => (
+                    <tr key={item.eventKey}>
+                      <td>
+                        <div className="notif-event-title">{item.label}</div>
+                      </td>
+                      <td>
+                        <div className="notif-switch-wrap">
+                          <label className="notif-switch">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(item.emailEnabled)}
+                              disabled={busyToggleKey === `${item.eventKey}:email`}
+                              onChange={() => handleToggle(item, 'email')}
+                              aria-label={`Toggle Email for ${item.label}`}
+                            />
+                            <span className="notif-switch-slider" />
+                          </label>
+                          <span className="notif-switch-label">
+                            {item.emailEnabled ? 'Enabled' : 'Disabled'}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="notif-switch-wrap">
+                          <label className="notif-switch">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(item.whatsappEnabled)}
+                              disabled={busyToggleKey === `${item.eventKey}:whatsapp`}
+                              onChange={() => handleToggle(item, 'whatsapp')}
+                              aria-label={`Toggle WhatsApp for ${item.label}`}
+                            />
+                            <span className="notif-switch-slider wa" />
+                          </label>
+                          <span className="notif-switch-label">
+                            {item.whatsappEnabled ? 'Enabled' : 'Disabled'}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="notif-row-actions">
+                          <button
+                            type="button"
+                            className="notif-edit-btn"
+                            onClick={() => openEditModal(item)}
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'history' && (() => {
+        const searchLower = historySearch.trim().toLowerCase();
+        const filteredHistory = searchLower
+          ? historyItems.filter((log) =>
+              [log.recipient, log.recipientName, log.eventLabel, log.eventKey, log.errorMessage]
+                .some((val) => String(val || '').toLowerCase().includes(searchLower))
+            )
+          : historyItems;
+        const hasActiveHistoryFilters =
+          Boolean(historySearch.trim()) ||
+          Boolean(historyFilters.eventKey) ||
+          Boolean(historyFilters.channel) ||
+          Boolean(historyFilters.status);
+
+        return (
+          <>
+            <div className="notif-toolbar">
+              <div className="notif-search-wrap">
+                <svg
+                  className="notif-search-icon"
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+                <input
+                  type="search"
+                  className="notif-search-input"
+                  placeholder="Search recipient, event, or status details..."
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  aria-label="Search notification history"
+                />
+              </div>
+
+              <div className="notif-filters-wrap">
+                <select
+                  className="notif-filter-select select-event-filter"
+                  value={historyFilters.eventKey}
+                  onChange={(e) =>
+                    setHistoryFilters((prev) => ({ ...prev, eventKey: e.target.value }))
+                  }
+                  aria-label="Filter by Event"
+                >
+                  <option value="">All Events</option>
+                  {events.map((ev) => (
+                    <option key={ev.eventKey} value={ev.eventKey}>
+                      {ev.label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="notif-filter-select select-channel-filter"
+                  value={historyFilters.channel}
+                  onChange={(e) =>
+                    setHistoryFilters((prev) => ({ ...prev, channel: e.target.value }))
+                  }
+                  aria-label="Filter by Channel"
+                >
+                  <option value="">All Channels</option>
+                  <option value="email">Email</option>
+                  <option value="whatsapp">WhatsApp</option>
+                </select>
+
+                <select
+                  className="notif-filter-select select-status-filter"
+                  value={historyFilters.status}
+                  onChange={(e) =>
+                    setHistoryFilters((prev) => ({ ...prev, status: e.target.value }))
+                  }
+                  aria-label="Filter by Status"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="sent">Sent</option>
+                  <option value="failed">Failed</option>
+                </select>
+
+                <button
+                  type="button"
+                  className="notif-clear-filters-btn"
+                  onClick={() => {
+                    setHistorySearch('');
+                    setHistoryFilters({ eventKey: '', channel: '', status: '' });
+                  }}
+                  disabled={!hasActiveHistoryFilters}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div className="notif-rows-bar">
+              <div className="notif-rows-summary">
+                Showing <strong>{filteredHistory.length}</strong>{' '}
+                {filteredHistory.length === 1 ? 'record' : 'records'}
+              </div>
+            </div>
+
+            <div className="notif-events-card">
+              <div className="notif-events-table-wrap">
+                <table className="notif-events-table">
+                  <thead>
+                    <tr>
+                      <th>Recipient</th>
+                      <th>Event</th>
+                      <th>Channel</th>
+                      <th>Status</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historyLoading ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>
+                          Loading notification history...
+                        </td>
+                      </tr>
+                    ) : filteredHistory.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>
+                          No notification delivery history recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredHistory.map((log) => (
+                        <tr key={log.id}>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{log.recipient || '—'}</div>
+                            {log.recipientName && (
+                              <div className="notif-event-desc">{log.recipientName}</div>
+                            )}
+                          </td>
+                          <td>
+                            <span style={{ fontWeight: 600 }}>{log.eventLabel || log.eventKey}</span>
+                          </td>
+                          <td>
+                            <span className={`notif-badge ${log.channel}`}>
+                              {log.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`notif-badge ${log.status}`}>{log.status}</span>
+                            {log.errorMessage && (
+                              <div className="notif-event-desc" style={{ color: '#b91c1c' }}>
+                                {log.errorMessage}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap', color: '#475569' }}>
+                            {formatDateTime(log.createdAt)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        );
+      })()}
+
+      {/* ── Edit Event Format Modal ── */}
+      {editingEvent && (
+        <div
+          className="notif-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !savingTemplate) {
+              setEditingEvent(null);
+            }
+          }}
+        >
+          <div className="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
+            <div className="notif-modal-header">
+              <div>
+                <h2 id="notif-modal-title">Edit Template — {editingEvent.label}</h2>
+              </div>
+              <button
+                type="button"
+                className="notif-modal-close"
+                onClick={() => setEditingEvent(null)}
+                disabled={savingTemplate}
+                aria-label="Close modal"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTemplate} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
+              <div className="notif-modal-body">
+                {modalError && (
+                  <div className="notif-banner error" role="alert">
+                    <span>{modalError}</span>
+                  </div>
+                )}
+
+                <div className="notif-placeholder-bar">
+                  <span className="notif-placeholder-label">Insert Placeholder:</span>
+                  {(editingEvent.placeholders || []).map((ph) => (
+                    <button
+                      key={ph.token}
+                      type="button"
+                      className="notif-token-chip"
+                      title={`Insert ${ph.label}`}
+                      onClick={() => insertPlaceholder(ph.token)}
+                    >
+                      {ph.token}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="notif-editor-tabs">
+                  <button
+                    type="button"
+                    className={`notif-tab-btn ${editorTab === 'email' ? 'active' : ''}`}
+                    onClick={() => setEditorTab('email')}
+                  >
+                    Email Format
+                  </button>
+                  <button
+                    type="button"
+                    className={`notif-tab-btn ${editorTab === 'whatsapp' ? 'active' : ''}`}
+                    onClick={() => setEditorTab('whatsapp')}
+                  >
+                    WhatsApp Format
+                  </button>
+                </div>
+
+                {editorTab === 'email' ? (
+                  <div className="notif-editor-pane">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                      <input
+                        type="checkbox"
+                        checked={editorForm.emailEnabled}
+                        onChange={(e) =>
+                          setEditorForm((prev) => ({
+                            ...prev,
+                            emailEnabled: e.target.checked,
+                          }))
+                        }
+                      />
+                      Enable Email notification for {editingEvent.label}
+                    </label>
+
+                    <div>
+                      <label className="notif-field-label" htmlFor="editor-email-subject">
+                        Email Subject *
+                      </label>
+                      <input
+                        id="editor-email-subject"
+                        type="text"
+                        className="notif-input"
+                        maxLength={255}
+                        value={editorForm.emailSubject}
+                        onChange={(e) =>
+                          setEditorForm((prev) => ({ ...prev, emailSubject: e.target.value }))
+                        }
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="notif-field-label" htmlFor="editor-email-html">
+                          Message Content *
+                        </label>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color:
+                              editorForm.emailHtmlBody.length >= MAX_CONTENT_LENGTH
+                                ? '#b91c1c'
+                                : '#64748b',
+                          }}
+                        >
+                          {editorForm.emailHtmlBody.length} / {MAX_CONTENT_LENGTH}
+                        </span>
+                      </div>
+                      <textarea
+                        id="editor-email-html"
+                        ref={emailBodyRef}
+                        className="notif-textarea"
+                        style={{ minHeight: 100, fontFamily: 'inherit', fontSize: 13.5 }}
+                        maxLength={MAX_CONTENT_LENGTH}
+                        value={editorForm.emailHtmlBody}
+                        onChange={(e) =>
+                          setEditorForm((prev) => ({
+                            ...prev,
+                            emailHtmlBody: e.target.value.slice(0, MAX_CONTENT_LENGTH),
+                          }))
+                        }
+                        required
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="notif-editor-pane">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
+                      <input
+                        type="checkbox"
+                        checked={editorForm.whatsappEnabled}
+                        onChange={(e) =>
+                          setEditorForm((prev) => ({
+                            ...prev,
+                            whatsappEnabled: e.target.checked,
+                          }))
+                        }
+                      />
+                      Enable WhatsApp notification for {editingEvent.label}
+                    </label>
+
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="notif-field-label" htmlFor="editor-wa-body">
+                          Message Content *
+                        </label>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color:
+                              editorForm.whatsappBody.length >= MAX_CONTENT_LENGTH
+                                ? '#b91c1c'
+                                : '#64748b',
+                          }}
+                        >
+                          {editorForm.whatsappBody.length} / {MAX_CONTENT_LENGTH}
+                        </span>
+                      </div>
+                      <textarea
+                        id="editor-wa-body"
+                        ref={whatsappBodyRef}
+                        className="notif-textarea"
+                        style={{ minHeight: 100, fontFamily: 'inherit', fontSize: 13.5 }}
+                        maxLength={MAX_CONTENT_LENGTH}
+                        value={editorForm.whatsappBody}
+                        onChange={(e) =>
+                          setEditorForm((prev) => ({
+                            ...prev,
+                            whatsappBody: e.target.value.slice(0, MAX_CONTENT_LENGTH),
+                          }))
+                        }
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="notif-modal-footer">
+                <button
+                  type="button"
+                  className="notif-btn-secondary"
+                  onClick={() => setEditingEvent(null)}
+                  disabled={savingTemplate}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="notif-btn-primary" disabled={savingTemplate}>
+                  {savingTemplate ? 'Saving Template...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

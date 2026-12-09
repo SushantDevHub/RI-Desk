@@ -1450,12 +1450,6 @@ export default function TicketManagementPage() {
         </div>
       </div>
 
-      {message && (
-        <div className="ticket-notice ticket-success" role="status">
-          {message}
-        </div>
-      )}
-
       {error && (
         <div className="ticket-notice ticket-error" role="alert">
           {error}

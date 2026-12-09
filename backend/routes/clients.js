@@ -14,6 +14,7 @@ import {
   slugifyStatusValue,
 } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
+import { dispatchEventNotification } from '../utils/eventNotificationService.js';
 
 const router = express.Router();
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -335,6 +336,26 @@ router.post('/', authenticate, async (req, res) => {
     };
 
     const created = await addClient(newClient);
+
+    void dispatchEventNotification({
+      eventKey: 'new_client_created',
+      recipient: {
+        name: created.name,
+        email: created.email,
+        mobileNumber: created.mobileNumber,
+        whatsappNumber: created.whatsappNumber || created.mobileNumber,
+        companyName: created.companyName,
+      },
+      data: {
+        name: created.name,
+        email: created.email,
+        mobileNumber: created.whatsappNumber || created.mobileNumber,
+        companyName: created.companyName,
+      },
+      triggeredBy: req.user?.name || req.user?.mobileNumber || 'Admin',
+    }).catch((notifErr) => {
+      console.error('New client notification failed:', notifErr);
+    });
 
     return res.status(201).json({
       message: 'Client created successfully.',
