@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
+import { Component, useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import {
@@ -19,18 +19,18 @@ import TransferTicketDialog from '../components/TransferTicketDialog.jsx';
 import AskAdminDialog from '../components/AskAdminDialog.jsx';
 import AskEmployeeDialog from '../components/AskEmployeeDialog.jsx';
 import DeleteConfirmDialog from '../components/DeleteConfirmDialog.jsx';
+import AppLoader from '../components/AppLoader.jsx';
 import {
   validateTicketFields,
   validateChangePasswordForm,
+  validateChangePinForm,
   firstErrorMessage,
 } from '../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../utils/formNavigation.js';
 import {
-  MASTERS_SUBMENUS,
   getMastersSubTabFromPath,
 } from '../config/mastersConfig.js';
 import {
-  EXTRAS_SUBMENUS,
   getExtrasSubTabFromPath,
 } from '../config/extrasConfig.js';
 import { useMasterStatuses } from '../hooks/useMasterStatuses.js';
@@ -376,6 +376,53 @@ function getActiveTabFromPath(pathname = '') {
    Dashboard Page
 ───────────────────────────────────────────── */
 
+class PageRenderBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Unable to load this section.',
+    };
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          className="db-card"
+          style={{ padding: 28, textAlign: 'center', marginTop: 12 }}
+          role="alert"
+        >
+          <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
+            This section could not be displayed
+          </div>
+          <div style={{ fontSize: 13.5, color: '#64748b', marginBottom: 16 }}>
+            {this.state.errorMessage}
+          </div>
+          <button
+            type="button"
+            className="ticket-view-btn"
+            onClick={() => window.location.reload()}
+          >
+            Reload Page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function DashboardPage({
   user,
   onLogout,
@@ -435,17 +482,6 @@ export default function DashboardPage({
   }, [user, active, navigate]);
 
   const [employeesOpen, setEmployeesOpen] = useState(false);
-  const [mastersOpen, setMastersOpen] = useState(() => active === 'masters');
-  const [extrasOpen, setExtrasOpen] = useState(() => active === 'extras');
-
-  useEffect(() => {
-    if (active === 'masters') {
-      setMastersOpen(true);
-    }
-    if (active === 'extras') {
-      setExtrasOpen(true);
-    }
-  }, [active]);
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [contactDialog, setContactDialog] = useState(null);
@@ -477,6 +513,7 @@ export default function DashboardPage({
   const [confirmPinValue, setConfirmPinValue] = useState('');
   const [pinLoading, setPinLoading] = useState(false);
   const [pinError, setPinError] = useState('');
+  const [pinFieldErrors, setPinFieldErrors] = useState({});
   const [pinSuccess, setPinSuccess] = useState('');
   const userDropdownRef = useRef(null);
 
@@ -544,6 +581,7 @@ export default function DashboardPage({
     setNewPinValue('');
     setConfirmPinValue('');
     setPinError('');
+    setPinFieldErrors({});
     setPinSuccess('');
   }
 
@@ -552,18 +590,17 @@ export default function DashboardPage({
     setPinError('');
     setPinSuccess('');
 
-    if (!pinCurrentPassword.trim()) {
-      setPinError('Current password is required.');
+    const errs = validateChangePinForm({
+      currentPassword: pinCurrentPassword,
+      newPin: newPinValue,
+      confirmPin: confirmPinValue,
+    });
+    if (Object.keys(errs).length > 0) {
+      setPinFieldErrors(errs);
+      setPinError(firstErrorMessage(errs));
       return;
     }
-    if (!/^\d{4,6}$/.test(newPinValue.trim())) {
-      setPinError('New PIN must be 4 to 6 numeric digits.');
-      return;
-    }
-    if (newPinValue.trim() !== confirmPinValue.trim()) {
-      setPinError('New PIN and confirm PIN do not match.');
-      return;
-    }
+    setPinFieldErrors({});
 
     try {
       setPinLoading(true);
@@ -2763,147 +2800,65 @@ export default function DashboardPage({
             <span>Tickets</span>
           </button>
 
-          {/* Admin-only Masters menu with expandable sub-menus */}
+          {/* Admin-only Masters menu */}
           {isAdmin && (
-            <div className="db-nav-group">
-              <button
-                type="button"
-                className={`db-nav-item ${
-                  active === 'masters' ? 'active' : ''
-                }`}
-                aria-expanded={mastersOpen}
-                onClick={() => {
-                  if (active !== 'masters') {
-                    setMastersOpen(true);
-                    setActive('masters', mastersSubTab);
-                  } else {
-                    setMastersOpen((prev) => !prev);
-                  }
-                }}
+            <button
+              type="button"
+              className={`db-nav-item ${
+                active === 'masters' ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActive('masters', mastersSubTab);
+                setMobileMenuOpen(false);
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <ellipse cx="12" cy="5" rx="9" ry="3" />
-                  <path d="M3 5v14a9 3 0 0 0 18 0V5" />
-                  <path d="M3 12a9 3 0 0 0 18 0" />
-                </svg>
-                <span>Masters</span>
-                <svg
-                  className={`db-nav-chevron ${mastersOpen ? 'open' : ''}`}
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-
-              {mastersOpen && (
-                <div className="db-nav-submenu" role="menu" aria-label="Masters sub-menus">
-                  {MASTERS_SUBMENUS.map((sub) => (
-                    <button
-                      key={sub.key}
-                      type="button"
-                      className={`db-nav-subitem ${
-                        active === 'masters' && mastersSubTab === sub.key ? 'active' : ''
-                      }`}
-                      onClick={() => {
-                        setActive('masters', sub.key);
-                        setMobileMenuOpen(false);
-                      }}
-                    >
-                      {sub.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                <ellipse cx="12" cy="5" rx="9" ry="3" />
+                <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+                <path d="M3 12a9 3 0 0 0 18 0" />
+              </svg>
+              <span>Masters</span>
+            </button>
           )}
 
-          {/* Admin-only Extras menu with expandable WhatsApp submenu */}
+          {/* Admin-only Extras menu */}
           {isAdmin && (
-            <div className="db-nav-group">
-              <button
-                type="button"
-                className={`db-nav-item ${
-                  active === 'extras' ? 'active' : ''
-                }`}
-                aria-expanded={extrasOpen}
-                onClick={() => {
-                  if (active !== 'extras') {
-                    setExtrasOpen(true);
-                    setActive('extras', extrasSubTab);
-                  } else {
-                    setExtrasOpen((prev) => !prev);
-                  }
-                }}
+            <button
+              type="button"
+              className={`db-nav-item ${
+                active === 'extras' ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActive('extras', extrasSubTab);
+                setMobileMenuOpen(false);
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <rect x="2" y="7" width="20" height="5" />
-                  <line x1="12" y1="22" x2="12" y2="7" />
-                  <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
-                  <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
-                </svg>
-                <span>Extras</span>
-                <svg
-                  className={`db-nav-chevron ${extrasOpen ? 'open' : ''}`}
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-
-              {extrasOpen && (
-                <div className="db-nav-submenu" role="menu" aria-label="Extras sub-menus">
-                  {EXTRAS_SUBMENUS.map((sub) => (
-                    <button
-                      key={sub.key}
-                      type="button"
-                      className={`db-nav-subitem ${
-                        active === 'extras' && extrasSubTab === sub.key ? 'active' : ''
-                      }`}
-                      onClick={() => {
-                        setActive('extras', sub.key);
-                        setMobileMenuOpen(false);
-                      }}
-                    >
-                      {sub.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+                <rect x="2" y="7" width="20" height="5" />
+                <line x1="12" y1="22" x2="12" y2="7" />
+                <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
+                <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
+              </svg>
+              <span>Extras</span>
+            </button>
           )}
 
           {/* Admin-only Notification Settings section */}
@@ -2943,39 +2898,40 @@ export default function DashboardPage({
         ───────────────────────────────────── */}
 
         <div className="db-main">
+          <PageRenderBoundary resetKey={`${active}:${location.pathname}`}>
           {active === 'tickets' ? (
             <TicketManagementPage />
           ) : active === 'clients' ? (
-            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Manage Clients...</div>}>
+            <Suspense fallback={<AppLoader compact message="Loading Clients" />}>
               <ClientManagementPage isAdmin={isAdmin} />
             </Suspense>
           ) : active === 'employees' && isAdmin ? (
-            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Employees...</div>}>
+            <Suspense fallback={<AppLoader compact message="Loading Employees" />}>
               <EmployeeListPage
                 onCreateEmployee={() => setActive('create-employee')}
               />
             </Suspense>
           ) : active === 'create-employee' && isAdmin ? (
-            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Add Employee...</div>}>
+            <Suspense fallback={<AppLoader compact message="Loading Add Employee" />}>
               <CreateEmployeePage
                 onBack={() => setActive('employees')}
               />
             </Suspense>
           ) : active === 'masters' && isAdmin ? (
-            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Masters...</div>}>
+            <Suspense fallback={<AppLoader compact message="Loading Masters" />}>
               <MastersPage
                 activeSubTab={mastersSubTab}
                 onSelectSubTab={(sub) => setActive('masters', sub)}
               />
             </Suspense>
           ) : active === 'notification-settings' && isAdmin ? (
-            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Notification Settings...</div>}>
+            <Suspense fallback={<AppLoader compact message="Loading Notifications" />}>
               <NotificationSettingsPage
                 onOpenExtras={(sub) => setActive('extras', sub)}
               />
             </Suspense>
           ) : active === 'extras' && isAdmin ? (
-            <Suspense fallback={<div className="db-empty-state" style={{ padding: 48 }}>Loading Extras...</div>}>
+            <Suspense fallback={<AppLoader compact message="Loading Extras" />}>
               <ExtrasPage
                 activeSubTab={extrasSubTab}
                 onSelectSubTab={(sub) => setActive('extras', sub)}
@@ -3260,6 +3216,7 @@ export default function DashboardPage({
               )}
             </>
           )}
+          </PageRenderBoundary>
 
         </div>
 
@@ -4056,7 +4013,7 @@ export default function DashboardPage({
               </button>
             </div>
 
-            <form onSubmit={handleChangePin} className="pwd-dialog-form" noValidate>
+            <form onSubmit={handleChangePin} onKeyDown={handleFormEnterKeyDown} className="pwd-dialog-form" noValidate>
               {pinError && (
                 <div className="pwd-dialog-notice error" role="alert">
                   {pinError}
@@ -4069,10 +4026,15 @@ export default function DashboardPage({
                   <input
                     id="pin-current-password"
                     type="password"
+                    className={pinFieldErrors.currentPassword ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(pinFieldErrors.currentPassword)}
                     value={pinCurrentPassword}
                     maxLength={128}
                     onChange={(e) => {
                       setPinCurrentPassword(e.target.value);
+                      if (pinFieldErrors.currentPassword) {
+                        setPinFieldErrors((prev) => ({ ...prev, currentPassword: '' }));
+                      }
                       if (pinError) setPinError('');
                     }}
                     placeholder="Verify with current password"
@@ -4080,6 +4042,9 @@ export default function DashboardPage({
                     required
                   />
                 </div>
+                {pinFieldErrors.currentPassword && (
+                  <span className="ri-field-error">{pinFieldErrors.currentPassword}</span>
+                )}
               </div>
 
               <div className="pwd-dialog-field">
@@ -4090,15 +4055,23 @@ export default function DashboardPage({
                     type="password"
                     inputMode="numeric"
                     maxLength={6}
+                    className={pinFieldErrors.newPin ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(pinFieldErrors.newPin)}
                     value={newPinValue}
                     onChange={(e) => {
                       setNewPinValue(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (pinFieldErrors.newPin) {
+                        setPinFieldErrors((prev) => ({ ...prev, newPin: '' }));
+                      }
                       if (pinError) setPinError('');
                     }}
                     placeholder="Enter 4 to 6 digit PIN"
                     required
                   />
                 </div>
+                {pinFieldErrors.newPin && (
+                  <span className="ri-field-error">{pinFieldErrors.newPin}</span>
+                )}
               </div>
 
               <div className="pwd-dialog-field">
@@ -4109,15 +4082,23 @@ export default function DashboardPage({
                     type="password"
                     inputMode="numeric"
                     maxLength={6}
+                    className={pinFieldErrors.confirmPin ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(pinFieldErrors.confirmPin)}
                     value={confirmPinValue}
                     onChange={(e) => {
                       setConfirmPinValue(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      if (pinFieldErrors.confirmPin) {
+                        setPinFieldErrors((prev) => ({ ...prev, confirmPin: '' }));
+                      }
                       if (pinError) setPinError('');
                     }}
                     placeholder="Confirm PIN"
                     required
                   />
                 </div>
+                {pinFieldErrors.confirmPin && (
+                  <span className="ri-field-error">{pinFieldErrors.confirmPin}</span>
+                )}
               </div>
 
               <div className="pwd-dialog-actions">

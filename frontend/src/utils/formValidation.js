@@ -256,6 +256,39 @@ export function validateChangePasswordForm({
   return errors;
 }
 
+export function validateChangePinForm({
+  currentPassword,
+  newPin,
+  confirmPin,
+}) {
+  const errors = {};
+  const curr = String(currentPassword || '');
+  const cleanPin = String(newPin || '').trim();
+  const cleanConfirm = String(confirmPin || '').trim();
+
+  if (!curr.trim()) {
+    errors.currentPassword = 'Current password is required.';
+  } else if (curr.length > 128) {
+    errors.currentPassword = 'Current password cannot exceed 128 characters.';
+  }
+
+  if (!cleanPin) {
+    errors.newPin = 'New security PIN is required.';
+  } else if (!/^\d+$/.test(cleanPin)) {
+    errors.newPin = 'Security PIN must contain digits only.';
+  } else if (!/^\d{4,6}$/.test(cleanPin)) {
+    errors.newPin = 'New security PIN must be 4 to 6 numeric digits.';
+  }
+
+  if (!cleanConfirm) {
+    errors.confirmPin = 'Please confirm your new security PIN.';
+  } else if (cleanPin && cleanConfirm !== cleanPin) {
+    errors.confirmPin = 'Security PINs do not match.';
+  }
+
+  return errors;
+}
+
 export function validateEmployeeForm(
   data = {},
   { requirePassword = true } = {}

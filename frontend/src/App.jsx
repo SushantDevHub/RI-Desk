@@ -7,6 +7,7 @@ import {
   useLocation,
 } from 'react-router-dom';
 import LoginPage from './components/LoginPage.jsx';
+import AppLoader from './components/AppLoader.jsx';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
 const RaiseTicketPage = lazy(() => import('./modules/raise-ticket/RaiseTicketPage.jsx'));
@@ -187,28 +188,11 @@ export default function App() {
   }
 
   if (checkingSession) {
-    return null;
+    return <AppLoader message="Loading RI-Desk" />;
   }
 
   return (
-    <Suspense
-      fallback={
-        <div
-          style={{
-            minHeight: '100vh',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontFamily: "'Inter', system-ui, sans-serif",
-            color: '#64748b',
-            fontSize: '14px',
-            background: '#f8fafc',
-          }}
-        >
-          Loading RI-Desk...
-        </div>
-      }
-    >
+    <Suspense fallback={<AppLoader message="Loading RI-Desk" />}>
       <Routes>
         {/* Standalone Public Raise Ticket Route */}
         <Route path="/raise-ticket" element={<RaiseTicketPage />} />

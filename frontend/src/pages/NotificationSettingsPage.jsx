@@ -62,6 +62,8 @@ export default function NotificationSettingsPage() {
   const [historySearch, setHistorySearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(10);
   const [viewingLog, setViewingLog] = useState(null);
   const [historyFilters, setHistoryFilters] = useState({
     eventKey: '',
@@ -108,6 +110,10 @@ export default function NotificationSettingsPage() {
       loadHistory(historyFilters);
     }
   }, [activeTab, historyFilters, loadHistory]);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [historySearch, fromDate, toDate, historyFilters, historyPageSize]);
 
   async function handleToggle(eventItem, channel) {
     const busyId = `${eventItem.eventKey}:${channel}`;
@@ -223,7 +229,7 @@ export default function NotificationSettingsPage() {
       <div className="notif-header-row">
         <div>
           <h1 className="db-page-title" style={{ marginBottom: 2 }}>
-            Notification Settings
+           Manage Notifications
           </h1>
         </div>
       </div>
@@ -236,7 +242,7 @@ export default function NotificationSettingsPage() {
           className={`notif-tab-btn ${activeTab === 'events' ? 'active' : ''}`}
           onClick={() => setActiveTab('events')}
         >
-          Notification Events ({events.length})
+          Notification Events
         </button>
         <button
           type="button"
@@ -273,6 +279,7 @@ export default function NotificationSettingsPage() {
               <table className="notif-events-table">
                 <thead>
                   <tr>
+                    <th style={{ width: 52 }}>#</th>
                     <th>Notification</th>
                     <th>Email</th>
                     <th>WhatsApp</th>
@@ -280,8 +287,9 @@ export default function NotificationSettingsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {events.map((item) => (
+                  {events.map((item, idx) => (
                     <tr key={item.eventKey}>
+                      <td className="notif-col-num">{idx + 1}</td>
                       <td>
                         <div className="notif-event-title">{item.label}</div>
                       </td>
@@ -325,8 +333,23 @@ export default function NotificationSettingsPage() {
                             type="button"
                             className="notif-edit-btn"
                             onClick={() => openEditModal(item)}
+                            title={`Edit ${item.label} template`}
                           >
-                            Edit
+                            <svg
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                            </svg>
+                            <span>Edit</span>
                           </button>
                         </div>
                       </td>
@@ -362,6 +385,14 @@ export default function NotificationSettingsPage() {
           Boolean(historyFilters.eventKey) ||
           Boolean(historyFilters.channel) ||
           Boolean(historyFilters.status);
+
+        const totalRecords = filteredHistory.length;
+        const totalPages = Math.max(1, Math.ceil(totalRecords / historyPageSize));
+        const safePage = Math.min(historyPage, totalPages);
+        const startIdx = (safePage - 1) * historyPageSize;
+        const paginatedHistory = filteredHistory.slice(startIdx, startIdx + historyPageSize);
+        const showFrom = totalRecords === 0 ? 0 : startIdx + 1;
+        const showTo = Math.min(startIdx + historyPageSize, totalRecords);
 
         return (
           <>
@@ -434,7 +465,11 @@ export default function NotificationSettingsPage() {
                   <option value="sent">Sent</option>
                   <option value="failed">Failed</option>
                 </select>
+              </div>
+            </div>
 
+            <div className="notif-rows-bar">
+              <div className="notif-date-range-wrap">
                 <DateFilterInput
                   id="history-from-date"
                   label="From Date"
@@ -465,18 +500,26 @@ export default function NotificationSettingsPage() {
                   Clear
                 </button>
               </div>
-            </div>
 
-            <div className="notif-rows-bar">
-              <div className="notif-rows-summary">
-                Showing <strong>{filteredHistory.length}</strong>{' '}
-                {filteredHistory.length === 1 ? 'record' : 'records'}
-              </div>
+                <label className="notif-pagesize-label">
+                  <span>Show</span>
+                  <select
+                    className="notif-pagesize-select"
+                    value={historyPageSize}
+                    onChange={(e) => setHistoryPageSize(Number(e.target.value) || 10)}
+                    aria-label="Notification history rows per page"
+                  >
+                    <option value={10}>10</option>
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                </label>
             </div>
 
             <div className="notif-events-card">
               <div className="notif-events-table-wrap">
-                <table className="notif-events-table">
+                <table className="notif-events-table notif-history-table">
                   <thead>
                     <tr>
                       <th>Recipient</th>
@@ -484,7 +527,7 @@ export default function NotificationSettingsPage() {
                       <th>Platform</th>
                       <th>Status</th>
                       <th>Date</th>
-                      <th style={{ width: 90, textAlign: 'center' }}>Actions</th>
+                      <th style={{ width: 84, textAlign: 'center' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -494,19 +537,19 @@ export default function NotificationSettingsPage() {
                           Loading notification history...
                         </td>
                       </tr>
-                    ) : filteredHistory.length === 0 ? (
+                    ) : paginatedHistory.length === 0 ? (
                       <tr>
                         <td colSpan={6} style={{ textAlign: 'center', color: '#64748b', padding: 32 }}>
                           No notification delivery history recorded yet.
                         </td>
                       </tr>
                     ) : (
-                      filteredHistory.map((log) => (
+                      paginatedHistory.map((log) => (
                         <tr key={log.id}>
                           <td>
-                            <div style={{ fontWeight: 600 }}>{log.recipient || '—'}</div>
+                            <div className="notif-history-recipient">{log.recipient || '—'}</div>
                             {log.recipientName && (
-                              <div className="notif-event-desc">{log.recipientName}</div>
+                              <div className="notif-history-subtext">{log.recipientName}</div>
                             )}
                           </td>
                           <td>
@@ -553,6 +596,30 @@ export default function NotificationSettingsPage() {
                   </tbody>
                 </table>
               </div>
+
+              {totalPages > 1 && (
+                <div className="notif-pagination-bar">
+                  <button
+                    type="button"
+                    className="notif-page-btn"
+                    disabled={safePage <= 1}
+                    onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </button>
+                  <span className="notif-page-indicator">
+                    Page <strong>{safePage}</strong> of <strong>{totalPages}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="notif-page-btn"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setHistoryPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
             </div>
           </>
         );
