@@ -26,7 +26,7 @@ const EMPTY_CATEGORY_FORM = {
   description: '',
   isTransaction: false,
   providerType: '',
-  status: 'active',
+  status: '',
 };
 
 const CATEGORY_STAT_CONFIG = {
@@ -185,7 +185,9 @@ export default function CategoryMasterPanel() {
 
   async function handleSaveSubmit(e) {
     e.preventDefault();
-    const errs = validateCategoryMasterForm(form);
+    const effectiveStatus = form.status || '';
+
+    const errs = validateCategoryMasterForm({ ...form, status: effectiveStatus });
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setModalError(firstErrorMessage(errs));
@@ -201,7 +203,7 @@ export default function CategoryMasterPanel() {
       description: form.description.trim(),
       isTransaction: Boolean(form.isTransaction),
       providerType: form.providerType || '',
-      status: form.status === 'inactive' ? 'inactive' : 'active',
+      status: effectiveStatus === 'inactive' ? 'inactive' : 'active',
     };
 
     try {
@@ -428,20 +430,7 @@ export default function CategoryMasterPanel() {
 
       {/* ── Rows / Shows Filter Bar (Just Below Search Nav) ── */}
       <div className="masters-rows-bar">
-        <div className="masters-rows-summary">
-          {filteredCategories.length === 0 ? (
-            <span>Showing <strong>0</strong> categories</span>
-          ) : (
-            <span>
-              Showing{' '}
-              <strong>
-                {startIndex + 1}–{Math.min(startIndex + paginatedCategories.length, filteredCategories.length)}
-              </strong>{' '}
-              of <strong>{filteredCategories.length}</strong>{' '}
-              {filteredCategories.length === 1 ? 'category' : 'categories'}
-            </span>
-          )}
-        </div>
+        <div className="masters-rows-summary" aria-hidden="true" />
 
         <label className="masters-pagesize-label">
           <span>Show:</span>
@@ -620,10 +609,7 @@ export default function CategoryMasterPanel() {
         {/* Pagination */}
         {!loading && filteredCategories.length > 0 && (
           <div className="masters-pagination">
-            <span className="masters-pagination-info">
-              Showing {startIndex + 1}–{Math.min(startIndex + pageSize, filteredCategories.length)} of{' '}
-              {filteredCategories.length} categories
-            </span>
+            <span className="masters-pagination-info" aria-hidden="true" />
             <div className="masters-pagination-controls">
               <button
                 type="button"
@@ -738,49 +724,26 @@ export default function CategoryMasterPanel() {
                 )}
               </div>
 
-              <div className="masters-form-row">
-                <div className="masters-form-group">
-                  <label htmlFor="cat-master-provider">Linked Provider List</label>
-                  <select
-                    id="cat-master-provider"
-                    value={form.providerType}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, providerType: e.target.value }))
-                    }
-                  >
-                    <option value="">None</option>
-                    <option value="mobile">Mobile Operator</option>
-                    <option value="dth">DTH Service Provider</option>
-                    <option value="payment">Payment Gateway / App</option>
-                    <option value="electricity">Electricity Board / Provider</option>
-                  </select>
-                </div>
-
-                <div className="masters-form-group">
-                  <label htmlFor="cat-master-status">Status</label>
-                  <select
-                    id="cat-master-status"
-                    value={form.status}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, status: e.target.value }))
-                    }
-                  >
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
-                </div>
+              <div className="masters-form-group">
+                <label htmlFor="cat-master-status">Status *</label>
+                <select
+                  id="cat-master-status"
+                  className={fieldErrors.status ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(fieldErrors.status)}
+                  value={form.status}
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, status: e.target.value }));
+                    if (fieldErrors.status) setFieldErrors((prev) => ({ ...prev, status: '' }));
+                  }}
+                >
+                  <option value="" disabled hidden>All Statuses</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+                {fieldErrors.status && (
+                  <span className="ri-field-error">{fieldErrors.status}</span>
+                )}
               </div>
-
-              <label className="masters-checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={form.isTransaction}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, isTransaction: e.target.checked }))
-                  }
-                />
-                <span>Require Transaction Details (Txn ID / UTR &amp; Amount) on Raise Ticket</span>
-              </label>
 
               <div className="masters-modal-actions">
                 <button

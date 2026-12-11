@@ -170,7 +170,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   function openCreateDialog() {
     setCreateForm({
       ...EMPTY_FORM,
-      status: employeeStatuses[0]?.value || 'active',
+      status: 'active',
     });
     setCreateFieldErrors({});
     setCreateError('');
@@ -202,7 +202,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     setEditingEmployee({
       ...employee,
       status: employee.status || 'active',
-      designation: matchedDesig ? matchedDesig.title : '',
+      designation: matchedDesig ? matchedDesig.title : (employee.designation || ''),
       password: '',
       confirmPassword: '',
     });
@@ -314,7 +314,9 @@ export default function EmployeeListPage({ onCreateEmployee }) {
         name: (editingEmployee.name || '').trim(),
         email: (editingEmployee.email || '').trim(),
         mobileNumber: String(editingEmployee.mobileNumber || '').trim(),
-        designation: matchedEditDesig ? matchedEditDesig.title : '',
+        designation: matchedEditDesig
+          ? matchedEditDesig.title
+          : String(editingEmployee.designation || '').trim(),
       };
       if (trimmedPassword) {
         updatePayload.password = trimmedPassword;
@@ -481,7 +483,6 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                   <th>Email</th>
                   <th>Mobile Number</th>
                   <th>Designation</th>
-                  <th>Designation Code</th>
                   <th style={{ width: 120, textAlign: 'center' }}>Employee Status</th>
                   <th>Actions</th>
                 </tr>
@@ -569,28 +570,16 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     {(() => {
                       const matchedEmpDesig = getDesignationByTitle(employee.designation);
                       return (
-                        <>
-                          <td>
-                            {matchedEmpDesig ? (
-                              <span className="employee-designation-plain">
-                                <span className="employee-designation-logo">💼</span>
-                                <span>{matchedEmpDesig.title}</span>
-                              </span>
-                            ) : (
-                              <span style={{ color: '#94a3b8' }}>—</span>
-                            )}
-                          </td>
-
-                          <td>
-                            {matchedEmpDesig?.code ? (
-                              <span className="employee-designation-code-badge">
-                                {matchedEmpDesig.code}
-                              </span>
-                            ) : (
-                              <span style={{ color: '#94a3b8' }}>—</span>
-                            )}
-                          </td>
-                        </>
+                        <td>
+                          {matchedEmpDesig ? (
+                            <span className="employee-designation-plain">
+                              <span className="employee-designation-logo">💼</span>
+                              <span>{matchedEmpDesig.title}</span>
+                            </span>
+                          ) : (
+                            <span style={{ color: '#94a3b8' }}>—</span>
+                          )}
+                        </td>
                       );
                     })()}
 
@@ -761,53 +750,31 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </label>
 
-              {/* Designation & Designation Code (Designation Master) */}
-              <div className="employee-designation-row">
-                <div className="employee-designation-field">
-                  <label htmlFor="create-designation-select">
-                    Designation
-                  </label>
-                  <select
-                    id="create-designation-select"
-                    className="employee-form-select"
-                    value={getDesignationByTitle(createForm.designation)?.title || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCreateForm((prev) => ({
-                        ...prev,
-                        designation: val,
-                      }));
-                    }}
-                  >
-                    <option value="">
-                      {designationTitles.length === 0
-                        ? 'No designations added in Masters'
-                        : 'Select Designation...'}
+              {/* Designation (Designation Master) */}
+              <label htmlFor="create-designation-select" className="employee-form-full">
+                Designation
+                <select
+                  id="create-designation-select"
+                  className={`employee-form-select ${
+                    !getDesignationByTitle(createForm.designation)?.title ? 'ri-select-placeholder' : ''
+                  }`.trim()}
+                  value={getDesignationByTitle(createForm.designation)?.title || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCreateForm((prev) => ({
+                      ...prev,
+                      designation: val,
+                    }));
+                  }}
+                >
+                  <option value="" disabled hidden>All Designations</option>
+                  {designationTitles.map((desig) => (
+                    <option key={desig} value={desig}>
+                      {desig}
                     </option>
-                    {designationTitles.length > 0 && (
-                      <optgroup label="Designations">
-                        {designationTitles.map((desig) => (
-                          <option key={desig} value={desig}>
-                            {desig}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                </div>
-
-                <label htmlFor="create-designation-code" className="employee-designation-code-field">
-                  Designation Code
-                  <input
-                    id="create-designation-code"
-                    type="text"
-                    className="employee-designation-code-input"
-                    value={getDesignationByTitle(createForm.designation)?.code || ''}
-                    placeholder="—"
-                    readOnly
-                  />
-                </label>
-              </div>
+                  ))}
+                </select>
+              </label>
 
               <label>
                 Mobile Number *
@@ -1003,57 +970,40 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 )}
               </label>
 
-              {/* Designation & Designation Code in Edit Dialog */}
+              {/* Designation in Edit Dialog */}
               {(() => {
                 const matchedEditDesig = getDesignationByTitle(editingEmployee.designation);
+                const selectedEditDesig = matchedEditDesig
+                  ? matchedEditDesig.title
+                  : String(editingEmployee.designation || '').trim();
                 return (
-                  <div className="employee-designation-row">
-                    <div className="employee-designation-field">
-                      <label htmlFor="edit-designation-select">
-                        Designation
-                      </label>
-
-                      <select
-                        id="edit-designation-select"
-                        className="employee-form-select"
-                        value={matchedEditDesig ? matchedEditDesig.title : ''}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setEditingEmployee((prev) => ({
-                            ...prev,
-                            designation: val,
-                          }));
-                        }}
-                      >
-                        <option value="">
-                          {designationTitles.length === 0
-                            ? 'No designations added in Masters'
-                            : 'Select Designation...'}
+                  <label htmlFor="edit-designation-select" className="employee-form-full">
+                    Designation
+                    <select
+                      id="edit-designation-select"
+                      className={`employee-form-select ${
+                        !selectedEditDesig ? 'ri-select-placeholder' : ''
+                      }`.trim()}
+                      value={selectedEditDesig}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEditingEmployee((prev) => ({
+                          ...prev,
+                          designation: val,
+                        }));
+                      }}
+                    >
+                      <option value="" disabled hidden>All Designations</option>
+                      {designationTitles.map((desig) => (
+                        <option key={desig} value={desig}>
+                          {desig}
                         </option>
-                        {designationTitles.length > 0 && (
-                          <optgroup label="Designations">
-                            {designationTitles.map((desig) => (
-                              <option key={desig} value={desig}>
-                                {desig}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                      </select>
-                    </div>
-
-                    <label htmlFor="edit-designation-code" className="employee-designation-code-field">
-                      Designation Code
-                      <input
-                        id="edit-designation-code"
-                        type="text"
-                        className="employee-designation-code-input"
-                        value={matchedEditDesig?.code || ''}
-                        placeholder="—"
-                        readOnly
-                      />
-                    </label>
-                  </div>
+                      ))}
+                      {selectedEditDesig && !matchedEditDesig && (
+                        <option value={selectedEditDesig}>{selectedEditDesig}</option>
+                      )}
+                    </select>
+                  </label>
                 );
               })()}
 

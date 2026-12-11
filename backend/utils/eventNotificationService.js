@@ -63,6 +63,10 @@ export function buildPlaceholderContext(data = {}) {
     otp: String(data.otp || '').trim(),
     expiresIn: String(data.expiresIn || '10 minutes').trim(),
     designation: String(data.designation || 'Team Member').trim() || 'Team Member',
+    ticketId: String(data.ticketId || '').trim(),
+    subject: String(data.subject || '').trim(),
+    trackingUrl: String(data.trackingUrl || '').trim(),
+    secretCode: String(data.secretCode || '').trim(),
   };
 }
 
@@ -82,11 +86,15 @@ export function renderNotificationTemplate(template, context, { htmlEscape = fal
   });
 }
 
-function sanitizePreviewForHistory(text, otp) {
+function sanitizePreviewForHistory(text, otp, secretCode) {
   let clean = String(text || '').trim();
   if (otp) {
     const escapedOtp = String(otp).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     clean = clean.replace(new RegExp(escapedOtp, 'g'), '******');
+  }
+  if (secretCode) {
+    const escapedSecret = String(secretCode).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    clean = clean.replace(new RegExp(escapedSecret, 'g'), '[SECRET_CODE]');
   }
   return clean.slice(0, 500);
 }
@@ -123,6 +131,10 @@ export async function dispatchEventNotification({
     otp: data.otp,
     expiresIn: data.expiresIn,
     designation: data.designation ?? recipient.designation,
+    ticketId: data.ticketId,
+    subject: data.subject,
+    trackingUrl: data.trackingUrl,
+    secretCode: data.secretCode,
   });
 
   const renderedEmailSubject = renderNotificationTemplate(eventSetting.emailSubject, context, {
@@ -174,6 +186,10 @@ export async function dispatchEventNotification({
     tasks.push(
       (async () => {
         if (!recipientEmail) {
+          if (eventKey === 'ticket_raised' && recipientMobile && !isTest) {
+            results.email = { status: 'skipped', reason: 'Email address not provided' };
+            return;
+          }
           const reason = 'Recipient email address is missing.';
           results.email = { status: 'failed', error: reason };
           await addNotificationDeliveryLog({
@@ -185,7 +201,7 @@ export async function dispatchEventNotification({
             status: 'failed',
             isTest,
             subject: renderedEmailSubject,
-            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp, context.secretCode),
             errorMessage: reason,
             triggeredBy,
           });
@@ -204,7 +220,7 @@ export async function dispatchEventNotification({
             status: 'failed',
             isTest,
             subject: renderedEmailSubject,
-            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp, context.secretCode),
             errorMessage: reason,
             triggeredBy,
           });
@@ -233,7 +249,7 @@ export async function dispatchEventNotification({
             status: 'sent',
             isTest,
             subject: renderedEmailSubject,
-            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp, context.secretCode),
             triggeredBy,
           });
         } catch (err) {
@@ -248,7 +264,7 @@ export async function dispatchEventNotification({
             status: 'failed',
             isTest,
             subject: renderedEmailSubject,
-            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedEmailText, context.otp, context.secretCode),
             errorMessage: errorMsg,
             triggeredBy,
           });
@@ -271,7 +287,7 @@ export async function dispatchEventNotification({
             recipientName,
             status: 'failed',
             isTest,
-            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp, context.secretCode),
             errorMessage: reason,
             triggeredBy,
           });
@@ -289,7 +305,7 @@ export async function dispatchEventNotification({
             recipientName,
             status: 'failed',
             isTest,
-            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp, context.secretCode),
             errorMessage: reason,
             triggeredBy,
           });
@@ -316,7 +332,7 @@ export async function dispatchEventNotification({
             recipientName,
             status: 'sent',
             isTest,
-            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp, context.secretCode),
             triggeredBy,
           });
         } catch (err) {
@@ -330,7 +346,7 @@ export async function dispatchEventNotification({
             recipientName,
             status: 'failed',
             isTest,
-            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp),
+            messagePreview: sanitizePreviewForHistory(renderedWhatsappBody, context.otp, context.secretCode),
             errorMessage: errorMsg,
             triggeredBy,
           });

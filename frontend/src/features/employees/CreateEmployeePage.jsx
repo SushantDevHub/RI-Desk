@@ -8,7 +8,6 @@ import {
 } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import { useMasterDesignations } from '../masters/useMasterDesignations.js';
-import { useMasterStatuses } from '../masters/useMasterStatuses.js';
 import '../../styles/CreateEmployeePage.css';
 
 function EyeIcon({ visible }) {
@@ -62,7 +61,6 @@ export default function CreateEmployeePage({ onBack }) {
 
   const [designationDropdownOpen, setDesignationDropdownOpen] = useState(false);
   const { designationTitles: availableDesignations } = useMasterDesignations();
-  const { employeeStatuses } = useMasterStatuses();
   const designationRef = useRef(null);
 
   const [showPassword, setShowPassword] = useState(false);
@@ -169,7 +167,7 @@ export default function CreateEmployeePage({ onBack }) {
         email: '',
         mobileNumber: '',
         designation: '',
-        status: employeeStatuses[0]?.value || 'active',
+        status: 'active',
         password: '',
         confirmPassword: '',
       });
@@ -250,7 +248,7 @@ export default function CreateEmployeePage({ onBack }) {
                         : 'designation-placeholder'
                     }`}
                   >
-                    {form.designation || 'Select Designation...'}
+                    {form.designation || 'All Designations'}
                   </span>
                 </span>
 
@@ -290,13 +288,6 @@ export default function CreateEmployeePage({ onBack }) {
               {/* Dropdown Menu */}
               {designationDropdownOpen && (
                 <div className="designation-dropdown-panel" role="listbox">
-                  <div className="designation-panel-header">
-                    <span>Designations</span>
-                    <span className="designation-counter">
-                      {availableDesignations.length} available
-                    </span>
-                  </div>
-
                   <div className="designation-dropdown-list">
                     {availableDesignations.length === 0 ? (
                       <div
@@ -307,7 +298,7 @@ export default function CreateEmployeePage({ onBack }) {
                           textAlign: 'center',
                         }}
                       >
-                        No designations added in Masters yet.
+                        No designations available.
                       </div>
                     ) : (
                       availableDesignations.map((title) => {

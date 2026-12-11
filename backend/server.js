@@ -99,6 +99,7 @@ app.get('/api/health', (req, res) => {
     database: isDbConnected ? 'connected' : 'disconnected',
     databaseName: isDbConnected ? dbInfo.database : null,
     storageMode: isDbConnected ? 'mysql' : 'json-fallback',
+    ticketTrackingEnabled: true,
     timestamp: new Date().toISOString(),
   });
 });

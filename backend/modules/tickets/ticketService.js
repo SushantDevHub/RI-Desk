@@ -1,14 +1,25 @@
-import { getAllTickets, addTicket } from '../../utils/ticketStore.js';
+import { getAllTickets, addTicket, findTicketById, updateTicket } from '../../utils/ticketStore.js';
 import { syncClientsWithTickets } from '../../utils/clientStore.js';
-import { getStatusesByEntity } from '../../utils/statusStore.js';
+import { getStatusesByEntity, getEntityStatusLabel } from '../../utils/statusStore.js';
+import {
+  issueTrackingToken,
+  validateTrackingToken,
+  getCommentsByTicketId,
+  addTicketComment,
+} from '../../utils/ticketTrackingStore.js';
+import { addNotification } from '../../utils/notificationStore.js';
+import { dispatchEventNotification } from '../../utils/eventNotificationService.js';
 
 /**
- * Creates and saves a new public ticket using existing ticket storage.
+ * Creates and saves a new public ticket using existing ticket storage,
+ * and issues a unique 48-character secret code + tracking URL (hashed at rest).
  *
  * @param {object} ticketData - Sanitized data from validateRaiseTicket
- * @returns {object} The saved ticket object
+ * @param {object} [options]
+ * @param {string} [options.publicAppUrl] - Base frontend origin for building trackingUrl
+ * @returns {Promise<{ ticket: object, secretCode: string, trackingPath: string, trackingUrl: string, trackingExpiresAt: string }>}
  */
-export async function raiseNewTicket(ticketData) {
+export async function raiseNewTicket(ticketData, { publicAppUrl = '' } = {}) {
   const tickets = await getAllTickets();
 
   // Generate next sequential ticket ID matching #TKT-xxxx format
@@ -20,9 +31,12 @@ export async function raiseNewTicket(ticketData) {
 
   const ticketId = `TKT-${nextNumber}`;
   const now = new Date().toISOString();
-  const priority = 'medium';
+  const priority = 'low';
   const activeTicketStatuses = await getStatusesByEntity('ticket', { includeInactive: false });
-  const status = activeTicketStatuses[0]?.value || 'open';
+  const openStatus = activeTicketStatuses.find(
+    (s) => String(s?.value || '').trim().toLowerCase() === 'open'
+  );
+  const status = openStatus?.value || 'open';
 
   // Capitalize category cleanly (e.g. recharge -> Recharge)
   const rawCat = ticketData.category.trim();
@@ -35,7 +49,7 @@ export async function raiseNewTicket(ticketData) {
     performedBy: ticketData.name || 'Client',
     performedByRole: 'client',
     action: 'Ticket Raised',
-    message: `Ticket raised by Client "${ticketData.name}" via Support Portal with Priority: "Medium", Status: "Open", Category: "${formattedCategory}"`,
+    message: `Ticket raised by Client "${ticketData.name}" via Support Portal with Priority: "Low", Status: "Open", Category: "${formattedCategory}"`,
     priority: {
       old: null,
       new: priority,
@@ -54,7 +68,7 @@ export async function raiseNewTicket(ticketData) {
       {
         field: 'Priority',
         oldValue: 'None',
-        newValue: 'Medium',
+        newValue: 'Low',
       },
       {
         field: 'Status',
@@ -139,8 +153,8 @@ export async function raiseNewTicket(ticketData) {
     logs: [initialLog],
   };
 
-  // Persist ticket to MySQL storage
-  await addTicket(newTicket);
+  // Persist ticket to MySQL storage (with JSON fallback)
+  const savedTicket = await addTicket(newTicket);
 
   // Sync with client list so customer profile is indexed if applicable
   try {
@@ -149,5 +163,230 @@ export async function raiseNewTicket(ticketData) {
     console.warn('Client sync warning during raise ticket:', syncErr.message);
   }
 
-  return newTicket;
+  // Issue unique 48-char secret code (only HMAC-SHA256 hash is stored in DB)
+  const { secretCode, tokenRecord } = await issueTrackingToken(savedTicket.id || ticketId, {
+    createdBy: ticketData.name || 'Client',
+  });
+
+  const cleanBase = String(publicAppUrl || '').trim().replace(/\/+$/, '');
+  const trackingPath = `/track-ticket/${secretCode}`;
+  const trackingUrl = cleanBase ? `${cleanBase}${trackingPath}` : trackingPath;
+
+  const dispatchPromise = dispatchEventNotification({
+    eventKey: 'ticket_raised',
+    recipient: {
+      name: ticketData.name || 'Client',
+      email: ticketData.email || '',
+      mobileNumber: ticketData.mobileNumber || '',
+    },
+    data: {
+      name: ticketData.name || 'Client',
+      email: ticketData.email || '',
+      mobileNumber: ticketData.mobileNumber || '',
+      ticketId: savedTicket.id || ticketId,
+      subject: ticketData.subject || '',
+      trackingUrl,
+      secretCode,
+    },
+    triggeredBy: ticketData.name || 'Client',
+  }).catch((err) => {
+    console.warn('Ticket raised notification error:', err?.message || err);
+    return { ok: false, results: {} };
+  });
+
+  // Wait briefly (up to 5s) so normal SMTP/WhatsApp sends finish before responding
+  const deliveryOutcome = await Promise.race([
+    dispatchPromise,
+    new Promise((resolve) => setTimeout(() => resolve({ ok: true, pending: true, results: null }), 5000)),
+  ]);
+
+  return {
+    ticket: savedTicket,
+    secretCode,
+    trackingPath,
+    trackingUrl,
+    trackingExpiresAt: tokenRecord.expiresAt,
+    deliveryStatus: deliveryOutcome?.results || { pending: true },
+  };
+}
+
+function sanitizeTicketForPublicTracking(ticket, statusLabel, comments, tokenRecord) {
+  const publicComments = Array.isArray(comments)
+    ? comments
+        .filter((cmt) => cmt && !cmt.isInternal)
+        .map((cmt) => ({
+          id: cmt.id,
+          ticketId: cmt.ticketId,
+          authorName: cmt.authorName,
+          authorRole: cmt.authorRole,
+          body: cmt.body,
+          createdAt: cmt.createdAt,
+        }))
+    : [];
+
+  return {
+    id: ticket.id,
+    subject: ticket.subject || '',
+    category: ticket.category || '',
+    description: ticket.description || '',
+    priority: ticket.priority || 'low',
+    status: ticket.status || 'open',
+    statusLabel: statusLabel || ticket.status || 'Open',
+    client: ticket.client || ticket.customer || '',
+    providerName: ticket.providerName || ticket.operator || null,
+    operator: ticket.operator || ticket.providerName || null,
+    transactionId: ticket.transactionId || null,
+    amount: ticket.amount ?? null,
+    screenshot: ticket.screenshot || null,
+    assignedTo: ticket.assignedTo || null,
+    createdAt: ticket.createdAt,
+    updatedAt: ticket.updatedAt,
+    resolvedAt: ticket.resolvedAt || null,
+    comments: publicComments,
+    tracking: {
+      expiresAt: tokenRecord.expiresAt,
+      lastAccessedAt: tokenRecord.lastAccessedAt,
+    },
+  };
+}
+
+/**
+ * Retrieves a sanitized complaint + comments using a 48-character tracking secret code.
+ */
+export async function getPublicTicketByTrackingToken(rawToken) {
+  const validation = await validateTrackingToken(rawToken, { touchLastAccessed: true });
+  if (!validation.valid) {
+    return validation;
+  }
+
+  const ticket = await findTicketById(validation.tokenRecord.ticketId);
+  if (!ticket) {
+    return {
+      valid: false,
+      statusCode: 404,
+      code: 'TICKET_NOT_FOUND',
+      error: 'Associated ticket was not found.',
+    };
+  }
+
+  const [comments, statusLabel] = await Promise.all([
+    getCommentsByTicketId(ticket.id, { includeInternal: false }),
+    getEntityStatusLabel('ticket', ticket.status || 'open'),
+  ]);
+
+  return {
+    valid: true,
+    statusCode: 200,
+    ticket: sanitizeTicketForPublicTracking(ticket, statusLabel, comments, validation.tokenRecord),
+  };
+}
+
+/**
+ * Adds a client comment using a valid 48-character tracking secret code.
+ */
+export async function addPublicCommentByTrackingToken(rawToken, body = {}) {
+  const safeBody = body && typeof body === 'object' ? body : {};
+  const rawComment =
+    typeof safeBody.comment === 'string'
+      ? safeBody.comment
+      : typeof safeBody.message === 'string'
+      ? safeBody.message
+      : '';
+  const cleanComment = rawComment.trim();
+
+  if (!cleanComment) {
+    return {
+      valid: false,
+      statusCode: 400,
+      code: 'INVALID_COMMENT',
+      error: 'Comment cannot be empty.',
+    };
+  }
+  if (cleanComment.length > 1000) {
+    return {
+      valid: false,
+      statusCode: 400,
+      code: 'INVALID_COMMENT',
+      error: 'Comment cannot exceed 1000 characters.',
+    };
+  }
+
+  const validation = await validateTrackingToken(rawToken, { touchLastAccessed: true });
+  if (!validation.valid) {
+    return validation;
+  }
+
+  const ticket = await findTicketById(validation.tokenRecord.ticketId);
+  if (!ticket) {
+    return {
+      valid: false,
+      statusCode: 404,
+      code: 'TICKET_NOT_FOUND',
+      error: 'Associated ticket was not found.',
+    };
+  }
+
+  const rawAuthor =
+    typeof safeBody.authorName === 'string' && safeBody.authorName.trim()
+      ? safeBody.authorName.trim()
+      : ticket.client || ticket.customer || 'Client';
+
+  const commentRecord = await addTicketComment({
+    ticketId: ticket.id,
+    authorName: rawAuthor,
+    authorRole: 'client',
+    authorId: null,
+    body: cleanComment,
+    source: 'tracking_portal',
+  });
+
+  const existingLogs = Array.isArray(ticket.logs) ? ticket.logs : [];
+  const nextLogs = [
+    ...existingLogs,
+    {
+      id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: commentRecord.createdAt,
+      performedBy: commentRecord.authorName,
+      performedByRole: 'client',
+      action: 'Client Comment',
+      message: `${commentRecord.authorName} added a comment via tracking link: "${cleanComment}"`,
+      changes: [
+        {
+          field: 'Comment',
+          oldValue: 'None',
+          newValue: cleanComment,
+        },
+      ],
+    },
+  ];
+
+  await updateTicket(ticket.id, {
+    logs: nextLogs,
+    updatedAt: commentRecord.createdAt,
+  });
+
+  if (ticket.assignedToId) {
+    try {
+      await addNotification({
+        recipientUserId: ticket.assignedToId,
+        recipientRole: 'employee',
+        recipientName: ticket.assignedTo || 'Employee',
+        ticketId: ticket.id,
+        ticketSubject: ticket.subject || '',
+        title: `New client comment on #${ticket.id}`,
+        message: `${commentRecord.authorName}: ${cleanComment.slice(0, 140)}`,
+        type: 'ticket_comment',
+        performedBy: commentRecord.authorName,
+        performedByRole: 'client',
+      });
+    } catch {
+      // Non-critical notification failure
+    }
+  }
+
+  return {
+    valid: true,
+    statusCode: 201,
+    comment: commentRecord,
+  };
 }

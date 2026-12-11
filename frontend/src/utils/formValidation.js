@@ -343,7 +343,7 @@ export function validateEmployeeForm(
   return errors;
 }
 
-export function validateClientForm(data = {}) {
+export function validateClientForm(data = {}, { requireAll = true } = {}) {
   const errors = {};
   const companyName = String(data.companyName || '').trim();
   const name = String(data.name || '').trim();
@@ -360,6 +360,15 @@ export function validateClientForm(data = {}) {
       : String(data.cityState || '').trim();
   const address = String(data.address || '').trim();
   const services = Array.isArray(data.services) ? data.services.filter(Boolean) : [];
+  const features = Array.isArray(data.features) ? data.features.filter(Boolean) : [];
+  const rentalRaw =
+    data.monthlyRental !== undefined && data.monthlyRental !== null
+      ? String(data.monthlyRental).trim()
+      : '';
+  const regDateRaw =
+    data.registrationDate !== undefined && data.registrationDate !== null
+      ? String(data.registrationDate).trim()
+      : '';
 
   if (!companyName) {
     errors.companyName = 'Company name is required.';
@@ -379,15 +388,21 @@ export function validateClientForm(data = {}) {
     errors.mobileNumber = 'Enter a valid mobile number (7–15 digits).';
   }
 
-  if (waRaw && !MOBILE_10_REGEX.test(waRaw)) {
+  if (requireAll && !waRaw) {
+    errors.whatsappNumber = 'WhatsApp number is required.';
+  } else if (waRaw && !MOBILE_10_REGEX.test(waRaw)) {
     errors.whatsappNumber = 'Enter a valid 10-digit WhatsApp number.';
   }
 
-  if (email && !isValidEmail(email)) {
+  if (requireAll && !email) {
+    errors.email = 'Email address is required.';
+  } else if (email && !isValidEmail(email)) {
     errors.email = 'Enter a valid email address.';
   }
 
-  if (website && !isValidWebsiteUrl(website)) {
+  if (requireAll && !website) {
+    errors.website = 'Website URL is required.';
+  } else if (website && !isValidWebsiteUrl(website)) {
     errors.website = 'Enter a valid website URL (e.g. https://company.com).';
   }
 
@@ -395,7 +410,9 @@ export function validateClientForm(data = {}) {
     errors.city = 'City cannot exceed 74 characters.';
   }
 
-  if (state.length > 74) {
+  if (requireAll && !state) {
+    errors.state = 'State is required.';
+  } else if (state.length > 74) {
     errors.state = 'State cannot exceed 74 characters.';
   }
 
@@ -403,27 +420,24 @@ export function validateClientForm(data = {}) {
     errors.cityState = 'City / State cannot exceed 150 characters.';
   }
 
-  if (address.length > 500) {
+  if (requireAll && !address) {
+    errors.address = 'Office address is required.';
+  } else if (address.length > 500) {
     errors.address = 'Office address cannot exceed 500 characters.';
   }
 
-  if (
-    data.monthlyRental !== undefined &&
-    data.monthlyRental !== null &&
-    String(data.monthlyRental).trim() !== ''
-  ) {
+  if (requireAll && rentalRaw === '') {
+    errors.monthlyRental = 'Monthly rental is required.';
+  } else if (rentalRaw !== '') {
     const rental = Number(data.monthlyRental);
     if (!Number.isFinite(rental) || rental < 0 || rental > 100000000) {
       errors.monthlyRental = 'Monthly rental must be a valid amount between ₹0 and ₹10,00,00,000.';
     }
   }
 
-  if (
-    data.registrationDate !== undefined &&
-    data.registrationDate !== null &&
-    String(data.registrationDate).trim() !== '' &&
-    !isValidCalendarDate(data.registrationDate)
-  ) {
+  if (requireAll && regDateRaw === '') {
+    errors.registrationDate = 'Client registration date is required.';
+  } else if (regDateRaw !== '' && !isValidCalendarDate(data.registrationDate)) {
     errors.registrationDate = 'Please enter a valid registration date.';
   }
 
@@ -431,20 +445,30 @@ export function validateClientForm(data = {}) {
   const panRaw = String(data.panNumber || '').trim().toUpperCase();
   const gstRaw = String(data.gstNumber || '').trim().toUpperCase();
 
-  if (aadhaarRaw && !AADHAAR_REGEX.test(aadhaarRaw)) {
+  if (requireAll && !aadhaarRaw) {
+    errors.aadhaarNumber = 'Aadhaar number is required.';
+  } else if (aadhaarRaw && !AADHAAR_REGEX.test(aadhaarRaw)) {
     errors.aadhaarNumber = 'Enter a valid 12-digit Aadhaar number.';
   }
 
-  if (panRaw && !PAN_REGEX.test(panRaw)) {
+  if (requireAll && !panRaw) {
+    errors.panNumber = 'PAN number is required.';
+  } else if (panRaw && !PAN_REGEX.test(panRaw)) {
     errors.panNumber = 'Enter a valid 10-character PAN number (e.g. ABCDE1234F).';
   }
 
-  if (gstRaw && !GST_REGEX.test(gstRaw)) {
+  if (requireAll && !gstRaw) {
+    errors.gstNumber = 'GST number is required.';
+  } else if (gstRaw && !GST_REGEX.test(gstRaw)) {
     errors.gstNumber = 'Enter a valid 15-character GST number (e.g. 24ABCDE1234F1Z5).';
   }
 
-  if (services.length === 0) {
+  if (requireAll && services.length === 0) {
     errors.services = 'Please select a service.';
+  }
+
+  if (requireAll && features.length === 0) {
+    errors.features = 'Please select a feature.';
   }
 
   return errors;
@@ -457,8 +481,8 @@ export function validateTicketFields(ticket = {}) {
   const email = String(ticket.clientEmail || ticket.customerEmail || ticket.email || '').trim();
   const category = String(ticket.category || '').trim();
   const description = String(ticket.description || '').trim();
-  const priority = String(ticket.priority || 'medium');
-  const status = String(ticket.status || 'open');
+  const priority = String(ticket.priority || '').trim();
+  const status = String(ticket.status || '').trim();
 
   if (!clientName) {
     errors.client = 'Client name is required.';
@@ -546,10 +570,11 @@ export function validateTransferForm({
   return errors;
 }
 
-export function validateCategoryMasterForm({ name, description }) {
+export function validateCategoryMasterForm({ name, description, status }) {
   const errors = {};
   const trimmedName = String(name || '').trim();
   const trimmedDesc = String(description || '').trim();
+  const trimmedStatus = String(status || '').trim().toLowerCase();
 
   if (!trimmedName) {
     errors.name = 'Category name is required.';
@@ -559,6 +584,10 @@ export function validateCategoryMasterForm({ name, description }) {
     errors.name = 'Category name cannot exceed 75 characters.';
   } else if (!/[a-zA-Z0-9]/.test(trimmedName)) {
     errors.name = 'Category name must contain letters or numbers.';
+  }
+
+  if (trimmedStatus !== 'active' && trimmedStatus !== 'inactive') {
+    errors.status = 'Please select a status.';
   }
 
   if (trimmedDesc.length > 255) {
@@ -577,15 +606,20 @@ export function slugifyStatusKey(input = '') {
     .slice(0, 60);
 }
 
-export function validateStatusMasterForm({ entityType, label, color, description }) {
+export function validateStatusMasterForm({ entityType, label, color, description, status }) {
   const errors = {};
   const trimmedEntity = String(entityType || '').trim().toLowerCase();
   const trimmedLabel = String(label || '').trim();
   const trimmedColor = String(color || '').trim();
   const trimmedDesc = String(description || '').trim();
+  const trimmedStatus = String(status || '').trim().toLowerCase();
 
   if (!['ticket', 'client', 'employee'].includes(trimmedEntity)) {
     errors.entityType = 'Please select a module (Ticket, Client, or Employee).';
+  }
+
+  if (trimmedStatus !== 'active' && trimmedStatus !== 'inactive') {
+    errors.status = 'Please select a state.';
   }
 
   if (!trimmedLabel) {
@@ -609,12 +643,13 @@ export function validateStatusMasterForm({ entityType, label, color, description
   return errors;
 }
 
-export function validateDesignationMasterForm({ title, code, department, description }) {
+export function validateDesignationMasterForm({ title, code, department, description, status }) {
   const errors = {};
   const trimmedTitle = String(title || '').trim();
   const trimmedCode = String(code || '').trim();
   const trimmedDept = String(department || '').trim();
   const trimmedDesc = String(description || '').trim();
+  const trimmedStatus = String(status || '').trim().toLowerCase();
 
   if (!trimmedTitle) {
     errors.title = 'Designation name is required.';
@@ -624,6 +659,10 @@ export function validateDesignationMasterForm({ title, code, department, descrip
     errors.title = 'Designation name cannot exceed 100 characters.';
   } else if (!/[a-zA-Z0-9]/.test(trimmedTitle)) {
     errors.title = 'Designation name must contain letters or numbers.';
+  }
+
+  if (trimmedStatus !== 'active' && trimmedStatus !== 'inactive') {
+    errors.status = 'Please select a status.';
   }
 
   if (trimmedCode.length > 20) {
@@ -641,10 +680,11 @@ export function validateDesignationMasterForm({ title, code, department, descrip
   return errors;
 }
 
-export function validateCatalogMasterForm({ name, description }, entityLabel = 'Item') {
+export function validateCatalogMasterForm({ name, description, status }, entityLabel = 'Item') {
   const errors = {};
   const trimmedName = String(name || '').trim();
   const trimmedDesc = String(description || '').trim();
+  const trimmedStatus = String(status || '').trim().toLowerCase();
 
   if (!trimmedName) {
     errors.name = `${entityLabel} name is required.`;
@@ -654,6 +694,10 @@ export function validateCatalogMasterForm({ name, description }, entityLabel = '
     errors.name = `${entityLabel} name cannot exceed 75 characters.`;
   } else if (!/[a-zA-Z0-9]/.test(trimmedName)) {
     errors.name = `${entityLabel} name must contain letters or numbers.`;
+  }
+
+  if (trimmedStatus !== 'active' && trimmedStatus !== 'inactive') {
+    errors.status = 'Please select a status.';
   }
 
   if (trimmedDesc.length > 255) {

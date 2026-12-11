@@ -42,7 +42,7 @@ const CATALOG_CONFIG = {
 const EMPTY_FORM = {
   name: '',
   description: '',
-  status: 'active',
+  status: '',
 };
 
 function buildStatConfig(cfg) {
@@ -197,7 +197,8 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
 
   async function handleSaveSubmit(e) {
     e.preventDefault();
-    const errs = validateCatalogMasterForm(form, cfg.singular);
+    const effectiveStatus = form.status || '';
+    const errs = validateCatalogMasterForm({ ...form, status: effectiveStatus }, cfg.singular);
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setModalError(firstErrorMessage(errs));
@@ -211,7 +212,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
     const payload = {
       name: form.name.trim(),
       description: form.description.trim(),
-      status: form.status === 'inactive' ? 'inactive' : 'active',
+      status: effectiveStatus === 'inactive' ? 'inactive' : 'active',
     };
 
     try {
@@ -442,20 +443,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
 
       {/* Rows / Shows Bar */}
       <div className="masters-rows-bar">
-        <div className="masters-rows-summary">
-          {filteredItems.length === 0 ? (
-            <span>Showing <strong>0</strong> {cfg.pluralLower}</span>
-          ) : (
-            <span>
-              Showing{' '}
-              <strong>
-                {startIndex + 1}–{Math.min(startIndex + paginatedItems.length, filteredItems.length)}
-              </strong>{' '}
-              of <strong>{filteredItems.length}</strong>{' '}
-              {filteredItems.length === 1 ? cfg.singularLower : cfg.pluralLower}
-            </span>
-          )}
-        </div>
+        <div className="masters-rows-summary" aria-hidden="true" />
 
         <label className="masters-pagesize-label">
           <span>Show:</span>
@@ -619,10 +607,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
         {/* Pagination */}
         {!loading && filteredItems.length > 0 && (
           <div className="masters-pagination">
-            <span className="masters-pagination-info">
-              Showing {startIndex + 1}–{Math.min(startIndex + pageSize, filteredItems.length)} of{' '}
-              {filteredItems.length} {cfg.pluralLower}
-            </span>
+            <span className="masters-pagination-info" aria-hidden="true" />
             <div className="masters-pagination-controls">
               <button
                 type="button"
@@ -712,17 +697,24 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
               </div>
 
               <div className="masters-form-group">
-                <label htmlFor={`catalog-master-status-${cfg.kind}`}>Status</label>
+                <label htmlFor={`catalog-master-status-${cfg.kind}`}>Status *</label>
                 <select
                   id={`catalog-master-status-${cfg.kind}`}
+                  className={fieldErrors.status ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(fieldErrors.status)}
                   value={form.status}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, status: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, status: e.target.value }));
+                    if (fieldErrors.status) setFieldErrors((prev) => ({ ...prev, status: '' }));
+                  }}
                 >
+                  <option value="" disabled hidden>All Statuses</option>
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                 </select>
+                {fieldErrors.status && (
+                  <span className="ri-field-error">{fieldErrors.status}</span>
+                )}
               </div>
 
               <div className="masters-form-group">

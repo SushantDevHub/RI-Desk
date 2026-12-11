@@ -34,11 +34,11 @@ const STANDARD_ROW_STATES = [
 ];
 
 const EMPTY_STATUS_FORM = {
-  entityType: 'ticket',
+  entityType: '',
   label: '',
   color: '#2563eb',
   description: '',
-  status: 'active',
+  status: '',
 };
 
 const STATUS_STAT_CONFIG = {
@@ -181,10 +181,7 @@ export default function StatusMasterPanel() {
 
   function openAddModal() {
     setEditingItem(null);
-    setForm({
-      ...EMPTY_STATUS_FORM,
-      entityType: entityFilter !== 'all' ? entityFilter : 'ticket',
-    });
+    setForm(EMPTY_STATUS_FORM);
     setFieldErrors({});
     setModalError('');
     setModalOpen(true);
@@ -211,7 +208,14 @@ export default function StatusMasterPanel() {
 
   async function handleSaveSubmit(e) {
     e.preventDefault();
-    const errs = validateStatusMasterForm(form);
+    const effectiveEntityType = form.entityType || '';
+    const effectiveStatus = form.status || '';
+
+    const errs = validateStatusMasterForm({
+      ...form,
+      entityType: effectiveEntityType,
+      status: effectiveStatus,
+    });
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setModalError(firstErrorMessage(errs));
@@ -223,11 +227,11 @@ export default function StatusMasterPanel() {
     setSaving(true);
 
     const payload = {
-      entityType: form.entityType,
+      entityType: effectiveEntityType,
       label: form.label.trim(),
       color: form.color || '#2563eb',
       description: form.description.trim(),
-      status: form.status || 'active',
+      status: effectiveStatus || 'active',
     };
 
     try {
@@ -492,20 +496,7 @@ export default function StatusMasterPanel() {
 
       {/* Rows / Shows Bar */}
       <div className="masters-rows-bar">
-        <div className="masters-rows-summary">
-          {filteredStatuses.length === 0 ? (
-            <span>Showing <strong>0</strong> statuses</span>
-          ) : (
-            <span>
-              Showing{' '}
-              <strong>
-                {startIndex + 1}–{Math.min(startIndex + paginatedStatuses.length, filteredStatuses.length)}
-              </strong>{' '}
-              of <strong>{filteredStatuses.length}</strong>{' '}
-              {filteredStatuses.length === 1 ? 'status' : 'statuses'}
-            </span>
-          )}
-        </div>
+        <div className="masters-rows-summary" aria-hidden="true" />
 
         <label className="masters-pagesize-label">
           <span>Show:</span>
@@ -698,10 +689,7 @@ export default function StatusMasterPanel() {
         {/* Pagination */}
         {!loading && filteredStatuses.length > 0 && (
           <div className="masters-pagination">
-            <span className="masters-pagination-info">
-              Showing {startIndex + 1}–{Math.min(startIndex + pageSize, filteredStatuses.length)} of{' '}
-              {filteredStatuses.length} statuses
-            </span>
+            <span className="masters-pagination-info" aria-hidden="true" />
             <div className="masters-pagination-controls">
               <button
                 type="button"
@@ -784,6 +772,7 @@ export default function StatusMasterPanel() {
                       }
                     }}
                   >
+                    <option value="" disabled hidden>All Modules</option>
                     <option value="ticket">Tickets</option>
                     <option value="client">Clients</option>
                     <option value="employee">Employees</option>
@@ -797,17 +786,26 @@ export default function StatusMasterPanel() {
                   <label htmlFor="status-master-state">State</label>
                   <select
                     id="status-master-state"
+                    className={fieldErrors.status ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.status)}
                     value={form.status}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, status: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setForm((prev) => ({ ...prev, status: e.target.value }));
+                      if (fieldErrors.status) {
+                        setFieldErrors((prev) => ({ ...prev, status: '' }));
+                      }
+                    }}
                   >
+                    <option value="" disabled hidden>All States</option>
                     {STANDARD_ROW_STATES.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>
                     ))}
                   </select>
+                  {fieldErrors.status && (
+                    <span className="ri-field-error">{fieldErrors.status}</span>
+                  )}
                 </div>
               </div>
 

@@ -100,6 +100,24 @@ export const EVENT_DEFINITIONS = [
     defaultWhatsappBody:
       'Security Notice: Hello {{name}}, your {{companyName}} security PIN was updated on {{date}}.',
   },
+  {
+    eventKey: 'ticket_raised',
+    label: 'Ticket Raised & Tracking Link',
+    description: 'Sent to the client via Email and Mobile/WhatsApp when a ticket is registered.',
+    extraPlaceholders: [
+      { token: '{{ticketId}}', label: 'Ticket ID' },
+      { token: '{{subject}}', label: 'Ticket Subject' },
+      { token: '{{trackingUrl}}', label: 'Tracking URL' },
+      { token: '{{secretCode}}', label: '48-Char Secret Code' },
+    ],
+    defaultEmailEnabled: true,
+    defaultWhatsappEnabled: true,
+    defaultEmailSubject: 'Ticket #{{ticketId}} Registered - {{companyName}}',
+    defaultEmailHtmlBody:
+      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track & comment: {{trackingUrl}}',
+    defaultWhatsappBody:
+      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track & comment: {{trackingUrl}}',
+  },
 ];
 
 export const EVENT_MAP = new Map(EVENT_DEFINITIONS.map((def) => [def.eventKey, def]));

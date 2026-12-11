@@ -19,7 +19,7 @@ import { useState, useRef, useEffect, useId } from 'react';
 export default function SearchableProviderSelect({
   id,
   label,
-  placeholder = 'Search or select provider...',
+  placeholder = 'All Providers',
   options = [],
   value = '',
   onChange,
@@ -156,7 +156,7 @@ export default function SearchableProviderSelect({
             <span className="rt-combobox-selected-val">{value}</span>
           ) : (
             <span className="rt-combobox-placeholder">
-              {placeholder}
+              {label ? `All ${label}` : placeholder}
             </span>
           )}
         </span>

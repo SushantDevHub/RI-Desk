@@ -82,8 +82,10 @@ export function validateRaiseTicket(body = {}) {
     errors.mobileNumber = 'Please enter a valid 10-digit mobile number.';
   }
 
-  // Optional Email validation if provided
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  // Mandatory Email validation
+  if (!email) {
+    errors.email = 'Email address is required.';
+  } else if (email.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     errors.email = 'Please enter a valid email address.';
   }
 

@@ -90,6 +90,20 @@ export const authRateLimiter = createRateLimiter({
     `Too many authentication attempts. Please wait ${mins} minute(s) before trying again.`,
 });
 
+export const trackTicketReadLimiter = createRateLimiter({
+  windowMs: 30 * 1000,
+  maxRequests: 60,
+  errorMessage: (_mins, secs) =>
+    `Too many ticket tracking requests. Please wait ${secs} second(s) before trying again.`,
+});
+
+export const trackTicketCommentLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 20,
+  errorMessage: (mins) =>
+    `Too many comments posted from this network. Please wait ${mins} minute(s) before trying again.`,
+});
+
 export function resetRateLimits() {
   for (const { map } of allMaps) {
     map.clear();

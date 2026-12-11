@@ -7,6 +7,7 @@ import TicketLogsDialog from './TicketLogsDialog.jsx';
 import TransferTicketDialog from './TransferTicketDialog.jsx';
 import AskAdminDialog from './AskAdminDialog.jsx';
 import AskEmployeeDialog from './AskEmployeeDialog.jsx';
+import TicketCommentsAndTrackingPanel from './TicketCommentsAndTrackingPanel.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 import { validateTicketFields, firstErrorMessage } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
@@ -26,7 +27,7 @@ const INITIAL_FORM = {
   customerMobile: '',
   customerEmail: '',
   category: '',
-  priority: 'medium',
+  priority: '',
   description: '',
   assignedToId: '',
   status: '',
@@ -239,7 +240,10 @@ export function buildPayload(ticket) {
     priority: ticket.priority,
     description: ticket.description.trim(),
     status: ticket.status,
-    assignedToId: ticket.assignedToId ? Number(ticket.assignedToId) : null,
+    assignedToId:
+      ticket.assignedToId && ticket.assignedToId !== 'unassigned'
+        ? Number(ticket.assignedToId)
+        : null,
   };
 }
 
@@ -428,15 +432,12 @@ export function TicketFormFields({
                 onChange('category', e.target.value);
               }}
             >
-              {categoryOptions.length === 0 ? (
-                <option value="">No categories added in Masters</option>
-              ) : (
-                categoryOptions.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))
-              )}
+              <option value="" disabled hidden>All Categories</option>
+              {categoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
               {!matchedPresetCategory && values.category && (
                 <option value={values.category}>{values.category}</option>
               )}
@@ -448,33 +449,37 @@ export function TicketFormFields({
             <label htmlFor={id('priority')}>Priority *</label>
             <select
               id={id('priority')}
-              value={values.priority}
+              className={errors.priority ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(errors.priority)}
+              value={values.priority || ''}
               onChange={(e) => onChange('priority', e.target.value)}
             >
+              <option value="" disabled hidden>All Priorities</option>
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
             </select>
+            {errors.priority && <span className="ri-field-error">{errors.priority}</span>}
           </div>
 
           <div className="ticket-form-field">
             <label htmlFor={id('status')}>Status *</label>
             <select
               id={id('status')}
+              className={errors.status ? 'ri-input-invalid' : ''}
+              aria-invalid={Boolean(errors.status)}
               value={values.status}
               onChange={(e) => onChange('status', e.target.value)}
               title="Select status"
             >
-              {statusOptions.length === 0 ? (
-                <option value="">No statuses added in Masters</option>
-              ) : (
-                statusOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))
-              )}
+              <option value="" disabled hidden>All Statuses</option>
+              {statusOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
+            {errors.status && <span className="ri-field-error">{errors.status}</span>}
           </div>
 
           <div className="ticket-form-field">
@@ -484,7 +489,8 @@ export function TicketFormFields({
               value={values.assignedToId || ''}
               onChange={(e) => onChange('assignedToId', e.target.value)}
             >
-              <option value="">Unassigned</option>
+              <option value="" disabled hidden>All Employees</option>
+              <option value="unassigned">Unassigned</option>
               {employees.map((employee) => (
                 <option key={employee.id} value={String(employee.id)}>
                   {employee.name} ({employee.mobileNumber})
@@ -572,6 +578,20 @@ export default function TicketManagementPage() {
   const lastTicketsSnapshotRef = useRef('');
   const handledDeepLinkRef = useRef('');
 
+  function broadcastTicketsSync(detail) {
+    window.dispatchEvent(new CustomEvent('tickets-updated', { detail }));
+    try {
+      localStorage.setItem('tickets_last_sync', String(Date.now()));
+    } catch (e) {}
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('ri_desk_tickets_sync');
+        ch.postMessage({ updatedAt: Date.now() });
+        ch.close();
+      }
+    } catch {}
+  }
+
   /* ---------- Data loading ---------- */
 
   async function fetchTickets(isBackground = false) {
@@ -607,6 +627,9 @@ export default function TicketManagementPage() {
       lastTicketsSnapshotRef.current = text;
       const ticketList = Array.isArray(data.tickets) ? data.tickets : [];
       setTickets(ticketList);
+      setViewingTicket((prev) =>
+        prev ? ticketList.find((t) => String(t.id) === String(prev.id)) || prev : null
+      );
 
       // Populate employees from incoming tickets if employees list is not yet populated
       setEmployees((prev) => {
@@ -722,26 +745,42 @@ export default function TicketManagementPage() {
     // Smooth background auto-refresh when tab is visible
     const interval = setInterval(() => {
       fetchTickets(true);
-    }, 6000);
-
-    function onVisibilityChange() {
-      if (document.visibilityState === 'visible') {
-        fetchTickets(true);
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    }, 2000);
 
     function handleFastSync() {
       fetchTickets(true);
     }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        handleFastSync();
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', handleFastSync);
     window.addEventListener('tickets-updated', handleFastSync);
     window.addEventListener('storage', handleFastSync);
+
+    let channel = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('ri_desk_tickets_sync');
+        channel.addEventListener('message', handleFastSync);
+      }
+    } catch {}
 
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', handleFastSync);
       window.removeEventListener('tickets-updated', handleFastSync);
       window.removeEventListener('storage', handleFastSync);
+      if (channel) {
+        try {
+          channel.removeEventListener('message', handleFastSync);
+          channel.close();
+        } catch {}
+      }
     };
   }, []);
 
@@ -800,8 +839,8 @@ export default function TicketManagementPage() {
   function openCreateDialog() {
     setTicketForm({
       ...INITIAL_FORM,
-      category: masterCategoryNames[0] || '',
-      status: ticketStatuses[0]?.value || '',
+      category: '',
+      status: '',
     });
     setCreateFieldErrors({});
     setFormError('');
@@ -975,17 +1014,12 @@ export default function TicketManagementPage() {
         );
       }
 
-      window.dispatchEvent(
-        new CustomEvent('tickets-updated', { detail: data.ticket || optimisticUpdate })
-      );
+      broadcastTicketsSync(data.ticket || optimisticUpdate);
       if (data.notification) {
         window.dispatchEvent(
           new CustomEvent('notifications-updated', { detail: data.notification })
         );
       }
-      try {
-        localStorage.setItem('tickets_last_sync', String(Date.now()));
-      } catch (e) {}
 
       await fetchTickets(true);
     } catch (err) {
@@ -1032,12 +1066,7 @@ export default function TicketManagementPage() {
         previous.filter((ticket) => String(ticket.id) !== String(deletedId))
       );
 
-      window.dispatchEvent(
-        new CustomEvent('tickets-updated', { detail: { id: deletedId, deleted: true } })
-      );
-      try {
-        localStorage.setItem('tickets_last_sync', String(Date.now()));
-      } catch (e) {}
+      broadcastTicketsSync({ id: deletedId, deleted: true });
 
       setTicketToDelete(null);
       setMessage(data.message || 'Ticket deleted successfully.');
@@ -1115,17 +1144,12 @@ export default function TicketManagementPage() {
         );
       }
 
-      window.dispatchEvent(
-        new CustomEvent('tickets-updated', { detail: data.ticket || { id: ticket.id, [field]: value } })
-      );
+      broadcastTicketsSync(data.ticket || { id: ticket.id, [field]: value });
       if (data.notification) {
         window.dispatchEvent(
           new CustomEvent('notifications-updated', { detail: data.notification })
         );
       }
-      try {
-        localStorage.setItem('tickets_last_sync', String(Date.now()));
-      } catch (e) {}
 
       const fieldTitle =
         field === 'priority'
@@ -1327,7 +1351,7 @@ export default function TicketManagementPage() {
               onChange={(event) => setStatusFilter(event.target.value)}
               aria-label="Filter by status"
             >
-              <option value="all">All statuses</option>
+              <option value="all">All Statuses</option>
               {ticketStatuses.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
@@ -1341,7 +1365,7 @@ export default function TicketManagementPage() {
               onChange={(event) => setCategoryFilter(event.target.value)}
               aria-label="Filter by category"
             >
-              <option value="all">All categories</option>
+              <option value="all">All Categories</option>
               {filterCategoryOptions.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -1355,7 +1379,7 @@ export default function TicketManagementPage() {
               onChange={(event) => setPriorityFilter(event.target.value)}
               aria-label="Filter by priority"
             >
-              <option value="all">All priorities</option>
+              <option value="all">All Priorities</option>
               <option value="high">High Priority</option>
               <option value="medium">Medium Priority</option>
               <option value="low">Low Priority</option>
@@ -1398,20 +1422,7 @@ export default function TicketManagementPage() {
 
       {/* ── Rows Filter Bar (Just Below Search Nav) ── */}
       <div className="ticket-rows-bar">
-        <div className="ticket-rows-summary">
-          {filteredTickets.length === 0 ? (
-            <span>Showing <strong>0</strong> tickets</span>
-          ) : (
-            <span>
-              Showing{' '}
-              <strong>
-                {pageStartIndex + 1}–{Math.min(pageStartIndex + paginatedTickets.length, filteredTickets.length)}
-              </strong>{' '}
-              of <strong>{filteredTickets.length}</strong> ticket
-              {filteredTickets.length === 1 ? '' : 's'}
-            </span>
-          )}
-        </div>
+        <div className="ticket-rows-summary" aria-hidden="true" />
 
         <div className="ticket-rows-controls">
           {!isAdmin && (
@@ -1665,8 +1676,8 @@ export default function TicketManagementPage() {
                                   }
                                   title="Select category"
                                 >
-                                  {masterCategoryNames.length === 0 && !rawCat && (
-                                    <option value="">No categories in Masters</option>
+                                  {!rawCat && (
+                                    <option value="" disabled hidden>All Categories</option>
                                   )}
                                   {masterCategoryNames.map((cat) => (
                                     <option key={cat} value={cat}>
@@ -1757,6 +1768,8 @@ export default function TicketManagementPage() {
                             ) : (
                               (() => {
                                 const currentTicketStatus = ticket.status || 'open';
+                                const isStatusResolved =
+                                  String(currentTicketStatus).trim().toLowerCase() === 'resolved';
                                 const rowStatusOptions = ticketStatuses.some(
                                   (opt) => opt.value === currentTicketStatus
                                 )
@@ -1770,11 +1783,14 @@ export default function TicketManagementPage() {
                                     ];
                                 return (
                                   <select
-                                    className="ticket-row-badge-select"
+                                    className={`ticket-row-badge-select${
+                                      isStatusResolved ? ' is-resolved' : ''
+                                    }`}
                                     style={{
-                                      color: '#334155',
-                                      backgroundColor: '#ffffff',
-                                      borderColor: '#e2e8f0',
+                                      color: isStatusResolved ? '#047857' : '#334155',
+                                      backgroundColor: isStatusResolved ? '#ecfdf5' : '#ffffff',
+                                      borderColor: isStatusResolved ? '#a7f3d0' : '#e2e8f0',
+                                      fontWeight: isStatusResolved ? 600 : 500,
                                     }}
                                     value={currentTicketStatus}
                                     onChange={(e) =>
@@ -1993,14 +2009,7 @@ export default function TicketManagementPage() {
             </div>
             {filteredTickets.length > 0 && totalPages > 1 && (
               <div className="ticket-pagination-bar">
-                <div className="ticket-pagination-info">
-                  Showing{' '}
-                  <strong>
-                    {pageStartIndex + 1}–{Math.min(pageStartIndex + paginatedTickets.length, filteredTickets.length)}
-                  </strong>{' '}
-                  of <strong>{filteredTickets.length}</strong> ticket
-                  {filteredTickets.length === 1 ? '' : 's'}
-                </div>
+                <div className="ticket-pagination-info" aria-hidden="true" />
 
                 <div className="ticket-page-btns">
                   <button
@@ -2284,19 +2293,25 @@ export default function TicketManagementPage() {
 
                 <div className="ticket-desc-meta-item">
                   <span className="ticket-desc-meta-label">Status:</span>
-                  <span
-                    className="ticket-status"
-                    style={{
-                      color: '#0f172a',
-                      background: '#ffffff',
-                      border: '1px solid #cbd5e1',
-                      padding: '3px 9px',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                    }}
-                  >
-                    {getStatusLabel('ticket', viewingTicket.status)}
-                  </span>
+                  {(() => {
+                    const isModalResolved =
+                      String(viewingTicket.status || '').trim().toLowerCase() === 'resolved';
+                    return (
+                      <span
+                        className="ticket-status"
+                        style={{
+                          color: isModalResolved ? '#047857' : '#0f172a',
+                          background: isModalResolved ? '#ecfdf5' : '#ffffff',
+                          border: isModalResolved ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                          padding: '3px 9px',
+                          fontSize: '12.5px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {getStatusLabel('ticket', viewingTicket.status)}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="ticket-desc-meta-item">
@@ -2464,6 +2479,8 @@ export default function TicketManagementPage() {
                     </div>
                   </div>
                 )}
+
+                <TicketCommentsAndTrackingPanel ticketId={viewingTicket.id} />
               </div>
             </div>
 

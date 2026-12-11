@@ -63,43 +63,17 @@ export default function AskEmployeeDialog({
     };
   }, [initialEmployees, ticket]);
 
-  // Set default selected employee based on ticket assignment or first employee
+  // Clear selection if current selected employee is no longer in the list
   useEffect(() => {
     if (!ticket || !employeesList || employeesList.length === 0) return;
 
     if (selectedEmployeeId) {
-      // If already selected, ensure it exists in the list
       const exists = employeesList.some(
         (e) => String(e.id) === String(selectedEmployeeId)
       );
-      if (exists) return;
-    }
-
-    // Try to match ticket's currently assigned employee
-    if (ticket.assignedToId) {
-      const matched = employeesList.find(
-        (e) => String(e.id) === String(ticket.assignedToId)
-      );
-      if (matched) {
-        setSelectedEmployeeId(String(matched.id));
-        return;
+      if (!exists) {
+        setSelectedEmployeeId('');
       }
-    }
-
-    if (ticket.assignedTo && String(ticket.assignedTo).toLowerCase() !== 'unassigned') {
-      const matched = employeesList.find(
-        (e) => String(e.name).trim().toLowerCase() === String(ticket.assignedTo).trim().toLowerCase()
-      );
-      if (matched) {
-        setSelectedEmployeeId(String(matched.id));
-        return;
-      }
-    }
-
-    // Default to first active employee or first employee
-    const activeFirst = employeesList.find((e) => e.status !== 'inactive') || employeesList[0];
-    if (activeFirst) {
-      setSelectedEmployeeId(String(activeFirst.id));
     }
   }, [employeesList, ticket, selectedEmployeeId]);
 
@@ -107,9 +81,7 @@ export default function AskEmployeeDialog({
 
   // Find currently selected employee object
   const selectedEmployee =
-    employeesList.find((e) => String(e.id) === String(selectedEmployeeId)) ||
-    employeesList[0] ||
-    null;
+    employeesList.find((e) => String(e.id) === String(selectedEmployeeId)) || null;
 
   const adminName = resolveCurrentUserName(currentUser, getToken(), 'Admin User');
 
@@ -164,7 +136,7 @@ export default function AskEmployeeDialog({
 
   // Handle WhatsApp action
   function handleSendWhatsApp() {
-    if (!hasQuery) return;
+    if (!hasQuery || !selectedEmployee) return;
     const rawDigits = String(employeeMobile || '').replace(/\D/g, '');
     const waNumber = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
     if (!waNumber) {
@@ -187,7 +159,7 @@ export default function AskEmployeeDialog({
 
   // Handle Email action
   function handleSendEmail() {
-    if (!hasQuery) return;
+    if (!hasQuery || !selectedEmployee) return;
     if (!employeeEmail) {
       alert(`No valid email address available for ${employeeName}.`);
       return;
@@ -275,8 +247,10 @@ export default function AskEmployeeDialog({
               onChange={(e) => setSelectedEmployeeId(e.target.value)}
               disabled={loadingEmployees || employeesList.length === 0}
             >
-              {employeesList.length === 0 && (
+              {employeesList.length === 0 ? (
                 <option value="">No employees found</option>
+              ) : (
+                <option value="" disabled hidden>All Employees</option>
               )}
               {employeesList.map((emp) => {
                 const isCurrentlyAssigned =

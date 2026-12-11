@@ -18,6 +18,7 @@ import TicketLogsDialog from '../tickets/TicketLogsDialog.jsx';
 import TransferTicketDialog from '../tickets/TransferTicketDialog.jsx';
 import AskAdminDialog from '../tickets/AskAdminDialog.jsx';
 import AskEmployeeDialog from '../tickets/AskEmployeeDialog.jsx';
+import TicketCommentsAndTrackingPanel from '../tickets/TicketCommentsAndTrackingPanel.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 import AppLoader from '../../components/AppLoader.jsx';
 import {
@@ -948,7 +949,11 @@ export default function DashboardPage({
 
         lastTicketsRaw = text;
         if (isMounted) {
-          setTickets(data.tickets || []);
+          const nextTickets = data.tickets || [];
+          setTickets(nextTickets);
+          setViewingTicket((prev) =>
+            prev ? nextTickets.find((t) => String(t.id) === String(prev.id)) || prev : null
+          );
         }
       } catch (err) {
         if (isMounted && !isBackground) {
@@ -997,31 +1002,60 @@ export default function DashboardPage({
     // Poll tickets smoothly when tab is active (local mutations sync instantly via events)
     const interval = setInterval(() => {
       fetchTickets(true);
-    }, 6000);
-
-    function onVisibilityChange() {
-      if (document.visibilityState === 'visible') {
-        fetchTickets(true);
-        fetchEmployees();
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    }, 2000);
 
     function handleFastSync() {
       fetchTickets(true);
       fetchEmployees();
     }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        handleFastSync();
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', handleFastSync);
     window.addEventListener('tickets-updated', handleFastSync);
     window.addEventListener('storage', handleFastSync);
+
+    let channel = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('ri_desk_tickets_sync');
+        channel.addEventListener('message', handleFastSync);
+      }
+    } catch {}
 
     return () => {
       isMounted = false;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', handleFastSync);
       window.removeEventListener('tickets-updated', handleFastSync);
       window.removeEventListener('storage', handleFastSync);
+      if (channel) {
+        try {
+          channel.removeEventListener('message', handleFastSync);
+          channel.close();
+        } catch {}
+      }
     };
   }, []);
+
+  function broadcastTicketsSync(detail) {
+    window.dispatchEvent(new CustomEvent('tickets-updated', { detail }));
+    try {
+      localStorage.setItem('tickets_last_sync', String(Date.now()));
+    } catch (e) {}
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('ri_desk_tickets_sync');
+        ch.postMessage({ updatedAt: Date.now() });
+        ch.close();
+      }
+    } catch {}
+  }
 
   /* ─────────────────────────────────────────────
      Logout
@@ -1256,17 +1290,12 @@ export default function DashboardPage({
         );
       }
 
-      window.dispatchEvent(
-        new CustomEvent('tickets-updated', { detail: data.ticket || { id: ticket.id, [field]: value } })
-      );
+      broadcastTicketsSync(data.ticket || { id: ticket.id, [field]: value });
       if (data.notification) {
         window.dispatchEvent(
           new CustomEvent('notifications-updated', { detail: data.notification })
         );
       }
-      try {
-        localStorage.setItem('tickets_last_sync', String(Date.now()));
-      } catch (e) {}
 
       const fieldTitle =
         field === 'priority'
@@ -1429,19 +1458,12 @@ export default function DashboardPage({
         );
       }
 
-      window.dispatchEvent(
-        new CustomEvent('tickets-updated', {
-          detail: data.ticket || optimisticUpdate,
-        })
-      );
+      broadcastTicketsSync(data.ticket || optimisticUpdate);
       if (data.notification) {
         window.dispatchEvent(
           new CustomEvent('notifications-updated', { detail: data.notification })
         );
       }
-      try {
-        localStorage.setItem('tickets_last_sync', String(Date.now()));
-      } catch (e) {}
 
       closeEditTicket();
       await fetchTickets(true);
@@ -1489,14 +1511,7 @@ export default function DashboardPage({
 
       setTickets((prev) => prev.filter((t) => t.id !== ticketToDelete.id));
 
-      window.dispatchEvent(
-        new CustomEvent('tickets-updated', {
-          detail: { id: ticketToDelete.id, deleted: true },
-        })
-      );
-      try {
-        localStorage.setItem('tickets_last_sync', String(Date.now()));
-      } catch (e) {}
+      broadcastTicketsSync({ id: ticketToDelete.id, deleted: true });
 
       closeDeleteTicket();
     } catch (err) {
@@ -1732,8 +1747,8 @@ export default function DashboardPage({
                             }
                             title="Select category"
                           >
-                            {masterCategoryNames.length === 0 && !rawCat && (
-                              <option value="">No categories in Masters</option>
+                            {!rawCat && (
+                              <option value="" disabled hidden>All Categories</option>
                             )}
                             {masterCategoryNames.map((cat) => (
                               <option key={cat} value={cat}>
@@ -1822,6 +1837,8 @@ export default function DashboardPage({
                       ) : (
                         (() => {
                           const currentTicketStatus = ticket.status || 'open';
+                          const isStatusResolved =
+                            String(currentTicketStatus).trim().toLowerCase() === 'resolved';
                           const rowStatusOptions = ticketStatuses.some(
                             (opt) => opt.value === currentTicketStatus
                           )
@@ -1835,12 +1852,14 @@ export default function DashboardPage({
                               ];
                           return (
                             <select
-                              className="ticket-row-badge-select"
+                              className={`ticket-row-badge-select${
+                                isStatusResolved ? ' is-resolved' : ''
+                              }`}
                               style={{
-                                color: '#334155',
-                                backgroundColor: '#ffffff',
-                                borderColor: '#e2e8f0',
-                                fontWeight: 500,
+                                color: isStatusResolved ? '#047857' : '#334155',
+                                backgroundColor: isStatusResolved ? '#ecfdf5' : '#ffffff',
+                                borderColor: isStatusResolved ? '#a7f3d0' : '#e2e8f0',
+                                fontWeight: isStatusResolved ? 600 : 500,
                               }}
                               value={currentTicketStatus}
                               onChange={(e) =>
@@ -2055,14 +2074,7 @@ export default function DashboardPage({
         </div>
         {onPageChange && totalPages > 1 && (
           <div className="ticket-pagination-bar">
-            <div className="ticket-pagination-info">
-              Showing{' '}
-              <strong>
-                {startIndex + 1}–{Math.min(startIndex + displayedTickets.length, ticketList.length)}
-              </strong>{' '}
-              of <strong>{ticketList.length}</strong> ticket
-              {ticketList.length === 1 ? '' : 's'}
-            </div>
+            <div className="ticket-pagination-info" aria-hidden="true" />
 
             <div className="ticket-page-btns">
               <button
@@ -2615,48 +2627,49 @@ export default function DashboardPage({
                       <polyline points="9 18 15 12 9 6" />
                     </svg>
                   </button>
-
-                  <button
-                    type="button"
-                    className="db-dropdown-item"
-                    onClick={() => {
-                      setUserMenuOpen(false);
-                      resetPinForm();
-                      setShowPinModal(true);
-                    }}
-                  >
-                    <div className="db-dropdown-item-left">
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="db-dropdown-item"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        resetPinForm();
+                        setShowPinModal(true);
+                      }}
+                    >
+                      <div className="db-dropdown-item-left">
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <rect x="4" y="4" width="16" height="16" rx="2" />
+                          <path d="M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01" />
+                        </svg>
+                        <span>Change PIN</span>
+                      </div>
                       <svg
-                        width="15"
-                        height="15"
+                        className="db-dropdown-item-arrow"
+                        width="13"
+                        height="13"
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth="2"
+                        strokeWidth="2.2"
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
                       >
-                        <rect x="4" y="4" width="16" height="16" rx="2" />
-                        <path d="M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01" />
+                        <polyline points="9 18 15 12 9 6" />
                       </svg>
-                      <span>Change PIN</span>
-                    </div>
-                    <svg
-                      className="db-dropdown-item-arrow"
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                  </button>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -3517,19 +3530,25 @@ export default function DashboardPage({
 
                 <div className="ticket-desc-meta-item">
                   <span className="ticket-desc-meta-label">Status:</span>
-                  <span
-                    className="ticket-status"
-                    style={{
-                      color: '#0f172a',
-                      background: '#ffffff',
-                      border: '1px solid #cbd5e1',
-                      padding: '3px 9px',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                    }}
-                  >
-                    {getStatusLabel('ticket', viewingTicket.status)}
-                  </span>
+                  {(() => {
+                    const isModalResolved =
+                      String(viewingTicket.status || '').trim().toLowerCase() === 'resolved';
+                    return (
+                      <span
+                        className="ticket-status"
+                        style={{
+                          color: isModalResolved ? '#047857' : '#0f172a',
+                          background: isModalResolved ? '#ecfdf5' : '#ffffff',
+                          border: isModalResolved ? '1px solid #a7f3d0' : '1px solid #cbd5e1',
+                          padding: '3px 9px',
+                          fontSize: '12.5px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {getStatusLabel('ticket', viewingTicket.status)}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="ticket-desc-meta-item">
@@ -3697,6 +3716,8 @@ export default function DashboardPage({
                     </div>
                   </div>
                 )}
+
+                <TicketCommentsAndTrackingPanel ticketId={viewingTicket.id} />
               </div>
             </div>
 

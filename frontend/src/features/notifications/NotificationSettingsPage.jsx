@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   getNotificationSettings,
   toggleEventChannel,
@@ -53,8 +53,6 @@ export default function NotificationSettingsPage() {
   });
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [modalError, setModalError] = useState('');
-  const emailBodyRef = useRef(null);
-  const whatsappBodyRef = useRef(null);
 
   // History state
   const [historyItems, setHistoryItems] = useState([]);
@@ -147,30 +145,6 @@ export default function NotificationSettingsPage() {
       emailHtmlBody: eventItem.emailHtmlBody || '',
       whatsappBody: eventItem.whatsappBody || '',
     });
-  }
-
-  function insertPlaceholder(token) {
-    const targetRef = editorTab === 'email' ? emailBodyRef.current : whatsappBodyRef.current;
-    const fieldName = editorTab === 'email' ? 'emailHtmlBody' : 'whatsappBody';
-    const currentValue = editorForm[fieldName] || '';
-
-    if (targetRef && typeof targetRef.selectionStart === 'number') {
-      const start = targetRef.selectionStart;
-      const end = targetRef.selectionEnd ?? start;
-      const next = `${currentValue.slice(0, start)}${token}${currentValue.slice(end)}`.slice(
-        0,
-        MAX_CONTENT_LENGTH
-      );
-      setEditorForm((prev) => ({ ...prev, [fieldName]: next }));
-      requestAnimationFrame(() => {
-        targetRef.focus();
-        const cursorPos = Math.min(start + token.length, MAX_CONTENT_LENGTH);
-        targetRef.setSelectionRange(cursorPos, cursorPos);
-      });
-    } else {
-      const next = `${currentValue}${token}`.slice(0, MAX_CONTENT_LENGTH);
-      setEditorForm((prev) => ({ ...prev, [fieldName]: next }));
-    }
   }
 
   async function handleSaveTemplate(e) {
@@ -659,21 +633,6 @@ export default function NotificationSettingsPage() {
                   </div>
                 )}
 
-                <div className="notif-placeholder-bar">
-                  <span className="notif-placeholder-label">Insert Placeholder:</span>
-                  {(editingEvent.placeholders || []).map((ph) => (
-                    <button
-                      key={ph.token}
-                      type="button"
-                      className="notif-token-chip"
-                      title={`Insert ${ph.label}`}
-                      onClick={() => insertPlaceholder(ph.token)}
-                    >
-                      {ph.token}
-                    </button>
-                  ))}
-                </div>
-
                 <div className="notif-editor-tabs">
                   <button
                     type="button"
@@ -744,7 +703,6 @@ export default function NotificationSettingsPage() {
                       </div>
                       <textarea
                         id="editor-email-html"
-                        ref={emailBodyRef}
                         className="notif-textarea"
                         style={{ minHeight: 100, fontFamily: 'inherit', fontSize: 13.5 }}
                         maxLength={MAX_CONTENT_LENGTH}
@@ -795,7 +753,6 @@ export default function NotificationSettingsPage() {
                       </div>
                       <textarea
                         id="editor-wa-body"
-                        ref={whatsappBodyRef}
                         className="notif-textarea"
                         style={{ minHeight: 100, fontFamily: 'inherit', fontSize: 13.5 }}
                         maxLength={MAX_CONTENT_LENGTH}

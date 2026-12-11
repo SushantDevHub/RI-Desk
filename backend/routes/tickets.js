@@ -21,6 +21,13 @@ import {
 } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 import { EMAIL_REGEX, isSafeStringId, parsePositiveInt } from '../utils/inputValidation.js';
+import {
+  getCommentsByTicketId,
+  addTicketComment,
+  getTicketTrackingStatus,
+  revokeTicketTrackingTokens,
+  issueTrackingToken,
+} from '../utils/ticketTrackingStore.js';
 
 const router = express.Router();
 
@@ -1677,9 +1684,13 @@ router.get('/:id', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Ticket not found.' });
     }
 
-    const logs = getOrSynthesizeLogs(ticket);
+    const [logs, comments, tracking] = await Promise.all([
+      Promise.resolve(getOrSynthesizeLogs(ticket)),
+      getCommentsByTicketId(ticket.id),
+      getTicketTrackingStatus(ticket.id),
+    ]);
     return res.json({
-      ticket: { ...ticket, logs },
+      ticket: { ...ticket, logs, comments, tracking },
     });
   } catch (error) {
     console.error('Get single ticket error:', error);
@@ -1723,6 +1734,204 @@ router.get('/:id/logs', authenticate, async (req, res) => {
 
 
 // --------------------------------------------------
+// GET /api/tickets/:id/comments
+// List comments on a ticket (admin and employee)
+// --------------------------------------------------
+
+router.get('/:id/comments', authenticate, async (req, res) => {
+  try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+    const ticket = await findTicketById(req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+    const comments = await getCommentsByTicketId(ticket.id);
+    return res.json({ ticketId: ticket.id, comments });
+  } catch (error) {
+    console.error('Get ticket comments error:', error);
+    return res.status(500).json({ error: 'Failed to load ticket comments.' });
+  }
+});
+
+// --------------------------------------------------
+// POST /api/tickets/:id/comments
+// Add a staff comment (admin and employee)
+// --------------------------------------------------
+
+router.post('/:id/comments', authenticate, async (req, res) => {
+  try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+    const ticket = await findTicketById(req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+
+    const rawBody =
+      typeof req.body?.comment === 'string'
+        ? req.body.comment
+        : typeof req.body?.message === 'string'
+        ? req.body.message
+        : '';
+    const cleanBody = rawBody.trim();
+    if (!cleanBody) {
+      return res.status(400).json({ error: 'Comment cannot be empty.' });
+    }
+    if (cleanBody.length > 1000) {
+      return res.status(400).json({ error: 'Comment cannot exceed 1000 characters.' });
+    }
+
+    const authorRole = req.user?.role === 'admin' ? 'admin' : 'employee';
+    const authorName = req.user?.name || (authorRole === 'admin' ? 'Admin' : 'Support Staff');
+    const isInternal = Boolean(req.body?.isInternal);
+
+    const comment = await addTicketComment({
+      ticketId: ticket.id,
+      authorName,
+      authorRole,
+      authorId: req.user?.id ?? null,
+      body: cleanBody,
+      isInternal,
+      source: 'dashboard',
+    });
+
+    const existingLogs = Array.isArray(ticket.logs) ? ticket.logs : [];
+    const nextLogs = [
+      ...existingLogs,
+      createLogEntry({
+        performedBy: authorName,
+        performedByRole: authorRole,
+        action: isInternal ? 'Internal Note' : 'Staff Comment',
+        message: `${authorName} added ${isInternal ? 'a private internal note' : 'a comment'} on ticket: "${cleanBody}"`,
+        changes: [
+          {
+            field: isInternal ? 'Internal Note' : 'Comment',
+            oldValue: 'None',
+            newValue: cleanBody,
+          },
+        ],
+      }),
+    ];
+
+    await updateTicket(ticket.id, {
+      logs: nextLogs,
+      updatedAt: comment.createdAt,
+    });
+
+    return res.status(201).json({
+      message: 'Comment added successfully.',
+      comment,
+    });
+  } catch (error) {
+    console.error('Add staff ticket comment error:', error);
+    return res.status(500).json({ error: 'Failed to add comment.' });
+  }
+});
+
+// --------------------------------------------------
+// GET /api/tickets/:id/tracking
+// Get non-secret tracking link status for a ticket
+// --------------------------------------------------
+
+router.get('/:id/tracking', authenticate, async (req, res) => {
+  try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+    const ticket = await findTicketById(req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+    const tracking = await getTicketTrackingStatus(ticket.id);
+    return res.json({ ticketId: ticket.id, tracking });
+  } catch (error) {
+    console.error('Get ticket tracking status error:', error);
+    return res.status(500).json({ error: 'Failed to load tracking status.' });
+  }
+});
+
+// --------------------------------------------------
+// POST /api/tickets/:id/tracking/revoke
+// Revoke active tracking link(s) for a ticket
+// --------------------------------------------------
+
+router.post('/:id/tracking/revoke', authenticate, async (req, res) => {
+  try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+    const ticket = await findTicketById(req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim()
+        : 'Revoked by support team.';
+    await revokeTicketTrackingTokens(ticket.id, {
+      revokedBy: req.user?.name || 'Admin',
+      reason,
+    });
+    const tracking = await getTicketTrackingStatus(ticket.id);
+    return res.json({
+      message: 'Tracking link revoked successfully.',
+      tracking,
+    });
+  } catch (error) {
+    console.error('Revoke ticket tracking error:', error);
+    return res.status(500).json({ error: 'Failed to revoke tracking link.' });
+  }
+});
+
+// --------------------------------------------------
+// POST /api/tickets/:id/tracking/regenerate
+// Revoke existing tokens and issue a fresh 48-char tracking code
+// --------------------------------------------------
+
+router.post('/:id/tracking/regenerate', authenticate, async (req, res) => {
+  try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+    const ticket = await findTicketById(req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found.' });
+    }
+
+    const { secretCode, tokenRecord } = await issueTrackingToken(ticket.id, {
+      createdBy: req.user?.name || 'Admin',
+      revokeExisting: true,
+    });
+    const tracking = await getTicketTrackingStatus(ticket.id);
+
+    const originHeader = String(req.headers?.origin || '').trim().replace(/\/+$/, '');
+    const baseUrl =
+      /^https?:\/\//i.test(String(process.env.PUBLIC_APP_URL || '').trim())
+        ? String(process.env.PUBLIC_APP_URL).trim().replace(/\/+$/, '')
+        : /^https?:\/\//i.test(originHeader)
+        ? originHeader
+        : 'http://localhost:5173';
+    const trackingPath = `/track-ticket/${secretCode}`;
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(201).json({
+      message: 'New tracking link generated successfully.',
+      secretCode,
+      trackingPath,
+      trackingUrl: `${baseUrl}${trackingPath}`,
+      trackingExpiresAt: tokenRecord.expiresAt,
+      tracking,
+    });
+  } catch (error) {
+    console.error('Regenerate ticket tracking error:', error);
+    return res.status(500).json({ error: 'Failed to generate tracking link.' });
+  }
+});
+
+// --------------------------------------------------
 // DELETE /api/tickets/:id
 // Delete a ticket (admin and employee)
 // --------------------------------------------------
@@ -1739,6 +1948,11 @@ router.delete('/:id', authenticate, async (req, res) => {
         error: 'Ticket not found.',
       });
     }
+
+    await revokeTicketTrackingTokens(req.params.id, {
+      revokedBy: req.user?.name || 'Staff',
+      reason: 'Ticket deleted.',
+    });
 
     return res.json({
       message: 'Ticket deleted successfully.',

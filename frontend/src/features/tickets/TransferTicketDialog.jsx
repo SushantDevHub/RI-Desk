@@ -311,8 +311,8 @@ export default function TransferTicketDialog({
                 disabled={transferring || employeesLoading}
                 required
               >
-                <option value="">
-                  {employeesLoading ? 'Loading employees...' : 'Select Employee to Transfer To...'}
+                <option value="" disabled hidden>
+                  {employeesLoading ? 'Loading...' : 'All Employees'}
                 </option>
                 {(() => {
                   const otherEmployees = employees

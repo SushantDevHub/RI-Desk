@@ -301,3 +301,16 @@ img, svg { max-width: 100%; }
     width: 100%;
   }
 }
+
+/* Light, normal-weight placeholder styling for unselected form dropdowns */
+select:has(option[value=""][hidden]:checked),
+select:has(option[value=""][disabled]:checked),
+.ri-select-placeholder {
+  color: #94a3b8 !important;
+  font-weight: 400 !important;
+}
+
+select option {
+  color: #0f172a;
+  font-weight: 500;
+}

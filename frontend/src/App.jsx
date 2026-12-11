@@ -11,6 +11,7 @@ import AppLoader from './components/AppLoader.jsx';
 
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage.jsx'));
 const RaiseTicketPage = lazy(() => import('./features/raise-ticket/RaiseTicketPage.jsx'));
+const TrackTicketPage = lazy(() => import('./features/raise-ticket/TrackTicketPage.jsx'));
 
 import {
   loginUser,
@@ -202,8 +203,10 @@ const [minimumLoaderTime, setMinimumLoaderTime] = useState(false);
   return (
     <Suspense fallback={<AppLoader message="Loading RI-Desk" />}>
       <Routes>
-        {/* Standalone Public Raise Ticket Route */}
+        {/* Standalone Public Raise Ticket & Tracking Routes */}
         <Route path="/raise-ticket" element={<RaiseTicketPage />} />
+        <Route path="/track-ticket/:token" element={<TrackTicketPage />} />
+        <Route path="/track-ticket" element={<TrackTicketPage />} />
 
         {/* Login */}
         <Route

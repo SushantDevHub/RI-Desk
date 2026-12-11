@@ -300,11 +300,12 @@ export default function ClientManagementPage({ isAdmin = true }) {
   }
 
   function openCreateDialog() {
+    if (!isAdmin) return;
     setEditingClient(null);
     setForm({
       ...EMPTY_FORM,
-      status: clientStatuses[0]?.value || 'active',
-      registrationDate: getTodayDateInput(),
+      status: 'active',
+      registrationDate: '',
     });
     setFormError('');
     setFieldErrors({});
@@ -416,12 +417,20 @@ export default function ClientManagementPage({ isAdmin = true }) {
     e.preventDefault();
     setFormError('');
 
-    if (editingClient && !isAdmin) {
-      setFormError('Only administrators can edit clients.');
+    if (!isAdmin) {
+      setFormError('Only administrators can add or edit clients.');
       return;
     }
 
-    const errs = validateClientForm(form);
+    const effectiveState = form.state || '';
+
+    const errs = validateClientForm(
+      {
+        ...form,
+        state: effectiveState,
+      },
+      { requireAll: !editingClient }
+    );
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setFormError(firstErrorMessage(errs));
@@ -445,7 +454,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
         whatsappNumber:
           form.whatsappNumber.trim() ||
           (/^\d{10}$/.test(trimmedMobile) ? trimmedMobile : ''),
-        cityState: String(form.state || '').trim(),
+        cityState: String(effectiveState || '').trim(),
         monthlyRental: Number(form.monthlyRental) || 0,
         registrationDate: String(form.registrationDate || '').trim(),
         aadhaarNumber: String(form.aadhaarNumber || '').trim(),
@@ -466,8 +475,35 @@ export default function ClientManagementPage({ isAdmin = true }) {
           body: JSON.stringify(payload),
         });
         const data = await readResponse(res);
+        const returnedClient = data.client;
+        const expectedClientId = String(editingClient.id).trim().toLowerCase();
+        const returnedClientId = String(returnedClient?.id || '').trim().toLowerCase();
+        if (
+          !returnedClient ||
+          typeof returnedClient !== 'object' ||
+          Array.isArray(returnedClient) ||
+          !expectedClientId ||
+          returnedClientId !== expectedClientId
+        ) {
+          throw new Error('Client update returned an invalid record. Please reload and try again.');
+        }
         setClients((prev) =>
-          prev.map((c) => (c.id === editingClient.id ? data.client : c))
+          prev.map((c) =>
+            c && String(c.id).trim().toLowerCase() === expectedClientId
+              ? {
+                  ...returnedClient,
+                  id: c.id,
+                  tickets:
+                    Array.isArray(returnedClient.tickets) && returnedClient.tickets.length > 0
+                      ? returnedClient.tickets
+                      : c.tickets || [],
+                  ticketCount: Math.max(
+                    Number(returnedClient.ticketCount || 0),
+                    Number(c.ticketCount || 0)
+                  ),
+                }
+              : c
+          )
         );
         showNotice(`✓ Client "${trimmedCompany}" updated successfully.`);
       } else {
@@ -1041,13 +1077,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
             <span>Import CSV / Excel</span>
           </button>
 
-          <button
-            type="button"
-            className="ticket-create-button client-create-btn"
-            onClick={openCreateDialog}
-          >
-            + Add Client
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className="ticket-create-button client-create-btn"
+              onClick={openCreateDialog}
+            >
+              + Add Client
+            </button>
+          )}
         </div>
       </div>
 
@@ -1299,20 +1337,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
       {/* ── Rows Filter Bar (Just Below Search Nav) ── */}
       <div className="client-rows-bar">
-        <div className="client-rows-summary">
-          {filteredClients.length === 0 ? (
-            <span>Showing <strong>0</strong> clients</span>
-          ) : (
-            <span>
-              Showing{' '}
-              <strong>
-                {pageStartIndex + 1}–{Math.min(pageStartIndex + paginatedClients.length, filteredClients.length)}
-              </strong>{' '}
-              of <strong>{filteredClients.length}</strong> client
-              {filteredClients.length === 1 ? '' : 's'}
-            </span>
-          )}
-        </div>
+        <div className="client-rows-summary" aria-hidden="true" />
 
         <label className="client-pagesize-label">
           <span>Show:</span>
@@ -1402,14 +1427,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   ✕ Reset All Filters
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="ticket-create-button client-create-btn"
-                  style={{ marginTop: 12 }}
-                  onClick={openCreateDialog}
-                >
-                  + Add Client
-                </button>
+                  isAdmin && (
+                  <button
+                    type="button"
+                    className="ticket-create-button client-create-btn"
+                    style={{ marginTop: 12 }}
+                    onClick={openCreateDialog}
+                  >
+                    + Add Client
+                  </button>
+                )
               )}
             </div>
           ) : (
@@ -1437,17 +1464,19 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   const renderLimitedTagsCell = (items, label) => {
                     const visible = items.slice(0, 4);
                     const extra = items.length - visible.length;
+                    const pillKindClass =
+                      label === 'features' ? 'client-feature-pill' : 'client-service-pill';
                     return (
                       <div className="client-tags-cell-block">
                         {visible.map((item) => (
-                          <span key={item} className="client-tag-pill">
+                          <span key={item} className={`client-tag-pill ${pillKindClass}`}>
                             {item}
                           </span>
                         ))}
                         {extra > 0 && (
                           <button
                             type="button"
-                            className="client-tag-pill pill-more"
+                            className={`client-tag-pill ${pillKindClass} pill-more`}
                             title={`View all ${label} in client details`}
                             onClick={() => setViewingClient(client)}
                           >
@@ -1726,14 +1755,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
           </div>
           {filteredClients.length > 0 && totalPages > 1 && (
             <div className="client-pagination-bar">
-              <div className="client-pagination-info">
-                Showing{' '}
-                <strong>
-                  {pageStartIndex + 1}–{Math.min(pageStartIndex + paginatedClients.length, filteredClients.length)}
-                </strong>{' '}
-                of <strong>{filteredClients.length}</strong> client
-                {filteredClients.length === 1 ? '' : 's'}
-              </div>
+              <div className="client-pagination-info" aria-hidden="true" />
 
               <div className="client-pagination-controls">
                 <div className="client-page-btns">
@@ -1768,7 +1790,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       {/* ────────────────────────────────────────────────────────
           CREATE / EDIT CLIENT MODAL DIALOG
       ──────────────────────────────────────────────────────── */}
-      {dialogOpen && (
+      {isAdmin && dialogOpen && (
         <div
           className="client-modal-overlay"
           onMouseDown={(e) => {
@@ -1870,7 +1892,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                 <div className="client-form-field">
                   <div className="client-label-with-action">
-                    <label htmlFor="client-whatsapp">WhatsApp Number</label>
+                    <label htmlFor="client-whatsapp">
+                      WhatsApp Number <span className="req-star">*</span>
+                    </label>
                     <button
                       type="button"
                       className="client-same-mobile-btn"
@@ -1886,6 +1910,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     maxLength={10}
                     className={fieldErrors.whatsappNumber ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.whatsappNumber)}
+                    required
                     placeholder="10-digit WhatsApp number"
                     value={form.whatsappNumber}
                     onChange={(e) => handleFormChange('whatsappNumber', e.target.value)}
@@ -1899,13 +1924,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
               {/* Grid Section 3: Email & Website */}
               <div className="client-form-row">
                 <div className="client-form-field">
-                  <label htmlFor="client-email">Email Address</label>
+                  <label htmlFor="client-email">
+                    Email Address <span className="req-star">*</span>
+                  </label>
                   <input
                     id="client-email"
                     type="email"
                     maxLength={150}
                     className={fieldErrors.email ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.email)}
+                    required
                     placeholder="e.g. contact@company.com"
                     value={form.email}
                     onChange={(e) => handleFormChange('email', e.target.value)}
@@ -1916,13 +1944,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
 
                 <div className="client-form-field">
-                  <label htmlFor="client-website">Website URL</label>
+                  <label htmlFor="client-website">
+                    Website URL <span className="req-star">*</span>
+                  </label>
                   <input
                     id="client-website"
                     type="url"
                     maxLength={500}
                     className={fieldErrors.website ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.website)}
+                    required
                     placeholder="e.g. https://company.com"
                     value={form.website}
                     onChange={(e) => handleFormChange('website', e.target.value)}
@@ -1936,14 +1967,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
               {/* Grid Section 4: State & Monthly Rental */}
               <div className="client-form-row">
                 <div className="client-form-field">
-                  <label htmlFor="client-state">State</label>
+                  <label htmlFor="client-state">
+                    State <span className="req-star">*</span>
+                  </label>
                   <select
                     id="client-state"
                     className={`client-form-select ${fieldErrors.state || fieldErrors.cityState ? 'ri-input-invalid' : ''}`}
                     value={form.state}
+                    required
                     onChange={(e) => handleFormChange('state', e.target.value)}
                   >
-                    <option value="">Select State</option>
+                    <option value="" disabled hidden>All States</option>
                     {INDIA_STATES.map((st) => (
                       <option key={st} value={st}>
                         {st}
@@ -1963,7 +1997,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                 <div className="client-form-field">
                   <label htmlFor="client-monthly-rental">
-                    Monthly Rental (₹)
+                    Monthly Rental (₹) <span className="req-star">*</span>
                   </label>
                   <input
                     id="client-monthly-rental"
@@ -1973,6 +2007,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     step="500"
                     className={fieldErrors.monthlyRental ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.monthlyRental)}
+                    required
                     placeholder="e.g. 18500"
                     value={form.monthlyRental}
                     onChange={(e) => handleFormChange('monthlyRental', e.target.value)}
@@ -1987,13 +2022,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
               <div className="client-form-row">
                 <div className="client-form-field">
                   <label htmlFor="client-registration-date">
-                    Client Registration Date
+                  Registration Date <span className="req-star">*</span>
                   </label>
                   <input
                     id="client-registration-date"
                     type="date"
                     className={fieldErrors.registrationDate ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.registrationDate)}
+                    required
                     value={form.registrationDate}
                     onChange={(e) => handleFormChange('registrationDate', e.target.value)}
                   />
@@ -2003,12 +2039,15 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
 
                 <div className="client-form-field">
-                  <label htmlFor="client-address">Office Address</label>
+                  <label htmlFor="client-address">
+                    Office Address <span className="req-star">*</span>
+                  </label>
                   <input
                     id="client-address"
                     type="text"
                     maxLength={500}
                     className={fieldErrors.address ? 'ri-input-invalid' : ''}
+                    required
                     placeholder="e.g. 4th Floor, Infinity Tower, Sector 62"
                     value={form.address}
                     onChange={(e) => handleFormChange('address', e.target.value)}
@@ -2023,7 +2062,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
               {(() => {
                 const renderKycField = ({ field, id, label, maxLength, placeholder, inputMode }) => (
                   <div key={field} className="client-form-field">
-                    <label htmlFor={id}>{label}</label>
+                    <label htmlFor={id}>
+                      {label} <span className="req-star">*</span>
+                    </label>
                     <input
                       id={id}
                       type="text"
@@ -2031,6 +2072,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       maxLength={maxLength}
                       className={fieldErrors[field] ? 'ri-input-invalid' : ''}
                       aria-invalid={Boolean(fieldErrors[field])}
+                      required
                       placeholder={placeholder}
                       value={form[field]}
                       onChange={(e) => handleFormChange(field, e.target.value)}
@@ -2085,7 +2127,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     selectedValues={form.services}
                     onToggle={(svc) => toggleFormTag('services', svc)}
                     onRemove={(svc) => removeFormTag('services', svc)}
-                    placeholder="Select Services"
+                    placeholder="All Services"
                     invalid={Boolean(fieldErrors.services)}
                     tagsBoxClass="service-tags-box"
                     pillClass="pill-service"
@@ -2099,19 +2141,25 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                 {/* ── Features Multi-Select (Features Master) ── */}
                 <div className="client-form-field">
-                  <label htmlFor="client-features-select">Features</label>
+                  <label htmlFor="client-features-select">
+                    Features <span className="req-star">*</span>
+                  </label>
                   <MultiSelectDropdown
                     id="client-features-select"
                     options={featureNames}
                     selectedValues={form.features}
                     onToggle={(feat) => toggleFormTag('features', feat)}
                     onRemove={(feat) => removeFormTag('features', feat)}
-                    placeholder="Select Features"
+                    placeholder="All Features"
+                    invalid={Boolean(fieldErrors.features)}
                     tagsBoxClass="feature-tags-box"
                     pillClass="pill-feature"
                     pillDot="✓"
                     itemLabel="feature"
                   />
+                  {fieldErrors.features && (
+                    <span className="ri-field-error">{fieldErrors.features}</span>
+                  )}
                 </div>
               </div>
 
@@ -2201,7 +2249,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       : undefined;
                     return (
                       <span
-                        className={`client-status-badge ${
+                        className={`client-status-badge client-view-status-badge ${
                           builtInClientClasses.has(viewStatus) ? `status-${viewStatus}` : ''
                         }`.trim()}
                         style={customStyle}
@@ -2217,7 +2265,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
 
                 <div className="client-metric-item">
-                  <span className="client-metric-lbl">Client Registration Date</span>
+                  <span className="client-metric-lbl">Registration Date</span>
                   <span className="client-metric-val-date">
                     {formatDate(viewingClient.registrationDate || viewingClient.createdAt)}
                   </span>
@@ -2379,24 +2427,24 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               )}
 
-              {/* ── View Blocks 1 & 2: Subscribed Services & Active Features ── */}
+              {/* ── View Blocks 1 & 2: Active Services & Features ── */}
               {[
                 {
                   key: 'services',
-                  title: 'Subscribed Services',
+                  title: 'Active Services',
                   icon: '⚡',
                   chipClass: 'client-view-service-chip',
                   bullet: '◆',
-                  emptyText: 'No services assigned.',
+                  emptyText: 'No active services.',
                   singular: 'service',
                 },
                 {
                   key: 'features',
-                  title: 'Active Features & Add-ons',
+                  title: 'Active Features',
                   icon: '🛡️',
                   chipClass: 'client-view-feature-chip',
                   bullet: '✓',
-                  emptyText: 'No features or add-ons assigned.',
+                  emptyText: 'No active features.',
                   singular: 'feature',
                 },
               ].map((section) => {

@@ -258,10 +258,18 @@ export async function ensureTables(activePool = pool) {
   `);
 
   const clientExtraCols = [
-  { name: 'email', def: 'VARCHAR(255) NULL' },
-  { name: 'address', def: 'TEXT NULL' },
-  { name: 'provider', def: 'VARCHAR(100) NULL' },
-];
+    { name: 'email', def: 'VARCHAR(255) NULL' },
+    { name: 'address', def: 'TEXT NULL' },
+    { name: 'provider', def: 'VARCHAR(100) NULL' },
+    { name: 'website', def: "VARCHAR(500) NOT NULL DEFAULT ''" },
+    { name: 'whatsappNumber', def: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    { name: 'cityState', def: "VARCHAR(255) NOT NULL DEFAULT ''" },
+    { name: 'monthlyRental', def: 'DECIMAL(14, 2) NOT NULL DEFAULT 0' },
+    { name: 'registrationDate', def: "VARCHAR(64) NOT NULL DEFAULT '' AFTER monthlyRental" },
+    { name: 'aadhaarNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER registrationDate" },
+    { name: 'panNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER aadhaarNumber" },
+    { name: 'gstNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER panNumber" },
+  ];
  const allowedClientColumns = new Map(
   clientExtraCols.map(col => [col.name, col.def])
 );
@@ -535,6 +543,49 @@ for (const col of clientExtraCols) {
       INDEX idx_ndh_createdAt (createdAt)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS ticket_tracking_tokens (
+      id VARCHAR(64) PRIMARY KEY,
+      ticketId VARCHAR(64) NOT NULL,
+      tokenHash CHAR(64) NOT NULL UNIQUE,
+      expiresAt VARCHAR(64) NOT NULL,
+      revokedAt VARCHAR(64) DEFAULT NULL,
+      revokedBy VARCHAR(255) DEFAULT NULL,
+      revokeReason VARCHAR(255) NOT NULL DEFAULT '',
+      lastAccessedAt VARCHAR(64) DEFAULT NULL,
+      createdBy VARCHAR(255) NOT NULL DEFAULT 'System',
+      createdAt VARCHAR(64) NOT NULL,
+      updatedAt VARCHAR(64) NOT NULL,
+      INDEX idx_ttt_ticketId (ticketId),
+      INDEX idx_ttt_expiresAt (expiresAt),
+      INDEX idx_ttt_revokedAt (revokedAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS ticket_comments (
+      id VARCHAR(64) PRIMARY KEY,
+      ticketId VARCHAR(64) NOT NULL,
+      authorName VARCHAR(150) NOT NULL DEFAULT 'Client',
+      authorRole ENUM('client', 'admin', 'employee') NOT NULL DEFAULT 'client',
+      authorId BIGINT DEFAULT NULL,
+      body LONGTEXT NOT NULL,
+      isInternal TINYINT(1) NOT NULL DEFAULT 0,
+      source VARCHAR(64) NOT NULL DEFAULT 'tracking_portal',
+      createdAt VARCHAR(64) NOT NULL,
+      INDEX idx_tc_ticket_created (ticketId, createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  const [commentInternalCols] = await activePool.query(
+    "SHOW COLUMNS FROM ticket_comments LIKE 'isInternal'"
+  );
+  if (commentInternalCols.length === 0) {
+    await activePool.query(
+      'ALTER TABLE ticket_comments ADD COLUMN isInternal TINYINT(1) NOT NULL DEFAULT 0 AFTER body'
+    );
+  }
 }
 
 async function createBootstrapConnection({ host, port, user, password }) {

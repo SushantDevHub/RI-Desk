@@ -10,7 +10,7 @@ export default function MultiSelectDropdown({
   selectedValues = [],
   onToggle,
   onRemove,
-  placeholder = 'Select options',
+  placeholder = 'All Options',
   invalid = false,
   tagsBoxClass = '',
   pillClass = '',
@@ -104,7 +104,7 @@ export default function MultiSelectDropdown({
                 textAlign: 'center',
               }}
             >
-              No {itemLabel}s added in Masters yet.
+              No {itemLabel}s available.
             </div>
           ) : (
             mergedOptions.map((option) => {

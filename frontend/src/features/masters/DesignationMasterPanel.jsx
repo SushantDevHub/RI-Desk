@@ -27,9 +27,9 @@ const DEFAULT_DEPARTMENTS = [
 const EMPTY_DESIGNATION_FORM = {
   title: '',
   code: '',
-  department: 'Support',
+  department: '',
   description: '',
-  status: 'active',
+  status: '',
 };
 
 const DESIGNATION_STAT_CONFIG = {
@@ -177,10 +177,7 @@ export default function DesignationMasterPanel() {
 
   function openAddModal() {
     setEditingItem(null);
-    setForm({
-      ...EMPTY_DESIGNATION_FORM,
-      department: deptFilter !== 'all' ? deptFilter : 'Support',
-    });
+    setForm(EMPTY_DESIGNATION_FORM);
     setFieldErrors({});
     setModalError('');
     setModalOpen(true);
@@ -207,7 +204,8 @@ export default function DesignationMasterPanel() {
 
   async function handleSaveSubmit(e) {
     e.preventDefault();
-    const errs = validateDesignationMasterForm(form);
+    const effectiveStatus = form.status || '';
+    const errs = validateDesignationMasterForm({ ...form, status: effectiveStatus });
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setModalError(firstErrorMessage(errs));
@@ -221,9 +219,9 @@ export default function DesignationMasterPanel() {
     const payload = {
       title: form.title.trim(),
       code: form.code.trim().toUpperCase(),
-      department: form.department.trim() || 'Support',
+      department: form.department.trim(),
       description: form.description.trim(),
-      status: form.status === 'inactive' ? 'inactive' : 'active',
+      status: effectiveStatus === 'inactive' ? 'inactive' : 'active',
     };
 
     try {
@@ -472,20 +470,7 @@ export default function DesignationMasterPanel() {
 
       {/* Rows / Shows Bar */}
       <div className="masters-rows-bar">
-        <div className="masters-rows-summary">
-          {filteredDesignations.length === 0 ? (
-            <span>Showing <strong>0</strong> designations</span>
-          ) : (
-            <span>
-              Showing{' '}
-              <strong>
-                {startIndex + 1}–{Math.min(startIndex + paginatedDesignations.length, filteredDesignations.length)}
-              </strong>{' '}
-              of <strong>{filteredDesignations.length}</strong>{' '}
-              {filteredDesignations.length === 1 ? 'designation' : 'designations'}
-            </span>
-          )}
-        </div>
+        <div className="masters-rows-summary" aria-hidden="true" />
 
         <label className="masters-pagesize-label">
           <span>Show:</span>
@@ -551,7 +536,6 @@ export default function DesignationMasterPanel() {
                 <tr>
                   <th style={{ width: 56 }}>#</th>
                   <th style={{ minWidth: 200 }}>Designation Name</th>
-                  <th style={{ width: 95 }}>Code</th>
                   <th style={{ minWidth: 150 }}>Department</th>
                   <th>Description</th>
                   <th style={{ width: 115 }}>Status</th>
@@ -566,11 +550,6 @@ export default function DesignationMasterPanel() {
                       <td className="masters-col-num">{startIndex + idx + 1}</td>
                       <td>
                         <div className="masters-name-cell">{item.title}</div>
-                      </td>
-                      <td>
-                        <span className="masters-pill is-info">
-                          {item.code || '—'}
-                        </span>
                       </td>
                       <td>
                         <span className="masters-pill is-neutral">
@@ -661,10 +640,7 @@ export default function DesignationMasterPanel() {
         {/* Pagination */}
         {!loading && filteredDesignations.length > 0 && (
           <div className="masters-pagination">
-            <span className="masters-pagination-info">
-              Showing {startIndex + 1}–{Math.min(startIndex + pageSize, filteredDesignations.length)} of{' '}
-              {filteredDesignations.length} designations
-            </span>
+            <span className="masters-pagination-info" aria-hidden="true" />
             <div className="masters-pagination-controls">
               <button
                 type="button"
@@ -751,77 +727,55 @@ export default function DesignationMasterPanel() {
                 )}
               </div>
 
-              <div className="masters-form-row">
-                <div className="masters-form-group">
-                  <label htmlFor="desig-master-dept">Department</label>
-                  <input
-                    id="desig-master-dept"
-                    type="text"
-                    maxLength={60}
-                    list="desig-department-suggestions"
-                    className={fieldErrors.department ? 'ri-input-invalid' : ''}
-                    placeholder="e.g. Support, Operations..."
-                    value={form.department}
-                    onChange={(e) => {
-                      setForm((prev) => ({
-                        ...prev,
-                        department: e.target.value.slice(0, 60),
-                      }));
-                      if (fieldErrors.department) {
-                        setFieldErrors((prev) => ({ ...prev, department: '' }));
-                      }
-                    }}
-                  />
-                  <datalist id="desig-department-suggestions">
-                    {modalDepartmentSuggestions.map((dept) => (
-                      <option key={dept} value={dept} />
-                    ))}
-                  </datalist>
-                  {fieldErrors.department && (
-                    <span className="ri-field-error">{fieldErrors.department}</span>
-                  )}
-                </div>
-
-                <div className="masters-form-group">
-                  <label htmlFor="desig-master-code">Short Code</label>
-                  <input
-                    id="desig-master-code"
-                    type="text"
-                    maxLength={20}
-                    className={fieldErrors.code ? 'ri-input-invalid' : ''}
-                    placeholder="Auto from initials if blank"
-                    value={form.code}
-                    onChange={(e) => {
-                      setForm((prev) => ({
-                        ...prev,
-                        code: e.target.value
-                          .toUpperCase()
-                          .replace(/[^A-Z0-9_-]/g, '')
-                          .slice(0, 20),
-                      }));
-                      if (fieldErrors.code) {
-                        setFieldErrors((prev) => ({ ...prev, code: '' }));
-                      }
-                    }}
-                  />
-                  {fieldErrors.code && (
-                    <span className="ri-field-error">{fieldErrors.code}</span>
-                  )}
-                </div>
+              <div className="masters-form-group">
+                <label htmlFor="desig-master-dept">Department</label>
+                <input
+                  id="desig-master-dept"
+                  type="text"
+                  maxLength={60}
+                  list="desig-department-suggestions"
+                  className={fieldErrors.department ? 'ri-input-invalid' : ''}
+                  placeholder="e.g. Support, Operations..."
+                  value={form.department}
+                  onChange={(e) => {
+                    setForm((prev) => ({
+                      ...prev,
+                      department: e.target.value.slice(0, 60),
+                    }));
+                    if (fieldErrors.department) {
+                      setFieldErrors((prev) => ({ ...prev, department: '' }));
+                    }
+                  }}
+                />
+                <datalist id="desig-department-suggestions">
+                  {modalDepartmentSuggestions.map((dept) => (
+                    <option key={dept} value={dept} />
+                  ))}
+                </datalist>
+                {fieldErrors.department && (
+                  <span className="ri-field-error">{fieldErrors.department}</span>
+                )}
               </div>
 
               <div className="masters-form-group">
-                <label htmlFor="desig-master-status">Status</label>
+                <label htmlFor="desig-master-status">Status *</label>
                 <select
                   id="desig-master-status"
+                  className={fieldErrors.status ? 'ri-input-invalid' : ''}
+                  aria-invalid={Boolean(fieldErrors.status)}
                   value={form.status}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, status: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    setForm((prev) => ({ ...prev, status: e.target.value }));
+                    if (fieldErrors.status) setFieldErrors((prev) => ({ ...prev, status: '' }));
+                  }}
                 >
+                  <option value="" disabled hidden>All Statuses</option>
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                 </select>
+                {fieldErrors.status && (
+                  <span className="ri-field-error">{fieldErrors.status}</span>
+                )}
               </div>
 
               <div className="masters-form-group">

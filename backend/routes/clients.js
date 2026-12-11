@@ -237,51 +237,68 @@ router.post('/', authenticate, async (req, res) => {
       typeof whatsappNumber === 'string' || typeof whatsappNumber === 'number'
         ? String(whatsappNumber).trim()
         : '';
-    if (trimmedWhatsapp && !/^\d{10}$/.test(trimmedWhatsapp)) {
-      return res.status(400).json({ error: 'WhatsApp number must contain exactly 10 digits.' });
+    if (!trimmedWhatsapp || !/^\d{10}$/.test(trimmedWhatsapp)) {
+      return res.status(400).json({ error: 'Valid 10-digit WhatsApp number is required.' });
     }
 
     const trimmedEmail = typeof email === 'string' ? email.trim() : '';
-    if (trimmedEmail && (!EMAIL_REGEX.test(trimmedEmail) || trimmedEmail.length > 150)) {
-      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    if (!trimmedEmail || !EMAIL_REGEX.test(trimmedEmail) || trimmedEmail.length > 150) {
+      return res.status(400).json({ error: 'Valid email address is required.' });
     }
-    if (website !== undefined && website !== null && typeof website !== 'string') {
-      return res.status(400).json({ error: 'Please enter a valid HTTP/HTTPS website URL.' });
+    if (typeof website !== 'string' || !website.trim()) {
+      return res.status(400).json({ error: 'Website URL is required.' });
     }
-    if (address !== undefined && address !== null && typeof address !== 'string') {
-      return res.status(400).json({ error: 'Invalid address format.' });
+    if (typeof address !== 'string' || !address.trim() || address.trim().length > 500) {
+      return res.status(400).json({ error: 'Office address is required (max 500 chars).' });
     }
-    if (cityState !== undefined && cityState !== null && typeof cityState !== 'string') {
-      return res.status(400).json({ error: 'Invalid state format.' });
+    if (typeof cityState !== 'string' || !cityState.trim()) {
+      return res.status(400).json({ error: 'State is required.' });
     }
 
     const websiteCheck = sanitizeWebsiteUrl(website);
-    if (!websiteCheck.valid) {
+    if (!websiteCheck.valid || !websiteCheck.value) {
       return res.status(400).json({ error: 'Please enter a valid HTTP/HTTPS website URL.' });
     }
 
     const parsedRental = Number(monthlyRental);
     if (
-      monthlyRental !== undefined &&
-      monthlyRental !== null &&
-      monthlyRental !== '' &&
-      (!Number.isFinite(parsedRental) || parsedRental < 0 || parsedRental > 100000000)
+      monthlyRental === undefined ||
+      monthlyRental === null ||
+      String(monthlyRental).trim() === '' ||
+      !Number.isFinite(parsedRental) ||
+      parsedRental < 0 ||
+      parsedRental > 100000000
     ) {
       return res.status(400).json({ error: 'Monthly rental must be a valid non-negative amount.' });
     }
 
     const regDateCheck = sanitizeRegistrationDate(registrationDate);
-    if (!regDateCheck.valid) {
-      return res.status(400).json({ error: 'Please enter a valid registration date (YYYY-MM-DD).' });
+    if (!regDateCheck.valid || !regDateCheck.value) {
+      return res.status(400).json({ error: 'Valid registration date (YYYY-MM-DD) is required.' });
     }
 
     const kycCheck = parseKycTaxFields({ aadhaarNumber, panNumber, gstNumber });
     if (kycCheck.error) {
       return res.status(400).json({ error: kycCheck.error });
     }
+    if (!kycCheck.aadhaar) {
+      return res.status(400).json({ error: 'Valid 12-digit Aadhaar number is required.' });
+    }
+    if (!kycCheck.pan) {
+      return res.status(400).json({ error: 'Valid 10-character PAN number is required.' });
+    }
+    if (!kycCheck.gst) {
+      return res.status(400).json({ error: 'Valid 15-character GST number is required.' });
+    }
 
     const cleanedServices = cleanBoundedStringArray(services, { maxItems: 100, maxItemLength: 100 });
     const cleanedFeatures = cleanBoundedStringArray(features, { maxItems: 100, maxItemLength: 100 });
+    if (cleanedServices.length === 0) {
+      return res.status(400).json({ error: 'At least one service is required.' });
+    }
+    if (cleanedFeatures.length === 0) {
+      return res.status(400).json({ error: 'At least one feature is required.' });
+    }
     const mergedAll = cleanBoundedStringArray(
       [
         ...cleanedServices,
@@ -529,6 +546,9 @@ const handleUpdateClient = async (req, res) => {
     );
 
     const updated = await updateClient(req.params.id, updates);
+    if (!updated) {
+      return res.status(404).json({ error: 'Client no longer exists.' });
+    }
 
     return res.json({
       message: 'Client updated successfully.',

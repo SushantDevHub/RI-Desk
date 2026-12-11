@@ -431,10 +431,12 @@ const CLIENT_UPSERT_SQL = `
 
 async function refreshClientsBackup(pool) {
   try {
-    const [rows] = await pool.query('SELECT * FROM clients');
+    const [[rows], allTickets] = await Promise.all([
+      pool.query('SELECT * FROM clients'),
+      getAllTickets(),
+    ]);
     const mapped = rows.map(mapClientRow);
-    syncJsonBackup(mapped);
-    return mapped;
+    return syncClientsWithTickets(mapped, allTickets);
   } catch {
     return cachedClients;
   }
@@ -566,12 +568,28 @@ export async function updateClient(id, updates) {
       `UPDATE clients SET ${setClauses} WHERE LOWER(id) = LOWER(?)`,
       values
     );
-    if (result.affectedRows > 0) {
-      const updated = await findClientById(cleanId);
-      await refreshClientsBackup(pool);
-      return updated;
+
+    if (result.affectedRows === 0) {
+      // Ticket-synced clients may exist in JSON/tickets before being persisted to MySQL
+      const existing = await findClientById(cleanId);
+      if (!existing) {
+        return null;
+      }
+      const mergedClient = {
+        ...existing,
+        ...stampedUpdates,
+        id: existing.id,
+        status: normalizeClientStatus(
+          stampedUpdates.status !== undefined ? stampedUpdates.status : existing.status
+        ),
+        updatedAt: stampedUpdates.updatedAt,
+      };
+      await pool.execute(CLIENT_UPSERT_SQL, buildClientDbParams(mergedClient));
     }
-    return null;
+
+    const updated = await findClientById(cleanId);
+    await refreshClientsBackup(pool);
+    return updated;
   }
 
   const items = await getAllClients();

@@ -22,27 +22,18 @@ import '../../styles/raise-ticket.css';
  * @param {boolean} [props.showHeader=true] - Whether to render the brand header and title inside the card.
  */
 export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
-  const { categories: masterCategories } = useMasterCategories();
+  const { categories: masterCategories, loadedFromApi: categoriesLoaded } = useMasterCategories();
   const [formData, setFormData] = useState({ ...INITIAL_FORM_VALUES });
   const [fieldErrors, setFieldErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
   const [loading, setLoading] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedField, setCopiedField] = useState('');
 
   const fileInputRef = useRef(null);
 
   useEffect(() => {
-    if (masterCategories.length === 0) {
-      if (formData.category) {
-        setFormData((prev) => ({
-          ...prev,
-          category: '',
-          provider: '',
-          customProvider: '',
-          operator: '',
-        }));
-      }
+    if (!categoriesLoaded || !formData.category) {
       return;
     }
     const exists = masterCategories.some(
@@ -51,10 +42,13 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
     if (!exists) {
       setFormData((prev) => ({
         ...prev,
-        category: masterCategories[0].name,
+        category: '',
+        provider: '',
+        customProvider: '',
+        operator: '',
       }));
     }
-  }, [masterCategories, formData.category]);
+  }, [categoriesLoaded, masterCategories, formData.category]);
 
   const selectedCategoryObj = masterCategories.find(
     (c) => c.name.toLowerCase() === String(formData.category || '').trim().toLowerCase()
@@ -264,6 +258,13 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       errors.mobileNumber = 'Enter a valid 10-digit mobile number (e.g. 9876543210).';
     }
 
+    const trimmedEmail = (formData.email || '').trim();
+    if (!trimmedEmail) {
+      errors.email = 'Email address is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      errors.email = 'Please enter a valid email address.';
+    }
+
     if (!formData.category) {
       errors.category = 'Please select a category.';
     } else if (formData.category.trim().length > 75) {
@@ -357,6 +358,7 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       const payload = {
         name: formData.name.trim(),
         mobileNumber: formData.mobileNumber.replace(/\D/g, ''),
+        email: (formData.email || '').trim(),
         userType: 'client',
         category: formData.category,
         subject: formData.subject.trim(),
@@ -372,6 +374,13 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       }
 
       const response = await submitRaiseTicket(payload);
+      const secretCode = response.secretCode || response.trackingCode || '';
+      const trackingPath =
+        response.trackingPath || (secretCode ? `/track-ticket/${secretCode}` : '');
+      const trackingUrl =
+        trackingPath && typeof window !== 'undefined'
+          ? `${window.location.origin}${trackingPath}`
+          : response.trackingUrl || '';
 
       const ticketResult = {
         ticketId: response.ticketId,
@@ -379,6 +388,11 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
         ...formData,
         providerName: finalProvider,
         operator: finalProvider,
+        secretCode,
+        trackingPath,
+        trackingUrl,
+        trackingExpiresAt: response.trackingExpiresAt || '',
+        deliveryStatus: response.deliveryStatus || null,
       };
 
       setSubmittedTicket(ticketResult);
@@ -388,6 +402,11 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           new CustomEvent('tickets-updated', { detail: response.ticket || ticketResult })
         );
         localStorage.setItem('tickets_last_sync', String(Date.now()));
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('ri_desk_tickets_sync');
+          ch.postMessage({ updatedAt: Date.now() });
+          ch.close();
+        }
       } catch (e) {}
 
       if (typeof onSuccess === 'function') {
@@ -404,24 +423,47 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
     }
   }
 
-  // Copy Ticket ID helper
-  function handleCopyTicketId() {
+  function handleCopyValue(fieldKey, text) {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedField(fieldKey);
+    setTimeout(() => {
+      setCopiedField((prev) => (prev === fieldKey ? '' : prev));
+    }, 2000);
+  }
+
+  function handleDownloadTrackingInfo() {
     if (!submittedTicket?.ticketId) return;
-    navigator.clipboard.writeText(submittedTicket.ticketId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const lines = [
+      `Ticket ID: #${submittedTicket.ticketId}`,
+      `Subject: ${submittedTicket.subject || ''}`,
+      `Client: ${submittedTicket.name || ''}`,
+      `Mobile: ${submittedTicket.mobileNumber || ''}`,
+      submittedTicket.email ? `Email: ${submittedTicket.email}` : '',
+      submittedTicket.secretCode ? `Secret Code (48-char): ${submittedTicket.secretCode}` : '',
+      submittedTicket.trackingUrl ? `Tracking URL: ${submittedTicket.trackingUrl}` : '',
+      submittedTicket.trackingExpiresAt ? `Valid Until: ${submittedTicket.trackingExpiresAt}` : '',
+    ].filter(Boolean);
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${submittedTicket.ticketId}-tracking.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   // Reset form to raise another ticket
   function handleReset() {
     setFormData({
       ...INITIAL_FORM_VALUES,
-      category: masterCategories[0]?.name || INITIAL_FORM_VALUES.category,
     });
     setFieldErrors({});
     setGeneralError('');
     setSubmittedTicket(null);
-    setCopied(false);
+    setCopiedField('');
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -432,6 +474,13 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
   // ─────────────────────────────────────────────────────────────
   if (submittedTicket) {
     const isTxn = isTransactionCategory(submittedTicket.category);
+    const formattedExpiry = submittedTicket.trackingExpiresAt
+      ? new Date(submittedTicket.trackingExpiresAt).toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '';
 
     return (
       <div className="rt-success-card">
@@ -443,7 +492,7 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
 
         <h2 className="rt-success-title">Ticket Raised Successfully!</h2>
         <p className="rt-success-sub">
-          Your support ticket has been registered in our system. Our support team will review your request and get back to you shortly.
+          Your support ticket has been registered in our system. Save your 48-character secret code or tracking URL below to view updates and add comments without logging in.
         </p>
 
         <div className="rt-ticket-id-badge-wrap">
@@ -452,10 +501,10 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           <button
             type="button"
             className="rt-copy-btn"
-            onClick={handleCopyTicketId}
+            onClick={() => handleCopyValue('ticketId', submittedTicket.ticketId)}
             title="Copy Ticket ID"
           >
-            {copied ? (
+            {copiedField === 'ticketId' ? (
               <>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M20 6 9 17l-5-5" />
@@ -474,6 +523,77 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           </button>
         </div>
 
+        {submittedTicket.secretCode && (
+          <div className="rt-tracking-access-box">
+            <div className="rt-tracking-access-header">
+              <span>Private Tracking Access</span>
+              {formattedExpiry && (
+                <span className="rt-tracking-expiry-tag">Valid until {formattedExpiry}</span>
+              )}
+            </div>
+
+            {submittedTicket.deliveryStatus && (
+              <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.45 }}>
+                {submittedTicket.deliveryStatus.email?.status === 'sent' && (
+                  <div style={{ color: '#047857', fontWeight: 600 }}>
+                    ✓ Tracking URL sent via Email to {submittedTicket.email}
+                  </div>
+                )}
+                {submittedTicket.deliveryStatus.whatsapp?.status === 'sent' && (
+                  <div style={{ color: '#047857', fontWeight: 600 }}>
+                    ✓ Tracking URL sent via WhatsApp to {submittedTicket.mobileNumber}
+                  </div>
+                )}
+                {submittedTicket.deliveryStatus.email?.status === 'failed' && (
+                  <div style={{ color: '#b45309', fontWeight: 600 }}>
+                    Email delivery failed ({submittedTicket.deliveryStatus.email.error})
+                  </div>
+                )}
+                {submittedTicket.deliveryStatus.whatsapp?.status === 'failed' && (
+                  <div style={{ color: '#b45309', fontWeight: 600 }}>
+                    WhatsApp delivery failed ({submittedTicket.deliveryStatus.whatsapp.error})
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="rt-tracking-item">
+              <span className="rt-tracking-item-label">48-Character Secret Code</span>
+              <div className="rt-tracking-code-row">
+                <code className="rt-tracking-code-val">{submittedTicket.secretCode}</code>
+                <button
+                  type="button"
+                  className="rt-copy-btn"
+                  onClick={() => handleCopyValue('secretCode', submittedTicket.secretCode)}
+                >
+                  {copiedField === 'secretCode' ? 'Copied!' : 'Copy Code'}
+                </button>
+              </div>
+            </div>
+
+            {submittedTicket.trackingUrl && (
+              <div className="rt-tracking-item">
+                <span className="rt-tracking-item-label">Tracking URL</span>
+                <div className="rt-tracking-code-row">
+                  <a
+                    href={submittedTicket.trackingPath || submittedTicket.trackingUrl}
+                    className="rt-tracking-url-link"
+                  >
+                    {submittedTicket.trackingUrl}
+                  </a>
+                  <button
+                    type="button"
+                    className="rt-copy-btn"
+                    onClick={() => handleCopyValue('trackingUrl', submittedTicket.trackingUrl)}
+                  >
+                    {copiedField === 'trackingUrl' ? 'Copied!' : 'Copy URL'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Summary Details */}
         <div className="rt-summary-box">
           <div className="rt-summary-row">
@@ -484,6 +604,12 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
             <span className="rt-summary-label">Client Mobile</span>
             <span className="rt-summary-val">{submittedTicket.mobileNumber}</span>
           </div>
+          {submittedTicket.email && (
+            <div className="rt-summary-row">
+              <span className="rt-summary-label">Client Email</span>
+              <span className="rt-summary-val">{submittedTicket.email}</span>
+            </div>
+          )}
           <div className="rt-summary-row">
             <span className="rt-summary-label">Category</span>
             <span className="rt-summary-val">{submittedTicket.category}</span>
@@ -517,7 +643,7 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           <div className="rt-summary-row">
             <span className="rt-summary-label">Default Priority</span>
             <span className="rt-summary-val" style={{ textTransform: 'capitalize', color: '#2563eb' }}>
-              {submittedTicket.priority || 'Medium'}
+              {submittedTicket.priority || 'Low'}
             </span>
           </div>
 
@@ -530,9 +656,23 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
         </div>
 
         <div className="rt-success-actions">
+          {submittedTicket.trackingPath && (
+            <a href={submittedTicket.trackingPath} className="rt-btn-primary">
+              Track Ticket &amp; Comments
+            </a>
+          )}
+          {submittedTicket.secretCode && (
+            <button
+              type="button"
+              className="rt-btn-secondary"
+              onClick={handleDownloadTrackingInfo}
+            >
+              Download Details (.txt)
+            </button>
+          )}
           <button
             type="button"
-            className="rt-btn-primary"
+            className="rt-btn-secondary"
             onClick={handleReset}
           >
             Raise Another Ticket
@@ -626,6 +766,29 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           </div>
         </div>
 
+        {/* Client Email Address */}
+        <div className="rt-field">
+          <label className="rt-label" htmlFor="rt-email">
+            <span>Email Address <span className="rt-req">*</span></span>
+          </label>
+          <input
+            id="rt-email"
+            name="email"
+            type="email"
+            maxLength={150}
+            className={`rt-input ${fieldErrors.email ? 'rt-input-error' : ''}`}
+            placeholder="e.g. client@company.com (to receive tracking URL via email)"
+            value={formData.email}
+            onChange={handleChange}
+            disabled={loading}
+            required
+            autoComplete="email"
+          />
+          {fieldErrors.email && (
+            <span className="rt-field-err-text">{fieldErrors.email}</span>
+          )}
+        </div>
+
         {/* Issue Category */}
         <div className="rt-field">
           <label className="rt-label" htmlFor="rt-category">
@@ -639,15 +802,12 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
             onChange={handleCategoryChange}
             disabled={loading || masterCategories.length === 0}
           >
-            {masterCategories.length === 0 ? (
-              <option value="">No categories available</option>
-            ) : (
-              masterCategories.map((cat) => (
-                <option key={cat.name} value={cat.name}>
-                  {cat.name}
-                </option>
-              ))
-            )}
+            <option value="" disabled hidden>All Categories</option>
+            {masterCategories.map((cat) => (
+              <option key={cat.name} value={cat.name}>
+                {cat.name}
+              </option>
+            ))}
           </select>
           {fieldErrors.category && (
             <span className="rt-field-err-text">{fieldErrors.category}</span>
@@ -757,6 +917,7 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
                     onChange={handleChange}
                     disabled={loading}
                   >
+                    <option value="" disabled hidden>All Operators / Gateways</option>
                     {OPERATORS.map((op) => (
                       <option key={op} value={op}>
                         {op}

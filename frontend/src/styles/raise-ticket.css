@@ -615,7 +615,7 @@
 }
 
 .rt-combobox-placeholder {
-  color: #64748b;
+  color: #94a3b8;
   font-weight: 400;
 }
 
@@ -853,4 +853,245 @@
     text-align: center;
     justify-content: center;
   }
+}
+
+/* ── Private Tracking Secret Code & Tracker Page Styles ── */
+.rt-tracking-access-box {
+  margin: 16px 0;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rt-tracking-access-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rt-tracking-expiry-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #047857;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.rt-tracking-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rt-tracking-item-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.rt-tracking-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.rt-tracking-code-val,
+.rt-tracking-url-link {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+  word-break: break-all;
+}
+
+.rt-tracking-url-link {
+  color: #4f46e5;
+  text-decoration: none;
+}
+
+.rt-tracking-url-link:hover {
+  text-decoration: underline;
+}
+
+.rt-track-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.rt-track-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rt-track-subject {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rt-track-status-pill {
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rt-track-desc-box {
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.rt-track-desc-text {
+  margin: 6px 0 0 0;
+  font-size: 14px;
+  color: #1e293b;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.rt-track-screenshot {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  object-fit: contain;
+}
+
+.rt-comments-section {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rt-comments-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rt-comments-header h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rt-comments-empty {
+  padding: 14px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.rt-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rt-comment-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.rt-comment-card.is-client {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.rt-comment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.rt-comment-author {
+  font-weight: 700;
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rt-comment-role {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-weight: 700;
+}
+
+.rt-comment-role.role-client {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.rt-comment-role.role-staff {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.rt-comment-time {
+  color: #64748b;
+}
+
+.rt-comment-body {
+  margin: 0;
+  font-size: 13.5px;
+  color: #1e293b;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.rt-comment-form {
+  margin-top: 4px;
+  padding: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.rt-comment-notice {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  font-size: 12.5px;
+  font-weight: 600;
 }
