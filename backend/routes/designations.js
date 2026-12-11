@@ -9,6 +9,7 @@ import {
   deleteDesignation,
 } from '../utils/designationStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
+import { parsePositiveInt } from '../utils/inputValidation.js';
 
 const router = express.Router();
 
@@ -17,7 +18,7 @@ function validateDesignationPayload(body = {}, { isUpdate = false } = {}) {
   const hasTitle = body.title !== undefined;
 
   if (!isUpdate || hasTitle) {
-    const title = String(body.title || '').trim();
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
     if (!title) {
       errors.title = 'Designation name is required.';
     } else if (title.length < 2 || title.length > 100) {
@@ -27,16 +28,28 @@ function validateDesignationPayload(body = {}, { isUpdate = false } = {}) {
     }
   }
 
-  if (body.code !== undefined && String(body.code).trim().length > 20) {
-    errors.code = 'Code cannot exceed 20 characters.';
+  if (body.code !== undefined && body.code !== null) {
+    if (typeof body.code !== 'string') {
+      errors.code = 'Code must be a text string.';
+    } else if (body.code.trim().length > 20) {
+      errors.code = 'Code cannot exceed 20 characters.';
+    }
   }
 
-  if (body.department !== undefined && String(body.department).trim().length > 60) {
-    errors.department = 'Department cannot exceed 60 characters.';
+  if (body.department !== undefined && body.department !== null) {
+    if (typeof body.department !== 'string') {
+      errors.department = 'Department must be a text string.';
+    } else if (body.department.trim().length > 60) {
+      errors.department = 'Department cannot exceed 60 characters.';
+    }
   }
 
-  if (body.description !== undefined && String(body.description).trim().length > 255) {
-    errors.description = 'Description cannot exceed 255 characters.';
+  if (body.description !== undefined && body.description !== null) {
+    if (typeof body.description !== 'string') {
+      errors.description = 'Description must be a text string.';
+    } else if (body.description.trim().length > 255) {
+      errors.description = 'Description cannot exceed 255 characters.';
+    }
   }
 
   if (
@@ -114,7 +127,11 @@ router.post('/', requireAdmin, async (req, res) => {
 // PUT /api/designations/:id - Update a designation (admin only)
 router.put('/:id', requireAdmin, async (req, res) => {
   try {
-    const existing = await findDesignationById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid designation ID.' });
+    }
+    const existing = await findDesignationById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Designation not found.' });
     }
@@ -158,7 +175,11 @@ router.put('/:id', requireAdmin, async (req, res) => {
 // PATCH /api/designations/:id/status - Toggle designation status (admin only)
 router.patch('/:id/status', requireAdmin, async (req, res) => {
   try {
-    const existing = await findDesignationById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid designation ID.' });
+    }
+    const existing = await findDesignationById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Designation not found.' });
     }
@@ -187,7 +208,11 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
 // DELETE /api/designations/:id - Delete a designation (admin only)
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
-    const removed = await deleteDesignation(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid designation ID.' });
+    }
+    const removed = await deleteDesignation(id);
     if (!removed) {
       return res.status(404).json({ error: 'Designation not found.' });
     }

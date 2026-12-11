@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { isDeleteConfirmMatched } from '../utils/formValidation.js';
-import './DeleteConfirmDialog.css';
+import '../styles/DeleteConfirmDialog.css';
 
 function DefaultTrashIcon({ size = 18 }) {
   return (

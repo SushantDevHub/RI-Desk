@@ -20,9 +20,9 @@ import {
   slugifyStatusValue,
 } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
+import { EMAIL_REGEX, isSafeStringId, parsePositiveInt } from '../utils/inputValidation.js';
 
 const router = express.Router();
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const PRIORITY_ORDER = {
   high: 1,
@@ -295,6 +295,28 @@ function getOrSynthesizeLogs(ticket) {
 
 router.get('/', authenticate, async (req, res) => {
   try {
+    const { status: qStatus, priority: qPriority, assignedToId: qAssignedToId } = req.query || {};
+    if (
+      (qStatus !== undefined && typeof qStatus !== 'string') ||
+      (qPriority !== undefined && typeof qPriority !== 'string') ||
+      (qAssignedToId !== undefined && typeof qAssignedToId !== 'string')
+    ) {
+      return res.status(400).json({ error: 'Invalid ticket filter parameters.' });
+    }
+    const cleanQStatus = qStatus ? qStatus.trim().toLowerCase() : '';
+    const cleanQPriority = qPriority ? qPriority.trim().toLowerCase() : '';
+    const cleanQAssigned = qAssignedToId ? qAssignedToId.trim() : '';
+
+    if (cleanQStatus && !/^[a-z0-9_-]{1,60}$/.test(cleanQStatus)) {
+      return res.status(400).json({ error: 'Invalid status filter.' });
+    }
+    if (cleanQPriority && !['low', 'medium', 'high'].includes(cleanQPriority)) {
+      return res.status(400).json({ error: 'Invalid priority filter.' });
+    }
+    if (cleanQAssigned && !parsePositiveInt(cleanQAssigned)) {
+      return res.status(400).json({ error: 'Invalid assigned employee filter.' });
+    }
+
     const tickets = await getAllTickets();
 
     const openTickets = tickets.filter(
@@ -316,11 +338,11 @@ router.get('/', authenticate, async (req, res) => {
 
     const sortedTickets = [...tickets]
       .filter((t) => {
-        if (req.query.status && String(t.status) !== String(req.query.status)) return false;
-        if (req.query.priority && String(t.priority) !== String(req.query.priority)) return false;
+        if (cleanQStatus && String(t.status) !== cleanQStatus) return false;
+        if (cleanQPriority && String(t.priority) !== cleanQPriority) return false;
         if (
-          req.query.assignedToId &&
-          String(t.assignedToId ?? '') !== String(req.query.assignedToId)
+          cleanQAssigned &&
+          String(t.assignedToId ?? '') !== cleanQAssigned
         ) {
           return false;
         }
@@ -443,7 +465,7 @@ router.post('/', authenticate, async (req, res) => {
     }
 
     // Validate category (up to 75 characters)
-    const cleanedCategory = String(category || '').trim();
+    const cleanedCategory = typeof category === 'string' ? category.trim() : '';
     if (!cleanedCategory) {
       return res.status(400).json({
         error: 'Category is required.',
@@ -488,10 +510,14 @@ router.post('/', authenticate, async (req, res) => {
       assignedToId !== null &&
       String(assignedToId).trim() !== ''
     ) {
+      const parsedEmpId = parsePositiveInt(assignedToId);
+      if (!parsedEmpId) {
+        return res.status(400).json({ error: 'Selected employee was not found.' });
+      }
       const allUsers = await getAllUsers();
       employee = allUsers.find(
         (user) =>
-          String(user.id) === String(assignedToId) &&
+          Number(user.id) === parsedEmpId &&
           user.role === 'employee'
       );
 
@@ -682,7 +708,11 @@ router.patch(
   requireAdmin,
   async (req, res) => {
     try {
-      const { employeeId } = req.body;
+      if (!isSafeStringId(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid ticket ID.' });
+      }
+
+      const { employeeId } = req.body || {};
 
       if (employeeId === undefined || employeeId === null) {
         return res.status(400).json({
@@ -690,10 +720,15 @@ router.patch(
         });
       }
 
+      const parsedEmpId = parsePositiveInt(employeeId);
+      if (!parsedEmpId) {
+        return res.status(400).json({ error: 'Invalid employee ID.' });
+      }
+
       const allUsers = await getAllUsers();
       const employee = allUsers.find(
         (user) =>
-          String(user.id) === String(employeeId) &&
+          Number(user.id) === parsedEmpId &&
           user.role === 'employee'
       );
 
@@ -803,13 +838,21 @@ router.patch(
 
 router.post('/:id/transfer', authenticate, async (req, res) => {
   try {
-    const { transferToId, workLeftDescription } = req.body;
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+
+    const { transferToId, workLeftDescription } = req.body || {};
 
     if (!transferToId) {
       return res.status(400).json({ error: 'Please select an employee to transfer to.' });
     }
+    const parsedTargetId = parsePositiveInt(transferToId);
+    if (!parsedTargetId) {
+      return res.status(400).json({ error: 'Invalid target employee ID.' });
+    }
 
-    const trimmedNotes = String(workLeftDescription || '').trim();
+    const trimmedNotes = typeof workLeftDescription === 'string' ? workLeftDescription.trim() : '';
     if (!trimmedNotes) {
       return res.status(400).json({ error: 'Please describe the work done or work left on this ticket.' });
     }
@@ -821,7 +864,7 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
     const allUsers = await getAllUsers();
     const targetEmployee = allUsers.find(
       (user) =>
-        String(user.id) === String(transferToId) &&
+        Number(user.id) === parsedTargetId &&
         user.role === 'employee'
     );
 
@@ -984,6 +1027,10 @@ function calculateResolutionTime(createdAt, resolvedAt) {
 
 router.patch('/:id', authenticate, async (req, res) => {
   try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+
     const existing = await findTicketById(req.params.id);
 
     if (!existing) {
@@ -1334,11 +1381,15 @@ router.patch('/:id', authenticate, async (req, res) => {
 // --------------------------------------------------
 router.put('/:id', authenticate, async (req, res) => {
   try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+
     const {
       subject, userType, client, customer, clientMobile, customerMobile,
       clientEmail, customerEmail, email,
       category, priority, description, assignedToId, status,
-    } = req.body;
+    } = req.body || {};
 
     if (typeof description !== 'string' || !description.trim()) {
       return res.status(400).json({ error: 'Description is required.' });
@@ -1617,6 +1668,9 @@ router.put('/:id', authenticate, async (req, res) => {
 
 router.get('/:id', authenticate, async (req, res) => {
   try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
     const ticket = await findTicketById(req.params.id);
 
     if (!ticket) {
@@ -1640,6 +1694,9 @@ router.get('/:id', authenticate, async (req, res) => {
 
 router.get('/:id/logs', authenticate, async (req, res) => {
   try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
     const ticket = await findTicketById(req.params.id);
 
     if (!ticket) {
@@ -1672,6 +1729,9 @@ router.get('/:id/logs', authenticate, async (req, res) => {
 
 router.delete('/:id', authenticate, async (req, res) => {
   try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
     const deletedTicket = await deleteTicket(req.params.id);
 
     if (!deletedTicket) {

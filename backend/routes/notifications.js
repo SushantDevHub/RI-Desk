@@ -17,6 +17,7 @@ import {
   deleteMobileNotification,
 } from '../utils/notificationStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
+import { isSafeStringId } from '../utils/inputValidation.js';
 
 const router = express.Router();
 
@@ -98,7 +99,7 @@ router.post('/channel', authenticate, (req, res) => {
     });
   } catch (error) {
     console.error('Create channel notification error:', error);
-    return res.status(500).json({ error: error.message || 'Failed to record notification.' });
+    return res.status(500).json({ error: 'Failed to record notification.' });
   }
 });
 
@@ -153,7 +154,7 @@ router.post('/send-mobile', requireAdmin, (req, res) => {
   } catch (error) {
     console.error('Send mobile notification error:', error);
     return res.status(500).json({
-      error: error.message || 'Failed to dispatch mobile notification.',
+      error: 'Failed to dispatch mobile notification.',
     });
   }
 });
@@ -176,6 +177,9 @@ router.get('/mobile-history', requireAdmin, (req, res) => {
 router.delete('/mobile-history/:id', requireAdmin, (req, res) => {
   try {
     const { id } = req.params;
+    if (!isSafeStringId(id)) {
+      return res.status(400).json({ error: 'Invalid notification ID.' });
+    }
     const deleted = deleteMobileNotification(id);
     if (!deleted) {
       return res.status(404).json({ error: 'Notification entry not found.' });
@@ -199,6 +203,9 @@ router.patch('/:id/read', authenticate, (req, res) => {
     const userRole = req.user.role || 'employee';
     const isAdminUser = String(userRole).toLowerCase() === 'admin';
     const notificationId = req.params.id;
+    if (!isSafeStringId(notificationId)) {
+      return res.status(400).json({ error: 'Invalid notification ID.' });
+    }
 
     const existing = findNotificationById(notificationId);
     if (!existing) {
@@ -268,6 +275,9 @@ router.delete('/:id', authenticate, (req, res) => {
     const userId = req.user.id;
     const userRole = req.user.role || 'employee';
     const notificationId = req.params.id;
+    if (!isSafeStringId(notificationId)) {
+      return res.status(400).json({ error: 'Invalid notification ID.' });
+    }
 
     const result = deleteNotification(notificationId, userId, userRole);
     if (!result.deleted) {

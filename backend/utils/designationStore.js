@@ -118,7 +118,7 @@ export async function getAllDesignations() {
  */
 export async function findDesignationById(id) {
   const numericId = Number(id);
-  if (!Number.isFinite(numericId)) return null;
+  if (!Number.isInteger(numericId) || numericId <= 0) return null;
 
   const pool = getPool();
   if (pool) {

@@ -1,6 +1,7 @@
 import express from 'express';
 import { slugifyCatalogName } from '../utils/masterCatalogStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
+import { parsePositiveInt } from '../utils/inputValidation.js';
 
 /**
  * Creates CRUD + active/admin endpoints for Services Master and Features Master.
@@ -13,7 +14,7 @@ export function createCatalogRouter({ store, entityLabel, listKey, itemKey }) {
     const hasName = body.name !== undefined;
 
     if (!isUpdate || hasName) {
-      const name = String(body.name || '').trim();
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
       if (!name) {
         errors.name = `${entityLabel} name is required.`;
       } else if (name.length < 2 || name.length > 75) {
@@ -23,8 +24,12 @@ export function createCatalogRouter({ store, entityLabel, listKey, itemKey }) {
       }
     }
 
-    if (body.description !== undefined && String(body.description).trim().length > 255) {
-      errors.description = 'Description cannot exceed 255 characters.';
+    if (body.description !== undefined && body.description !== null) {
+      if (typeof body.description !== 'string') {
+        errors.description = 'Description must be a text string.';
+      } else if (body.description.trim().length > 255) {
+        errors.description = 'Description cannot exceed 255 characters.';
+      }
     }
 
     if (
@@ -100,7 +105,11 @@ export function createCatalogRouter({ store, entityLabel, listKey, itemKey }) {
   // PUT /:id - Update master item (admin only)
   router.put('/:id', requireAdmin, async (req, res) => {
     try {
-      const existing = await store.findById(req.params.id);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: `Invalid ${itemKey} ID.` });
+      }
+      const existing = await store.findById(id);
       if (!existing) {
         return res.status(404).json({ error: `${entityLabel} not found.` });
       }
@@ -144,7 +153,11 @@ export function createCatalogRouter({ store, entityLabel, listKey, itemKey }) {
   // PATCH /:id/status - Toggle status ('active' | 'inactive') (admin only)
   router.patch('/:id/status', requireAdmin, async (req, res) => {
     try {
-      const existing = await store.findById(req.params.id);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: `Invalid ${itemKey} ID.` });
+      }
+      const existing = await store.findById(id);
       if (!existing) {
         return res.status(404).json({ error: `${entityLabel} not found.` });
       }
@@ -173,7 +186,11 @@ export function createCatalogRouter({ store, entityLabel, listKey, itemKey }) {
   // DELETE /:id - Delete master item (admin only)
   router.delete('/:id', requireAdmin, async (req, res) => {
     try {
-      const removed = await store.remove(req.params.id);
+      const id = parsePositiveInt(req.params.id);
+      if (!id) {
+        return res.status(400).json({ error: `Invalid ${itemKey} ID.` });
+      }
+      const removed = await store.remove(id);
       if (!removed) {
         return res.status(404).json({ error: `${entityLabel} not found.` });
       }

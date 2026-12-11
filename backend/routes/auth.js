@@ -7,12 +7,14 @@ import {
   findUserByMobile,
   findUserByEmail,
   findUserById,
+  getAllUsers,
   updateUser,
 } from '../utils/userStore.js';
 import { createChannelNotification } from '../utils/notificationStore.js';
 import { dispatchEventNotification } from '../utils/eventNotificationService.js';
-import { authenticate } from '../middleware/verifyToken.js';
+import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 import { createRateLimiter } from '../modules/tickets/rateLimiter.js';
+import { EMAIL_REGEX } from '../utils/inputValidation.js';
 
 const router = express.Router();
 
@@ -66,8 +68,8 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       });
     }
 
-    const cleanMobile = mobileNumber.trim().slice(0, 20);
-    if (password.length > 128) {
+    const cleanMobile = mobileNumber.trim();
+    if (!/^\d{10}$/.test(cleanMobile) || password.length > 128) {
       return res.status(401).json({
         error: 'Invalid mobile number or password.',
       });
@@ -146,9 +148,198 @@ router.get('/me', authenticate, (req, res) => {
       id: req.user.id,
       name: req.user.name,
       mobileNumber: req.user.mobileNumber,
+      email: req.user.email || '',
       role: req.user.role,
     },
   });
+});
+
+async function verifyAdminSecurityPin(
+  adminUser,
+  rawPin,
+  missingMessage = 'Security PIN is required.'
+) {
+  if (typeof rawPin !== 'string') {
+    return { ok: false, status: 400, error: missingMessage };
+  }
+  const cleanPin = rawPin.trim();
+  if (!cleanPin) {
+    return { ok: false, status: 400, error: missingMessage };
+  }
+  if (!/^\d{4,6}$/.test(cleanPin)) {
+    return { ok: false, status: 400, error: 'Security PIN must be 4 to 6 numeric digits.' };
+  }
+  if (!adminUser.pin || !String(adminUser.pin).trim()) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Security PIN is not set yet. Please set a Security PIN via Change PIN first.',
+    };
+  }
+
+  const storedPin = String(adminUser.pin).trim();
+  const isPinBcrypt = storedPin.startsWith('$2a$') || storedPin.startsWith('$2b$');
+  const isPinValid = isPinBcrypt
+    ? await bcrypt.compare(cleanPin, storedPin)
+    : cleanPin === storedPin;
+
+  if (!isPinValid) {
+    return { ok: false, status: 400, error: 'Incorrect Security PIN.' };
+  }
+
+  return { ok: true, cleanPin };
+}
+
+// Admin Profile - fetch current admin's profile details
+router.get('/profile', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const adminUser = await findUserById(req.user.id);
+    if (!adminUser) {
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+
+    return res.json({
+      profile: {
+        id: adminUser.id,
+        name: adminUser.name,
+        mobileNumber: adminUser.mobileNumber,
+        email: adminUser.email || '',
+        role: adminUser.role,
+        hasSecurityPin: Boolean(adminUser.pin && String(adminUser.pin).trim()),
+      },
+    });
+  } catch (err) {
+    console.error('Get admin profile error:', err);
+    return res.status(500).json({ error: 'Unable to load profile details.' });
+  }
+});
+
+// Admin Profile - verify Security PIN when clicking Edit Profile
+router.post('/verify-pin', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const currentAdmin = await findUserById(req.user.id);
+    if (!currentAdmin) {
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+
+    const pinCheck = await verifyAdminSecurityPin(
+      currentAdmin,
+      req.body?.securityPin,
+      'Security PIN is required to edit profile details.'
+    );
+    if (!pinCheck.ok) {
+      return res.status(pinCheck.status).json({ error: pinCheck.error });
+    }
+
+    return res.json({
+      verified: true,
+      message: 'Security PIN verified.',
+    });
+  } catch (err) {
+    console.error('Verify admin PIN error:', err);
+    return res.status(500).json({ error: 'Unable to verify Security PIN right now.' });
+  }
+});
+
+// Admin Profile - update name, email, and mobile number with Security PIN verification
+router.put('/profile', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { name: rawName, email: rawEmail, mobileNumber: rawMobile, securityPin: rawPin } = req.body || {};
+
+    if (typeof rawName !== 'string') {
+      return res.status(400).json({ error: 'Full name must be a valid string.' });
+    }
+    const cleanName = rawName.trim();
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      return res.status(400).json({ error: 'Full name must be between 2 and 100 characters.' });
+    }
+
+    if (typeof rawEmail !== 'string') {
+      return res.status(400).json({ error: 'Email address must be a valid string.' });
+    }
+    const cleanEmail = rawEmail.trim();
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'Email address is required.' });
+    }
+    if (cleanEmail.length > 150 || !EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    const normalizedEmail = cleanEmail.toLowerCase();
+
+    if (typeof rawMobile !== 'string' && typeof rawMobile !== 'number') {
+      return res.status(400).json({ error: 'Mobile number must be a valid 10-digit number.' });
+    }
+    const cleanMobile = String(rawMobile).trim();
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      return res.status(400).json({ error: 'Mobile number must contain exactly 10 digits.' });
+    }
+
+    const currentAdmin = await findUserById(req.user.id);
+    if (!currentAdmin) {
+      return res.status(404).json({ error: 'Admin account not found.' });
+    }
+
+    const pinCheck = await verifyAdminSecurityPin(
+      currentAdmin,
+      rawPin,
+      'Security PIN is required to update profile details.'
+    );
+    if (!pinCheck.ok) {
+      return res.status(pinCheck.status).json({ error: pinCheck.error });
+    }
+
+    const allUsers = await getAllUsers();
+    const duplicateEmailUser = allUsers.find(
+      (u) =>
+        Number(u.id) !== Number(req.user.id) &&
+        String(u.email || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (duplicateEmailUser) {
+      return res.status(409).json({
+        error: 'This email address is already in use by another account.',
+      });
+    }
+
+    const duplicateMobileUser = allUsers.find(
+      (u) =>
+        Number(u.id) !== Number(req.user.id) &&
+        String(u.mobileNumber || '').trim() === cleanMobile
+    );
+    if (duplicateMobileUser) {
+      return res.status(409).json({
+        error: 'This mobile number is already registered to another account.',
+      });
+    }
+
+    const updatedUser = await updateUser(req.user.id, {
+      name: cleanName,
+      email: normalizedEmail,
+      mobileNumber: cleanMobile,
+    });
+    if (!updatedUser) {
+      return res.status(500).json({ error: 'Failed to update admin profile.' });
+    }
+
+    return res.json({
+      message: 'Profile updated successfully.',
+      profile: {
+        id: updatedUser.id,
+        name: updatedUser.name,
+        mobileNumber: updatedUser.mobileNumber,
+        email: updatedUser.email || '',
+        role: updatedUser.role,
+        hasSecurityPin: Boolean(updatedUser.pin && String(updatedUser.pin).trim()),
+      },
+    });
+  } catch (err) {
+    console.error('Update admin profile error:', err);
+    if (err?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({
+        error: 'This email or mobile number is already in use by another account.',
+      });
+    }
+    return res.status(500).json({ error: 'Unable to update profile right now. Please try again.' });
+  }
 });
 
 // ==============================
@@ -160,7 +351,7 @@ router.post('/forgot-password', forgotRateLimiter, async (req, res) => {
     const { email } = req.body || {};
     const cleanEmail = typeof email === 'string' ? email.trim() : '';
 
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    if (!cleanEmail || cleanEmail.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({
         error: 'Please provide a valid registered email address.',
       });
@@ -204,7 +395,7 @@ router.post('/change-password', authenticate, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
 
-    if (typeof currentPassword !== 'string' || !currentPassword.trim()) {
+    if (typeof currentPassword !== 'string' || !currentPassword.trim() || currentPassword.length > 128) {
       return res.status(400).json({
         error: 'Current password is required.',
       });
@@ -275,13 +466,13 @@ router.post('/change-pin', authenticate, async (req, res) => {
   try {
     const { currentPassword, newPin } = req.body || {};
 
-    if (typeof currentPassword !== 'string' || !currentPassword.trim()) {
+    if (typeof currentPassword !== 'string' || !currentPassword.trim() || currentPassword.length > 128) {
       return res.status(400).json({
         error: 'Current password is required to update PIN.',
       });
     }
 
-    const cleanPin = typeof newPin === 'string' ? newPin.trim() : String(newPin || '').trim();
+    const cleanPin = typeof newPin === 'string' ? newPin.trim() : '';
     if (!/^\d{4,6}$/.test(cleanPin)) {
       return res.status(400).json({
         error: 'New PIN must be 4 to 6 numeric digits.',

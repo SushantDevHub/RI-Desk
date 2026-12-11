@@ -129,7 +129,7 @@ function writeJsonSettings(settings) {
 export async function getWhatsAppSettings() {
   const pool = getPool();
   if (pool) {
-    const [rows] = await pool.query(
+    const [rows] = await pool.execute(
       'SELECT id, enabled, providerMode, requestType, apiUrl, cloudPhoneNumberId, cloudAccessToken, notificationFormat, updatedBy, createdAt, updatedAt FROM whatsapp_settings WHERE id = ? LIMIT 1',
       [SETTINGS_ROW_ID]
     );

@@ -7,6 +7,7 @@ import {
   deleteAnnouncement,
 } from '../utils/announcementStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
+import { parsePositiveInt } from '../utils/inputValidation.js';
 
 const router = express.Router();
 
@@ -57,10 +58,17 @@ router.get('/admin', requireAdmin, (req, res) => {
 // -------------------------------------------------------------
 router.post('/', requireAdmin, (req, res) => {
   try {
-    const { title, category, audience, priority, content, status } = req.body;
+    const { title, category, audience, priority, content, status } = req.body || {};
 
-    const trimmedContent = String(content || '').trim();
-    const trimmedTitle = String(title || trimmedContent).trim();
+    if (typeof content !== 'string') {
+      return res.status(400).json({ error: 'Announcement content is required.' });
+    }
+    if (title !== undefined && title !== null && typeof title !== 'string') {
+      return res.status(400).json({ error: 'Announcement title must be a text string.' });
+    }
+
+    const trimmedContent = content.trim();
+    const trimmedTitle = (typeof title === 'string' && title.trim() ? title : trimmedContent).trim();
 
     if (!trimmedContent) {
       return res.status(400).json({ error: 'Announcement content is required.' });
@@ -105,21 +113,34 @@ router.post('/', requireAdmin, (req, res) => {
 // -------------------------------------------------------------
 router.put('/:id', requireAdmin, (req, res) => {
   try {
-    const { id } = req.params;
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid announcement ID.' });
+    }
     const existing = findAnnouncementById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Announcement not found.' });
     }
 
-    const { title, category, audience, priority, content, status } = req.body;
+    const { title, category, audience, priority, content, status } = req.body || {};
 
     const updates = {};
-    if (title !== undefined) updates.title = String(title).trim();
-    if (category !== undefined) updates.category = category;
-    if (audience !== undefined) updates.audience = audience;
-    if (priority !== undefined) updates.priority = priority;
-    if (content !== undefined) updates.content = String(content).trim();
-    if (status !== undefined) updates.status = status;
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim() || title.trim().length > 200) {
+        return res.status(400).json({ error: 'Announcement title must be between 1 and 200 characters.' });
+      }
+      updates.title = title.trim();
+    }
+    if (category !== undefined) updates.category = String(category || 'General').slice(0, 60);
+    if (audience !== undefined) updates.audience = String(audience || 'All').slice(0, 60);
+    if (priority !== undefined) updates.priority = String(priority || 'Normal').slice(0, 30);
+    if (content !== undefined) {
+      if (typeof content !== 'string' || !content.trim() || content.trim().length > 2000) {
+        return res.status(400).json({ error: 'Announcement content must be between 1 and 2000 characters.' });
+      }
+      updates.content = content.trim();
+    }
+    if (status !== undefined) updates.status = String(status || 'Active').slice(0, 30);
 
     const updated = updateAnnouncement(id, updates);
     return res.json({
@@ -137,7 +158,10 @@ router.put('/:id', requireAdmin, (req, res) => {
 // -------------------------------------------------------------
 router.patch('/:id/toggle-status', requireAdmin, (req, res) => {
   try {
-    const { id } = req.params;
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid announcement ID.' });
+    }
     const existing = findAnnouncementById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Announcement not found.' });
@@ -161,7 +185,10 @@ router.patch('/:id/toggle-status', requireAdmin, (req, res) => {
 // -------------------------------------------------------------
 router.delete('/:id', requireAdmin, (req, res) => {
   try {
-    const { id } = req.params;
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid announcement ID.' });
+    }
     const existing = findAnnouncementById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Announcement not found.' });

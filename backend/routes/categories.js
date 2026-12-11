@@ -10,6 +10,7 @@ import {
   deleteCategory,
 } from '../utils/categoryStore.js';
 import { requireAdmin } from '../middleware/verifyToken.js';
+import { parsePositiveInt } from '../utils/inputValidation.js';
 
 const router = express.Router();
 
@@ -18,7 +19,7 @@ function validateCategoryPayload(body = {}, { isUpdate = false } = {}) {
   const hasName = body.name !== undefined;
 
   if (!isUpdate || hasName) {
-    const name = String(body.name || '').trim();
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) {
       errors.name = 'Category name is required.';
     } else if (name.length < 2 || name.length > 75) {
@@ -28,8 +29,12 @@ function validateCategoryPayload(body = {}, { isUpdate = false } = {}) {
     }
   }
 
-  if (body.description !== undefined && String(body.description).trim().length > 255) {
-    errors.description = 'Description cannot exceed 255 characters.';
+  if (body.description !== undefined && body.description !== null) {
+    if (typeof body.description !== 'string') {
+      errors.description = 'Description must be a text string.';
+    } else if (body.description.trim().length > 255) {
+      errors.description = 'Description cannot exceed 255 characters.';
+    }
   }
 
   if (
@@ -110,7 +115,11 @@ router.post('/', requireAdmin, async (req, res) => {
 // PUT /api/categories/:id - Update category master item (admin only)
 router.put('/:id', requireAdmin, async (req, res) => {
   try {
-    const existing = await findCategoryById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid category ID.' });
+    }
+    const existing = await findCategoryById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Category not found.' });
     }
@@ -152,7 +161,11 @@ router.put('/:id', requireAdmin, async (req, res) => {
 // PATCH /api/categories/:id/status - Toggle or set category status (admin only)
 router.patch('/:id/status', requireAdmin, async (req, res) => {
   try {
-    const existing = await findCategoryById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid category ID.' });
+    }
+    const existing = await findCategoryById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Category not found.' });
     }
@@ -181,7 +194,11 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
 // DELETE /api/categories/:id - Delete a category master item (admin only)
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
-    const removed = await deleteCategory(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid category ID.' });
+    }
+    const removed = await deleteCategory(id);
     if (!removed) {
       return res.status(404).json({ error: 'Category not found.' });
     }

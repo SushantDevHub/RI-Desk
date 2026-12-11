@@ -14,6 +14,7 @@ import {
   deleteStatus,
 } from '../utils/statusStore.js';
 import { requireAdmin } from '../middleware/verifyToken.js';
+import { parsePositiveInt } from '../utils/inputValidation.js';
 
 const router = express.Router();
 
@@ -21,7 +22,9 @@ function validateStatusPayload(body = {}, { isUpdate = false, existing = null } 
   const errors = {};
   const resolvedEntity =
     body.entityType !== undefined
-      ? String(body.entityType || '').trim().toLowerCase()
+      ? typeof body.entityType === 'string'
+        ? body.entityType.trim().toLowerCase()
+        : ''
       : String(existing?.entityType || 'ticket').trim().toLowerCase();
 
   if (!isUpdate || body.entityType !== undefined) {
@@ -31,7 +34,7 @@ function validateStatusPayload(body = {}, { isUpdate = false, existing = null } 
   }
 
   if (!isUpdate || body.label !== undefined) {
-    const label = String(body.label || '').trim();
+    const label = typeof body.label === 'string' ? body.label.trim() : '';
     if (!label) {
       errors.label = 'Status name is required.';
     } else if (label.length < 2 || label.length > 50) {
@@ -41,21 +44,26 @@ function validateStatusPayload(body = {}, { isUpdate = false, existing = null } 
     }
   }
 
-  if (body.value !== undefined && String(body.value).trim() !== '') {
-    const slug = slugifyStatusValue(body.value);
-    if (!slug) {
+  if (body.value !== undefined && body.value !== null && String(body.value).trim() !== '') {
+    if (typeof body.value !== 'string') {
+      errors.value = 'Status key must be a text string.';
+    } else if (!slugifyStatusValue(body.value)) {
       errors.value = 'Status key must include letters or numbers.';
     }
   }
 
-  if (body.color !== undefined && String(body.color).trim() !== '') {
-    if (!HEX_COLOR_REGEX.test(String(body.color).trim())) {
+  if (body.color !== undefined && body.color !== null && String(body.color).trim() !== '') {
+    if (typeof body.color !== 'string' || !HEX_COLOR_REGEX.test(body.color.trim())) {
       errors.color = 'Color must be a valid hex value (e.g. #2563eb).';
     }
   }
 
-  if (body.description !== undefined && String(body.description).trim().length > 255) {
-    errors.description = 'Description cannot exceed 255 characters.';
+  if (body.description !== undefined && body.description !== null) {
+    if (typeof body.description !== 'string') {
+      errors.description = 'Description must be a text string.';
+    } else if (body.description.trim().length > 255) {
+      errors.description = 'Description cannot exceed 255 characters.';
+    }
   }
 
   if (body.status !== undefined) {
@@ -150,7 +158,11 @@ router.post('/', requireAdmin, async (req, res) => {
 // PUT /api/statuses/:id - Update a status master item (admin only)
 router.put('/:id', requireAdmin, async (req, res) => {
   try {
-    const existing = await findStatusById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid status ID.' });
+    }
+    const existing = await findStatusById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Status entry not found.' });
     }
@@ -206,7 +218,11 @@ router.put('/:id', requireAdmin, async (req, res) => {
 // PATCH /api/statuses/:id/status - Toggle active state of a status master item (admin only)
 router.patch('/:id/status', requireAdmin, async (req, res) => {
   try {
-    const existing = await findStatusById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid status ID.' });
+    }
+    const existing = await findStatusById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Status entry not found.' });
     }
@@ -241,7 +257,11 @@ router.patch('/:id/status', requireAdmin, async (req, res) => {
 // DELETE /api/statuses/:id - Delete a status master item (admin only)
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
-    const existing = await findStatusById(req.params.id);
+    const id = parsePositiveInt(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: 'Invalid status ID.' });
+    }
+    const existing = await findStatusById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Status entry not found.' });
     }

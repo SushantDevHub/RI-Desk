@@ -393,10 +393,13 @@ export async function getNotificationDeliveryHistory({
   status = '',
   limit = 100,
 } = {}) {
-  const safeLimit = Math.min(250, Math.max(1, Number(limit) || 100));
-  const normEvent = String(eventKey || '').trim();
-  const normChannel = String(channel || '').trim().toLowerCase();
-  const normStatus = String(status || '').trim().toLowerCase();
+  const parsedLimit = Number.parseInt(String(limit ?? 100), 10);
+  const safeLimit = Number.isInteger(parsedLimit)
+    ? Math.min(250, Math.max(1, parsedLimit))
+    : 100;
+  const normEvent = typeof eventKey === 'string' ? eventKey.trim() : '';
+  const normChannel = typeof channel === 'string' ? channel.trim().toLowerCase() : '';
+  const normStatus = typeof status === 'string' ? status.trim().toLowerCase() : '';
 
   const pool = getPool();
   if (pool) {
@@ -416,9 +419,9 @@ export async function getNotificationDeliveryHistory({
         params.push(normStatus);
       }
       const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-      const [rows] = await pool.query(
-        `SELECT * FROM notification_delivery_history ${where} ORDER BY createdAt DESC LIMIT ${safeLimit}`,
-        params
+      const [rows] = await pool.execute(
+        `SELECT * FROM notification_delivery_history ${where} ORDER BY createdAt DESC LIMIT ?`,
+        [...params, safeLimit]
       );
       return rows.map((row) => ({
         id: row.id,

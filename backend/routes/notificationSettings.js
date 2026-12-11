@@ -10,10 +10,9 @@ import {
   updateNotificationEventSetting,
 } from '../utils/notificationSettingsStore.js';
 import { dispatchEventNotification } from '../utils/eventNotificationService.js';
+import { EMAIL_REGEX, parsePositiveInt } from '../utils/inputValidation.js';
 
 const router = express.Router();
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 router.use(requireAdmin);
 
@@ -52,12 +51,41 @@ router.get('/', async (req, res) => {
 // GET /api/notification-settings/history
 router.get('/history', async (req, res) => {
   try {
-    const { eventKey = '', channel = '', status = '', limit = '100' } = req.query;
+    const { eventKey = '', channel = '', status = '', limit = '100' } = req.query || {};
+
+    if (
+      typeof eventKey !== 'string' ||
+      typeof channel !== 'string' ||
+      typeof status !== 'string' ||
+      typeof limit !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Invalid query filter parameters.' });
+    }
+
+    const cleanEvent = eventKey.trim();
+    const cleanChannel = channel.trim().toLowerCase();
+    const cleanStatus = status.trim().toLowerCase();
+
+    if (cleanEvent && !EVENT_MAP.has(cleanEvent)) {
+      return res.status(400).json({ error: 'Invalid notification event filter.' });
+    }
+    if (cleanChannel && cleanChannel !== 'email' && cleanChannel !== 'whatsapp') {
+      return res.status(400).json({ error: 'Invalid notification platform filter.' });
+    }
+    if (cleanStatus && !['sent', 'failed', 'skipped'].includes(cleanStatus)) {
+      return res.status(400).json({ error: 'Invalid notification status filter.' });
+    }
+
+    const parsedLimit = parsePositiveInt(limit, { min: 1, max: 250 });
+    if (limit.trim() !== '' && !parsedLimit) {
+      return res.status(400).json({ error: 'Limit must be an integer between 1 and 250.' });
+    }
+
     const history = await getNotificationDeliveryHistory({
-      eventKey: String(eventKey || ''),
-      channel: String(channel || ''),
-      status: String(status || ''),
-      limit: Number(limit) || 100,
+      eventKey: cleanEvent,
+      channel: cleanChannel,
+      status: cleanStatus,
+      limit: parsedLimit || 100,
     });
     res.json({ history });
   } catch (err) {
@@ -121,7 +149,10 @@ router.put('/:eventKey', async (req, res) => {
     } = req.body || {};
 
     if (emailSubject !== undefined) {
-      const subj = String(emailSubject).trim();
+      if (typeof emailSubject !== 'string') {
+        return res.status(400).json({ error: 'Email subject must be a text string.' });
+      }
+      const subj = emailSubject.trim();
       if (!subj) {
         return res.status(400).json({ error: 'Email subject cannot be empty.' });
       }
@@ -131,7 +162,10 @@ router.put('/:eventKey', async (req, res) => {
     }
 
     if (emailHtmlBody !== undefined) {
-      const msg = String(emailHtmlBody).trim();
+      if (typeof emailHtmlBody !== 'string') {
+        return res.status(400).json({ error: 'Email message content must be a text string.' });
+      }
+      const msg = emailHtmlBody.trim();
       if (!msg) {
         return res.status(400).json({ error: 'Email message content cannot be empty.' });
       }
@@ -143,7 +177,10 @@ router.put('/:eventKey', async (req, res) => {
     }
 
     if (whatsappBody !== undefined) {
-      const wa = String(whatsappBody).trim();
+      if (typeof whatsappBody !== 'string') {
+        return res.status(400).json({ error: 'WhatsApp message content must be a text string.' });
+      }
+      const wa = whatsappBody.trim();
       if (!wa) {
         return res.status(400).json({ error: 'WhatsApp message content cannot be empty.' });
       }

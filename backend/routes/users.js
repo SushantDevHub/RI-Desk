@@ -17,9 +17,9 @@ import {
 import { getAllDesignations } from '../utils/designationStore.js';
 import { dispatchEventNotification } from '../utils/eventNotificationService.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
+import { EMAIL_REGEX, parsePositiveInt } from '../utils/inputValidation.js';
 
 const router = express.Router();
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* ─────────────────────────────────────────────
    Create employee
@@ -41,6 +41,15 @@ router.post('/', requireAdmin, async (req, res) => {
     const cleanMobile = typeof mobileNumber === 'string' || typeof mobileNumber === 'number'
       ? String(mobileNumber).trim()
       : '';
+    const cleanDesignation = typeof designation === 'string' ? designation.trim().slice(0, 100) : '';
+    const cleanStatusRaw = typeof status === 'string' ? status.trim() : '';
+
+    if (designation !== undefined && designation !== null && typeof designation !== 'string') {
+      return res.status(400).json({ error: 'Invalid designation format.' });
+    }
+    if (status !== undefined && status !== null && typeof status !== 'string') {
+      return res.status(400).json({ error: 'Invalid employee status.' });
+    }
 
     if (!cleanName || !cleanEmail || !cleanMobile || typeof password !== 'string' || !password) {
       return res.status(400).json({
@@ -80,7 +89,7 @@ router.post('/', requireAdmin, async (req, res) => {
         : 1;
 
     const activeEmployeeStatuses = await getStatusesByEntity('employee', { includeInactive: false });
-    const rawEmpStatus = String(status || '').trim();
+    const rawEmpStatus = cleanStatusRaw;
     const normalizedCreateStatus = slugifyStatusValue(
       rawEmpStatus || activeEmployeeStatuses[0]?.value || 'active'
     );
@@ -101,7 +110,7 @@ router.post('/', requireAdmin, async (req, res) => {
       mobileNumber: cleanMobile,
       password: hashedPassword,
       role: 'employee',
-      designation: String(designation || '').trim().slice(0, 100),
+      designation: cleanDesignation,
       status: normalizedCreateStatus,
     };
 
@@ -205,9 +214,9 @@ router.get('/', authenticate, async (req, res) => {
 
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
-    const employeeId = Number(req.params.id);
+    const employeeId = parsePositiveInt(req.params.id);
 
-    if (!Number.isInteger(employeeId)) {
+    if (!employeeId) {
       return res.status(400).json({
         error: 'Invalid employee ID.',
       });
@@ -241,31 +250,51 @@ router.delete('/:id', requireAdmin, async (req, res) => {
 
 router.put('/:id', requireAdmin, async (req, res) => {
   try {
-    const employeeId = Number(req.params.id);
-    const { name, email, mobileNumber, password, designation, status } = req.body;
+    const employeeId = parsePositiveInt(req.params.id);
+    const { name, email, mobileNumber, password, designation, status } = req.body || {};
 
-    if (!Number.isInteger(employeeId)) {
+    if (!employeeId) {
       return res.status(400).json({
         error: 'Invalid employee ID.',
       });
     }
 
-    if (!name?.trim() || !email?.trim() || !mobileNumber) {
+    const cleanName = typeof name === 'string' ? name.trim() : '';
+    const cleanEmail = typeof email === 'string' ? email.trim() : '';
+    const cleanMobile =
+      typeof mobileNumber === 'string' || typeof mobileNumber === 'number'
+        ? String(mobileNumber).trim()
+        : '';
+
+    if (!cleanName || !cleanEmail || !cleanMobile) {
       return res.status(400).json({
         error: 'Name, email and mobile number are required.',
       });
     }
 
-    if (!EMAIL_REGEX.test(email.trim()) || email.trim().length > 150) {
+    if (cleanName.length < 2 || cleanName.length > 100) {
+      return res.status(400).json({
+        error: 'Name must be between 2 and 100 characters.',
+      });
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 150) {
       return res.status(400).json({
         error: 'Please enter a valid email address.',
       });
     }
 
-    if (!/^\d{10}$/.test(String(mobileNumber))) {
+    if (!/^\d{10}$/.test(cleanMobile)) {
       return res.status(400).json({
         error: 'Mobile number must contain exactly 10 digits.',
       });
+    }
+
+    if (designation !== undefined && designation !== null && typeof designation !== 'string') {
+      return res.status(400).json({ error: 'Invalid designation format.' });
+    }
+    if (status !== undefined && status !== null && typeof status !== 'string') {
+      return res.status(400).json({ error: 'Invalid employee status.' });
     }
 
     const users = await getAllUsers();
@@ -284,7 +313,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
 
     const duplicateMobile = users.find(
       (user) =>
-        String(user.mobileNumber) === String(mobileNumber) &&
+        String(user.mobileNumber) === cleanMobile &&
         Number(user.id) !== employeeId
     );
 
@@ -304,12 +333,12 @@ router.put('/:id', requireAdmin, async (req, res) => {
     }
 
     const updates = {
-      name: name.trim(),
-      email: email.trim(),
-      mobileNumber: String(mobileNumber),
+      name: cleanName,
+      email: cleanEmail,
+      mobileNumber: cleanMobile,
       designation:
         designation !== undefined
-          ? String(designation).trim()
+          ? String(designation || '').trim().slice(0, 100)
           : (employee.designation || ''),
       status: nextUpdateStatus,
     };
@@ -374,10 +403,10 @@ router.put('/:id', requireAdmin, async (req, res) => {
 
 router.patch('/:id', requireAdmin, async (req, res) => {
   try {
-    const employeeId = Number(req.params.id);
-    const { status, designation, name, email } = req.body;
+    const employeeId = parsePositiveInt(req.params.id);
+    const { status, designation, name, email } = req.body || {};
 
-    if (!Number.isInteger(employeeId)) {
+    if (!employeeId) {
       return res.status(400).json({ error: 'Invalid employee ID.' });
     }
 
@@ -392,6 +421,9 @@ router.patch('/:id', requireAdmin, async (req, res) => {
 
     const updates = {};
     if (status !== undefined) {
+      if (typeof status !== 'string') {
+        return res.status(400).json({ error: 'Invalid employee status.' });
+      }
       const normalizedPatchStatus = slugifyStatusValue(status);
       if (!(await isValidEntityStatusValue('employee', normalizedPatchStatus, employee.status))) {
         return res.status(400).json({ error: 'Invalid employee status.' });
@@ -399,17 +431,28 @@ router.patch('/:id', requireAdmin, async (req, res) => {
       updates.status = normalizedPatchStatus;
     }
     if (designation !== undefined) {
-      updates.designation = String(designation).trim();
+      if (designation !== null && typeof designation !== 'string') {
+        return res.status(400).json({ error: 'Invalid designation format.' });
+      }
+      updates.designation = String(designation || '').trim().slice(0, 100);
     }
-    if (name !== undefined && name.trim()) {
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) {
+        return res.status(400).json({ error: 'Name must be between 2 and 100 characters.' });
+      }
       updates.name = name.trim();
     }
-    if (email !== undefined && email.trim()) {
-      const cleanEmail = email.trim();
-      if (!EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 150) {
+    if (email !== undefined) {
+      if (typeof email !== 'string') {
         return res.status(400).json({ error: 'Please enter a valid email address.' });
       }
-      updates.email = cleanEmail;
+      const cleanEmail = email.trim();
+      if (cleanEmail && (!EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 150)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      if (cleanEmail) {
+        updates.email = cleanEmail;
+      }
     }
 
     const updatedEmployee = await updateUser(employeeId, updates);

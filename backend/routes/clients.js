@@ -15,9 +15,13 @@ import {
 } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 import { dispatchEventNotification } from '../utils/eventNotificationService.js';
+import {
+  EMAIL_REGEX,
+  isSafeStringId,
+  cleanBoundedStringArray,
+} from '../utils/inputValidation.js';
 
 const router = express.Router();
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const AADHAAR_REGEX = /^\d{12}$/;
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -181,7 +185,7 @@ router.post('/bulk', authenticate, async (req, res) => {
     });
   } catch (error) {
     console.error('Bulk import clients error:', error);
-    return res.status(500).json({ error: error.message || 'Failed to import clients.' });
+    return res.status(500).json({ error: 'Failed to import clients.' });
   }
 });
 
@@ -210,30 +214,45 @@ router.post('/', authenticate, async (req, res) => {
       status = 'active',
     } = req.body;
 
-    const trimmedName = String(name || '').trim();
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
     if (!trimmedName || trimmedName.length > 150) {
       return res.status(400).json({ error: 'Client contact person name is required (max 150 chars).' });
     }
 
-    const trimmedCompany = String(companyName || '').trim();
+    const trimmedCompany = typeof companyName === 'string' ? companyName.trim() : '';
     if (!trimmedCompany || trimmedCompany.length > 150) {
       return res.status(400).json({ error: 'Company name is required (max 150 chars).' });
     }
 
-    const trimmedMobile = String(mobileNumber || '').trim();
+    const trimmedMobile =
+      typeof mobileNumber === 'string' || typeof mobileNumber === 'number'
+        ? String(mobileNumber).trim()
+        : '';
     const digitsMobile = trimmedMobile.replace(/\D/g, '');
     if (!trimmedMobile || digitsMobile.length < 7 || digitsMobile.length > 15) {
       return res.status(400).json({ error: 'Valid mobile number (7-15 digits) is required.' });
     }
 
-    const trimmedWhatsapp = String(whatsappNumber || '').trim();
+    const trimmedWhatsapp =
+      typeof whatsappNumber === 'string' || typeof whatsappNumber === 'number'
+        ? String(whatsappNumber).trim()
+        : '';
     if (trimmedWhatsapp && !/^\d{10}$/.test(trimmedWhatsapp)) {
       return res.status(400).json({ error: 'WhatsApp number must contain exactly 10 digits.' });
     }
 
-    const trimmedEmail = String(email || '').trim();
+    const trimmedEmail = typeof email === 'string' ? email.trim() : '';
     if (trimmedEmail && (!EMAIL_REGEX.test(trimmedEmail) || trimmedEmail.length > 150)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (website !== undefined && website !== null && typeof website !== 'string') {
+      return res.status(400).json({ error: 'Please enter a valid HTTP/HTTPS website URL.' });
+    }
+    if (address !== undefined && address !== null && typeof address !== 'string') {
+      return res.status(400).json({ error: 'Invalid address format.' });
+    }
+    if (cityState !== undefined && cityState !== null && typeof cityState !== 'string') {
+      return res.status(400).json({ error: 'Invalid state format.' });
     }
 
     const websiteCheck = sanitizeWebsiteUrl(website);
@@ -261,35 +280,16 @@ router.post('/', authenticate, async (req, res) => {
       return res.status(400).json({ error: kycCheck.error });
     }
 
-    const cleanedServices = Array.isArray(services)
-      ? Array.from(
-          new Set(
-            services
-              .map((s) => String(s || '').trim())
-              .filter(Boolean)
-          )
-        )
-      : [];
-
-    const cleanedFeatures = Array.isArray(features)
-      ? Array.from(
-          new Set(
-            features
-              .map((f) => String(f || '').trim())
-              .filter(Boolean)
-          )
-        )
-      : [];
-
-    const mergedAll = Array.from(
-      new Set([
+    const cleanedServices = cleanBoundedStringArray(services, { maxItems: 100, maxItemLength: 100 });
+    const cleanedFeatures = cleanBoundedStringArray(features, { maxItems: 100, maxItemLength: 100 });
+    const mergedAll = cleanBoundedStringArray(
+      [
         ...cleanedServices,
         ...cleanedFeatures,
-        ...(Array.isArray(servicesFeatures)
-          ? servicesFeatures.map((x) => String(x || '').trim())
-          : []),
-      ])
-    ).filter(Boolean);
+        ...(Array.isArray(servicesFeatures) ? servicesFeatures : []),
+      ],
+      { maxItems: 200, maxItemLength: 100 }
+    );
 
     const clients = await getAllClients();
     const nextNumber =
@@ -372,6 +372,9 @@ router.post('/', authenticate, async (req, res) => {
 // --------------------------------------------------
 const handleUpdateClient = async (req, res) => {
   try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid client ID.' });
+    }
     const existing = await findClientById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: 'Client not found.' });
@@ -395,28 +398,31 @@ const handleUpdateClient = async (req, res) => {
       features,
       servicesFeatures,
       status,
-    } = req.body;
+    } = req.body || {};
 
     const updates = {};
 
     if (name !== undefined) {
-      const trimmed = String(name || '').trim();
-      if (!trimmed) {
-        return res.status(400).json({ error: 'Client contact person name cannot be empty.' });
+      const trimmed = typeof name === 'string' ? name.trim() : '';
+      if (!trimmed || trimmed.length > 150) {
+        return res.status(400).json({ error: 'Client contact person name is required (max 150 chars).' });
       }
       updates.name = trimmed;
     }
 
     if (companyName !== undefined) {
-      const trimmed = String(companyName || '').trim();
-      if (!trimmed) {
-        return res.status(400).json({ error: 'Company name cannot be empty.' });
+      const trimmed = typeof companyName === 'string' ? companyName.trim() : '';
+      if (!trimmed || trimmed.length > 150) {
+        return res.status(400).json({ error: 'Company name is required (max 150 chars).' });
       }
       updates.companyName = trimmed;
     }
 
     if (mobileNumber !== undefined) {
-      const trimmed = String(mobileNumber || '').trim();
+      const trimmed =
+        typeof mobileNumber === 'string' || typeof mobileNumber === 'number'
+          ? String(mobileNumber).trim()
+          : '';
       const digits = trimmed.replace(/\D/g, '');
       if (!trimmed || digits.length < 7 || digits.length > 15) {
         return res.status(400).json({ error: 'Valid mobile number (7-15 digits) is required.' });
@@ -424,8 +430,16 @@ const handleUpdateClient = async (req, res) => {
       updates.mobileNumber = trimmed;
     }
 
-    if (address !== undefined) updates.address = String(address || '').trim().slice(0, 500);
+    if (address !== undefined) {
+      if (address !== null && typeof address !== 'string') {
+        return res.status(400).json({ error: 'Invalid address format.' });
+      }
+      updates.address = String(address || '').trim().slice(0, 500);
+    }
     if (website !== undefined) {
+      if (website !== null && typeof website !== 'string') {
+        return res.status(400).json({ error: 'Please enter a valid HTTP/HTTPS website URL.' });
+      }
       const websiteCheck = sanitizeWebsiteUrl(website);
       if (!websiteCheck.valid) {
         return res.status(400).json({ error: 'Please enter a valid HTTP/HTTPS website URL.' });
@@ -433,6 +447,9 @@ const handleUpdateClient = async (req, res) => {
       updates.website = websiteCheck.value;
     }
     if (email !== undefined) {
+      if (email !== null && typeof email !== 'string') {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
       const trimmedEmail = String(email || '').trim();
       if (trimmedEmail && (!EMAIL_REGEX.test(trimmedEmail) || trimmedEmail.length > 150)) {
         return res.status(400).json({ error: 'Please enter a valid email address.' });
@@ -440,13 +457,21 @@ const handleUpdateClient = async (req, res) => {
       updates.email = trimmedEmail;
     }
     if (whatsappNumber !== undefined) {
+      if (whatsappNumber !== null && typeof whatsappNumber !== 'string' && typeof whatsappNumber !== 'number') {
+        return res.status(400).json({ error: 'WhatsApp number must contain exactly 10 digits.' });
+      }
       const trimmedWhatsapp = String(whatsappNumber || '').trim();
       if (trimmedWhatsapp && !/^\d{10}$/.test(trimmedWhatsapp)) {
         return res.status(400).json({ error: 'WhatsApp number must contain exactly 10 digits.' });
       }
       updates.whatsappNumber = trimmedWhatsapp;
     }
-    if (cityState !== undefined) updates.cityState = String(cityState || '').trim().slice(0, 150);
+    if (cityState !== undefined) {
+      if (cityState !== null && typeof cityState !== 'string') {
+        return res.status(400).json({ error: 'Invalid state format.' });
+      }
+      updates.cityState = String(cityState || '').trim().slice(0, 150);
+    }
     if (monthlyRental !== undefined) {
       const parsedRental = Number(monthlyRental);
       if (
@@ -484,39 +509,24 @@ const handleUpdateClient = async (req, res) => {
     }
 
     if (services !== undefined) {
-      updates.services = Array.isArray(services)
-        ? Array.from(
-            new Set(
-              services
-                .map((s) => String(s || '').trim())
-                .filter(Boolean)
-            )
-          )
-        : [];
+      updates.services = cleanBoundedStringArray(services, { maxItems: 100, maxItemLength: 100 });
     }
 
     if (features !== undefined) {
-      updates.features = Array.isArray(features)
-        ? Array.from(
-            new Set(
-              features
-                .map((f) => String(f || '').trim())
-                .filter(Boolean)
-            )
-          )
-        : [];
+      updates.features = cleanBoundedStringArray(features, { maxItems: 100, maxItemLength: 100 });
     }
 
     const currentServices = updates.services !== undefined ? updates.services : (existing.services || []);
     const currentFeatures = updates.features !== undefined ? updates.features : (existing.features || []);
 
-    updates.servicesFeatures = Array.from(
-      new Set([
+    updates.servicesFeatures = cleanBoundedStringArray(
+      [
         ...currentServices,
         ...currentFeatures,
         ...(Array.isArray(servicesFeatures) ? servicesFeatures : []),
-      ])
-    ).filter(Boolean);
+      ],
+      { maxItems: 200, maxItemLength: 100 }
+    );
 
     const updated = await updateClient(req.params.id, updates);
 
@@ -538,6 +548,9 @@ router.patch('/:id', requireAdmin, handleUpdateClient);
 // --------------------------------------------------
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
+    if (!isSafeStringId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid client ID.' });
+    }
     const existing = await findClientById(req.params.id);
     if (!existing) {
       return res.status(404).json({ error: 'Client not found.' });

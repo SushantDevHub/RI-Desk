@@ -776,3 +776,46 @@ export function validateEmailNotificationFormat({ notificationSubject, notificat
   }
   return errors;
 }
+
+export function validateAdminProfileForm({ name, email, mobileNumber }) {
+  const errors = {};
+  const trimmedName = String(name ?? '').trim();
+  const trimmedEmail = String(email ?? '').trim();
+  const trimmedMobile = String(mobileNumber ?? '').trim();
+
+  if (!trimmedName) {
+    errors.name = 'Full name is required.';
+  } else if (trimmedName.length < 2 || trimmedName.length > 100) {
+    errors.name = 'Full name must be between 2 and 100 characters.';
+  }
+
+  if (!trimmedEmail) {
+    errors.email = 'Email address is required.';
+  } else if (trimmedEmail.length > 150) {
+    errors.email = 'Email address cannot exceed 150 characters.';
+  } else if (!EMAIL_REGEX.test(trimmedEmail)) {
+    errors.email = 'Please enter a valid email address.';
+  }
+
+  if (!trimmedMobile) {
+    errors.mobileNumber = 'Mobile number is required.';
+  } else if (!MOBILE_10_REGEX.test(trimmedMobile)) {
+    errors.mobileNumber = 'Enter a valid 10-digit mobile number.';
+  }
+
+  return errors;
+}
+
+export function validateSecurityPinInput(securityPin) {
+  const cleanPin = String(securityPin ?? '').trim();
+  if (!cleanPin) {
+    return 'Security PIN is required.';
+  }
+  if (!/^\d+$/.test(cleanPin)) {
+    return 'Security PIN must contain digits only.';
+  }
+  if (!/^\d{4,6}$/.test(cleanPin)) {
+    return 'Security PIN must be 4 to 6 numeric digits.';
+  }
+  return '';
+}

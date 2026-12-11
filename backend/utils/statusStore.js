@@ -173,7 +173,7 @@ export async function getEntityStatusLabel(entityType, value = '') {
  */
 export async function findStatusById(id) {
   const numericId = Number(id);
-  if (!Number.isFinite(numericId)) return null;
+  if (!Number.isInteger(numericId) || numericId <= 0) return null;
 
   const pool = getPool();
   if (pool) {

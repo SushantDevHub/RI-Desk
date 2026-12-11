@@ -1,5 +1,5 @@
 export default function AppLoader({
-  message = 'Loading RI-Desk...',
+  message = 'Loading...',
   compact = false,
 }) {
   return (

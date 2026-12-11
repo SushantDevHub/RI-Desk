@@ -116,7 +116,7 @@ function writeJsonSettings(settings) {
 export async function getEmailSettings() {
   const pool = getPool();
   if (pool) {
-    const [rows] = await pool.query(
+    const [rows] = await pool.execute(
       `SELECT id, enabled, provider, host, port, username, password, encryption,
               notificationSubject, notificationFormat, updatedBy, createdAt, updatedAt
        FROM email_settings WHERE id = ? LIMIT 1`,

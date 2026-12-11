@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPool } from '../config/db.js';
+import { parsePositiveInt } from './inputValidation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -131,25 +132,30 @@ export async function saveAllUsers(users) {
  * Finds user by mobile number using parameterized MySQL query.
  */
 export async function findUserByMobile(mobileNumber) {
+  if (typeof mobileNumber !== 'string' && typeof mobileNumber !== 'number') return null;
+  const cleanMobile = String(mobileNumber).trim();
+  if (!cleanMobile || cleanMobile.length > 32) return null;
+
   const pool = getPool();
   if (pool) {
     const [rows] = await pool.execute(
       'SELECT * FROM users WHERE mobileNumber = ? LIMIT 1',
-      [String(mobileNumber)]
+      [cleanMobile]
     );
     return rows.length > 0 ? mapUserRow(rows[0]) : null;
   }
 
   const users = await getAllUsers();
-  return users.find((user) => String(user.mobileNumber) === String(mobileNumber)) || null;
+  return users.find((user) => String(user.mobileNumber) === cleanMobile) || null;
 }
 
 /**
  * Finds user by email address (case-insensitive) using parameterized MySQL query.
  */
 export async function findUserByEmail(email) {
-  const norm = String(email || '').trim().toLowerCase();
-  if (!norm) return null;
+  if (typeof email !== 'string') return null;
+  const norm = email.trim().toLowerCase();
+  if (!norm || norm.length > 254) return null;
 
   const pool = getPool();
   if (pool) {
@@ -168,8 +174,8 @@ export async function findUserByEmail(email) {
  * Finds user by numeric ID using parameterized MySQL query.
  */
 export async function findUserById(id) {
-  const numId = Number(id);
-  if (!Number.isFinite(numId)) return null;
+  const numId = parsePositiveInt(id);
+  if (!numId) return null;
 
   const pool = getPool();
   if (pool) {
@@ -248,12 +254,13 @@ const USER_UPDATABLE_COLUMNS = new Set([
  * Updates user by ID via parameterized MySQL UPDATE.
  */
 export async function updateUser(id, updates) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id);
+  if (!numId) return null;
   const pool = getPool();
 
   if (pool) {
-    const entries = Object.entries(updates || {}).filter(([key]) =>
-      USER_UPDATABLE_COLUMNS.has(key)
+    const entries = Object.entries(updates || {}).filter(
+      ([key]) => USER_UPDATABLE_COLUMNS.has(key) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)
     );
     if (!entries.some(([key]) => key === 'updatedAt')) {
       entries.push(['updatedAt', new Date().toISOString()]);
@@ -305,7 +312,8 @@ export async function updateUser(id, updates) {
  * Deletes user by ID via parameterized MySQL DELETE.
  */
 export async function deleteUser(id) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id);
+  if (!numId) return null;
   const pool = getPool();
 
   if (pool) {

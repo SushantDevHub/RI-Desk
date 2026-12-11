@@ -258,27 +258,45 @@ export async function ensureTables(activePool = pool) {
   `);
 
   const clientExtraCols = [
-    { name: 'registrationDate', def: "VARCHAR(64) NOT NULL DEFAULT '' AFTER monthlyRental" },
-    { name: 'aadhaarNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER registrationDate" },
-    { name: 'panNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER aadhaarNumber" },
-    { name: 'gstNumber', def: "VARCHAR(32) NOT NULL DEFAULT '' AFTER panNumber" },
-  ];
-  for (const col of clientExtraCols) {
-    const [existingCols] = await activePool.query(
-      `SHOW COLUMNS FROM clients LIKE ?`,
-      [col.name]
-    );
-    if (!Array.isArray(existingCols) || existingCols.length === 0) {
-      await activePool.query(`ALTER TABLE clients ADD COLUMN \`${col.name}\` ${col.def}`);
-    }
+  { name: 'email', def: 'VARCHAR(255) NULL' },
+  { name: 'address', def: 'TEXT NULL' },
+  { name: 'provider', def: 'VARCHAR(100) NULL' },
+];
+ const allowedClientColumns = new Map(
+  clientExtraCols.map(col => [col.name, col.def])
+);
+
+for (const col of clientExtraCols) {
+  if (
+    !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(col.name) ||
+    allowedClientColumns.get(col.name) !== col.def
+  ) {
+    throw new Error('Invalid client column migration definition');
   }
+
+  const [existingCols] = await activePool.query(
+    'SHOW COLUMNS FROM clients LIKE ?',
+    [col.name]
+  );
+
+  if (existingCols.length === 0) {
+    await activePool.query(
+      `ALTER TABLE clients ADD COLUMN \`${col.name}\` ${col.def}`
+    );
+  }
+}
 
   const statusColMigrations = [
     { table: 'clients', defaultVal: 'active' },
     { table: 'tickets', defaultVal: 'open' },
     { table: 'users', defaultVal: 'active' },
   ];
+  const allowedMigrationTables = new Set(['clients', 'tickets', 'users']);
+  const allowedMigrationDefaults = new Set(['active', 'open']);
   for (const { table, defaultVal } of statusColMigrations) {
+    if (!allowedMigrationTables.has(table) || !allowedMigrationDefaults.has(defaultVal)) {
+      throw new Error('Invalid status migration definition');
+    }
     const [statusCols] = await activePool.query(`SHOW COLUMNS FROM \`${table}\` LIKE 'status'`);
     const colType = String(statusCols?.[0]?.Type || '').toLowerCase();
     if (colType.startsWith('enum(')) {
@@ -379,7 +397,11 @@ export async function ensureTables(activePool = pool) {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  const allowedCatalogTables = new Set(['master_services', 'master_features']);
   for (const catalogTable of ['master_services', 'master_features']) {
+    if (!allowedCatalogTables.has(catalogTable)) {
+      throw new Error('Invalid catalog table definition');
+    }
     await activePool.query(`
       CREATE TABLE IF NOT EXISTS \`${catalogTable}\` (
         id BIGINT PRIMARY KEY,

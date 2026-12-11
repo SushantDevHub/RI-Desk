@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPool } from '../config/db.js';
 import { getAllTickets, getAllTicketsSync } from './ticketStore.js';
+import { isSafeStringId } from './inputValidation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -468,11 +469,14 @@ export async function saveAllClients(items) {
 }
 
 export async function findClientById(id) {
+  if (!isSafeStringId(id)) return null;
+  const cleanId = id.trim();
+
   const pool = getPool();
   if (pool) {
     const [rows] = await pool.execute(
       'SELECT * FROM clients WHERE LOWER(id) = LOWER(?) LIMIT 1',
-      [String(id)]
+      [cleanId]
     );
     if (rows.length > 0) {
       return mapClientRow(rows[0]);
@@ -480,7 +484,7 @@ export async function findClientById(id) {
   }
 
   const items = await getAllClients();
-  return items.find((item) => String(item.id).toLowerCase() === String(id).toLowerCase()) || null;
+  return items.find((item) => String(item.id).toLowerCase() === cleanId.toLowerCase()) || null;
 }
 
 export async function addClient(item) {
@@ -523,6 +527,9 @@ const CLIENT_UPDATABLE_COLUMNS = new Set([
 ]);
 
 export async function updateClient(id, updates) {
+  if (!isSafeStringId(id)) return null;
+  const cleanId = id.trim();
+
   const stampedUpdates = {
     ...updates,
     updatedAt: new Date().toISOString(),
@@ -530,9 +537,13 @@ export async function updateClient(id, updates) {
 
   const pool = getPool();
   if (pool) {
-    const entries = Object.entries(stampedUpdates).filter(([key]) =>
-      CLIENT_UPDATABLE_COLUMNS.has(key)
+    const entries = Object.entries(stampedUpdates).filter(
+      ([key]) => CLIENT_UPDATABLE_COLUMNS.has(key) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)
     );
+    if (entries.length === 0) {
+      return await findClientById(cleanId);
+    }
+
     const setClauses = entries.map(([key]) => `\`${key}\` = ?`).join(', ');
     const values = entries.map(([key, val]) => {
       if (key === 'services' || key === 'features' || key === 'servicesFeatures' || key === 'tickets') {
@@ -549,22 +560,23 @@ export async function updateClient(id, updates) {
       }
       return val === undefined ? null : val;
     });
-    values.push(String(id));
+    values.push(cleanId);
 
     const [result] = await pool.execute(
       `UPDATE clients SET ${setClauses} WHERE LOWER(id) = LOWER(?)`,
       values
     );
     if (result.affectedRows > 0) {
-      const updated = await findClientById(id);
+      const updated = await findClientById(cleanId);
       await refreshClientsBackup(pool);
       return updated;
     }
+    return null;
   }
 
   const items = await getAllClients();
   const index = items.findIndex(
-    (item) => String(item.id).toLowerCase() === String(id).toLowerCase()
+    (item) => String(item.id).toLowerCase() === cleanId.toLowerCase()
   );
   if (index === -1) return null;
 
@@ -577,19 +589,23 @@ export async function updateClient(id, updates) {
 }
 
 export async function deleteClient(id) {
+  if (!isSafeStringId(id)) return null;
+  const cleanId = id.trim();
+
   const pool = getPool();
   if (pool) {
-    const existing = await findClientById(id);
+    const existing = await findClientById(cleanId);
     if (existing) {
-      await pool.execute('DELETE FROM clients WHERE LOWER(id) = LOWER(?)', [String(id)]);
+      await pool.execute('DELETE FROM clients WHERE LOWER(id) = LOWER(?)', [cleanId]);
       await refreshClientsBackup(pool);
       return existing;
     }
+    return null;
   }
 
   const items = await getAllClients();
   const index = items.findIndex(
-    (item) => String(item.id).toLowerCase() === String(id).toLowerCase()
+    (item) => String(item.id).toLowerCase() === cleanId.toLowerCase()
   );
   if (index === -1) return null;
 

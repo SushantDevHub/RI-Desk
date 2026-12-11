@@ -6,11 +6,11 @@ import {
   useNavigate,
   useLocation,
 } from 'react-router-dom';
-import LoginPage from './components/LoginPage.jsx';
+import LoginPage from './features/auth/LoginPage.jsx';
 import AppLoader from './components/AppLoader.jsx';
 
-const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'));
-const RaiseTicketPage = lazy(() => import('./modules/raise-ticket/RaiseTicketPage.jsx'));
+const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage.jsx'));
+const RaiseTicketPage = lazy(() => import('./features/raise-ticket/RaiseTicketPage.jsx'));
 
 import {
   loginUser,
@@ -18,9 +18,9 @@ import {
   setToken,
   clearToken,
   getToken,
-} from './api/authApi.js';
+} from './features/auth/authApi.js';
 import { API_BASE } from './config/api.js';
-import { preloadLoginBackgrounds } from './config/loginAssets.js';
+import { preloadLoginBackgrounds } from './features/auth/loginAssets.js';
 
 function getSafeRedirectTarget(from) {
   const pathname = typeof from?.pathname === 'string' ? from.pathname : '';
@@ -110,6 +110,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const locationRequestedRef = useRef(false);
+const [minimumLoaderTime, setMinimumLoaderTime] = useState(false);
 
   useEffect(() => {
     if (locationRequestedRef.current) return;
@@ -181,15 +182,22 @@ export default function App() {
 
     restoreSession();
   }, []);
+  useEffect(() => {
+  const timer = setTimeout(() => {
+    setMinimumLoaderTime(true);
+  }, 1500);
+
+  return () => clearTimeout(timer);
+}, []);
 
   function handleLogout() {
     clearToken();
     setUser(null);
   }
 
-  if (checkingSession) {
-    return <AppLoader message="Loading RI-Desk" />;
-  }
+  if (checkingSession || !minimumLoaderTime) {
+  return <AppLoader message="Loading RI-Desk" />;
+}
 
   return (
     <Suspense fallback={<AppLoader message="Loading RI-Desk" />}>
@@ -220,6 +228,7 @@ export default function App() {
               <DashboardPage
                 user={user}
                 onLogout={handleLogout}
+                onUserUpdate={(updated) => setUser((prev) => (prev ? { ...prev, ...updated } : updated))}
               />
             ) : (
               <Navigate to="/login" replace state={{ from: location }} />

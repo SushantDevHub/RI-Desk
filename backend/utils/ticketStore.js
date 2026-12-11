@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPool } from '../config/db.js';
+import { isSafeStringId } from './inputValidation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -309,14 +310,17 @@ export async function addTicket(ticketData) {
  * Finds ticket by ticket ID (e.g. TKT-1001) using parameterized MySQL SELECT.
  */
 export async function findTicketById(id) {
+  if (!isSafeStringId(id)) return null;
+  const cleanId = id.trim();
+
   const pool = getPool();
   if (pool) {
-    const [rows] = await pool.execute('SELECT * FROM tickets WHERE id = ? LIMIT 1', [String(id)]);
+    const [rows] = await pool.execute('SELECT * FROM tickets WHERE id = ? LIMIT 1', [cleanId]);
     return rows.length > 0 ? mapTicketRow(rows[0]) : null;
   }
 
   const tickets = await getAllTickets();
-  return tickets.find((ticket) => String(ticket.id) === String(id)) || null;
+  return tickets.find((ticket) => String(ticket.id) === cleanId) || null;
 }
 
 const TICKET_UPDATABLE_COLUMNS = new Set([
@@ -362,8 +366,9 @@ const TICKET_UPDATABLE_COLUMNS = new Set([
  * Updates a ticket by ticket ID via parameterized MySQL UPDATE.
  */
 export async function updateTicket(id, updates) {
+  if (!isSafeStringId(id)) return null;
   const pool = getPool();
-  const strId = String(id);
+  const strId = id.trim();
 
   if (pool) {
     const nextUpdates = { ...(updates || {}) };
@@ -383,8 +388,8 @@ export async function updateTicket(id, updates) {
       nextUpdates.isUnassigned = !hasId && !hasName;
     }
 
-    const entries = Object.entries(nextUpdates).filter(([key]) =>
-      TICKET_UPDATABLE_COLUMNS.has(key)
+    const entries = Object.entries(nextUpdates).filter(
+      ([key]) => TICKET_UPDATABLE_COLUMNS.has(key) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)
     );
     if (!entries.some(([key]) => key === 'updatedAt')) {
       entries.push(['updatedAt', new Date().toISOString()]);
@@ -413,7 +418,9 @@ export async function updateTicket(id, updates) {
         key === 'resolvedById' ||
         key === 'amount'
       ) {
-        return val !== undefined && val !== null && val !== '' ? Number(val) : null;
+        if (val === undefined || val === null || val === '') return null;
+        const num = Number(val);
+        return Number.isFinite(num) ? num : null;
       }
       if (key === 'priority') {
         return ['low', 'medium', 'high'].includes(String(val)) ? String(val) : 'medium';
@@ -454,8 +461,9 @@ export async function updateTicket(id, updates) {
  * Deletes a ticket by ticket ID via parameterized MySQL DELETE.
  */
 export async function deleteTicket(id) {
+  if (!isSafeStringId(id)) return null;
   const pool = getPool();
-  const strId = String(id);
+  const strId = id.trim();
 
   if (pool) {
     const existing = await findTicketById(strId);
