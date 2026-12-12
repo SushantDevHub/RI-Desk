@@ -323,17 +323,48 @@ function isTicketNew(createdAt, status) {
 
 function isTicketUnassigned(ticket) {
   if (!ticket) return true;
-  const hasValidId =
-    ticket.assignedToId !== null &&
-    ticket.assignedToId !== undefined &&
-    ticket.assignedToId !== '' &&
-    ticket.assignedToId !== 0;
+  const hasValidId = [ticket.assignedToId, ticket.assignedEmployeeId].some((id) => {
+    if (id === null || id === undefined) return false;
+    const normalizedId = String(id).trim().toLowerCase();
+    return normalizedId !== '' && normalizedId !== '0' && normalizedId !== 'unassigned';
+  });
   const hasValidName =
     Boolean(ticket.assignedTo) &&
     String(ticket.assignedTo).trim().toLowerCase() !== 'unassigned' &&
     String(ticket.assignedTo).trim() !== '';
 
   return !hasValidId && !hasValidName;
+}
+
+function isTicketAssignedToUser(ticket, user) {
+  const userId = String(user?.id ?? '').trim();
+  if (!userId || user?.role !== 'employee') return false;
+  return [ticket?.assignedToId, ticket?.assignedEmployeeId].some(
+    (id) => id !== null && id !== undefined && String(id).trim() === userId
+  );
+}
+
+function canManageTicket(ticket, user) {
+  if (user?.role === 'admin') return true;
+  const userId = String(user?.id ?? '').trim();
+  if (!userId || user?.role !== 'employee') return false;
+  return (
+    isTicketAssignedToUser(ticket, user) ||
+    (ticket?.createdById !== null &&
+      ticket?.createdById !== undefined &&
+      String(ticket.createdById).trim() === userId)
+  );
+}
+
+function canEditTicketFields(ticket, user) {
+  return user?.role === 'admin' || isTicketUnassigned(ticket) || canManageTicket(ticket, user);
+}
+
+function canUseTicketActions(ticket, user) {
+  return (
+    canManageTicket(ticket, user) ||
+    (user?.role === 'employee' && isTicketUnassigned(ticket))
+  );
 }
 
 /* ─────────────────────────────────────────────
@@ -1224,11 +1255,6 @@ export default function DashboardPage({
       return;
     }
 
-    if (ticket.status === 'resolved' && field === 'status' && !isAdmin) {
-      setNoticeMessage('⚠️ Only administrators can re-open or change the status of a resolved ticket.');
-      return;
-    }
-
     const oldValue = ticket[field];
     const willBeResolved = field === 'status' && value === 'resolved';
     const nowIso = new Date().toISOString();
@@ -1399,36 +1425,37 @@ export default function DashboardPage({
 
     setEditActionError('');
 
-    if (
-      editingTicket.originalStatus === 'resolved' &&
-      editingTicket.status !== 'resolved' &&
-      !isAdmin
-    ) {
-      setEditActionError(
-        'Only administrators can re-open or change the status of a resolved ticket.'
-      );
-      return;
-    }
-
-    const errs = validateTicketFields(editingTicket);
-    if (Object.keys(errs).length > 0) {
-      setEditFieldErrors(errs);
-      setEditActionError(firstErrorMessage(errs));
-      return;
+    const fieldsOnly = !isAdmin && isTicketUnassigned(editingTicket);
+    if (!fieldsOnly) {
+      const errs = validateTicketFields(editingTicket);
+      if (Object.keys(errs).length > 0) {
+        setEditFieldErrors(errs);
+        setEditActionError(firstErrorMessage(errs));
+        return;
+      }
     }
     setEditFieldErrors({});
 
     try {
       setSavingTicket(true);
-      const matchedEmployee = employees.find(
-        (e) => String(e.id) === String(editingTicket.assignedToId)
-      );
-
-      const payload = buildPayload(editingTicket);
+      const matchedEmployee = fieldsOnly
+        ? null
+        : employees.find((e) => String(e.id) === String(editingTicket.assignedToId));
+      const payload = fieldsOnly
+        ? {
+            category: editingTicket.category,
+            priority: editingTicket.priority,
+            status: editingTicket.status,
+          }
+        : buildPayload(editingTicket);
       const optimisticUpdate = {
-        ...editingTicket,
-        ...payload,
-        assignedTo: matchedEmployee ? matchedEmployee.name : null,
+        ...(fieldsOnly
+          ? payload
+          : {
+              ...editingTicket,
+              ...payload,
+              assignedTo: matchedEmployee ? matchedEmployee.name : null,
+            }),
       };
 
       setTickets((prev) =>
@@ -1438,7 +1465,7 @@ export default function DashboardPage({
       const response = await fetch(
         `${API_BASE}/tickets/${encodeURIComponent(editingTicket.id)}`,
         {
-          method: 'PUT',
+          method: fieldsOnly ? 'PATCH' : 'PUT',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${getToken()}`,
@@ -1735,6 +1762,7 @@ export default function DashboardPage({
                         return (
                           <select
                             className="ticket-row-badge-select"
+                            disabled={!canEditTicketFields(ticket, user)}
                             style={{
                               color: '#334155',
                               backgroundColor: '#ffffff',
@@ -1792,6 +1820,7 @@ export default function DashboardPage({
                     <div className="ticket-row-cell-wrap">
                       <select
                         className="ticket-row-badge-select"
+                        disabled={!canEditTicketFields(ticket, user)}
                         style={{
                           color: ticket.priority === 'high' ? '#dc2626' : '#334155',
                           backgroundColor: '#ffffff',
@@ -1816,7 +1845,7 @@ export default function DashboardPage({
                       {ticket.status === 'resolved' && !isAdmin ? (
                         <span
                           className="ticket-status-locked-badge"
-                          title="Resolved tickets can only be changed by an administrator."
+                          title="Only an administrator can change a resolved ticket's status."
                         >
                           <svg
                             width="11"
@@ -1855,6 +1884,7 @@ export default function DashboardPage({
                               className={`ticket-row-badge-select${
                                 isStatusResolved ? ' is-resolved' : ''
                               }`}
+                              disabled={!canEditTicketFields(ticket, user)}
                               style={{
                                 color: isStatusResolved ? '#047857' : '#334155',
                                 backgroundColor: isStatusResolved ? '#ecfdf5' : '#ffffff',
@@ -2008,24 +2038,36 @@ export default function DashboardPage({
                       </button>
 
                       {/* 2. Edit */}
-                      <button
-                        type="button"
-                        className="ticket-icon-button ticket-edit-icon"
-                        title="Edit ticket"
-                        aria-label={`Edit ticket ${ticket.id}`}
-                        onClick={() => openEditTicket(ticket)}
-                      >
-                        <TicketIcon type="edit" />
-                      </button>
+                      {canUseTicketActions(ticket, user) && (
+                        <button
+                          type="button"
+                          className="ticket-icon-button ticket-edit-icon"
+                          title="Edit ticket"
+                          aria-label={`Edit ticket ${ticket.id}`}
+                          onClick={() => openEditTicket(ticket)}
+                        >
+                          <TicketIcon type="edit" />
+                        </button>
+                      )}
 
                       {/* 3. Transfer (Employees only) */}
                       {!isAdmin && (
                         <button
                           type="button"
                           className="ticket-icon-button ticket-transfer-icon"
-                          title="Transfer To"
+                          disabled={!isTicketAssignedToUser(ticket, user)}
+                          title={
+                            isTicketAssignedToUser(ticket, user)
+                              ? 'Transfer ticket'
+                              : 'An administrator must assign this ticket before it can be transferred.'
+                          }
                           aria-label={`Transfer ticket ${ticket.id} to another employee`}
                           onClick={() => setTransferringTicket(ticket)}
+                          style={
+                            isTicketAssignedToUser(ticket, user)
+                              ? undefined
+                              : { opacity: 0.45, cursor: 'not-allowed' }
+                          }
                         >
                           <TicketIcon type="transfer" />
                         </button>
@@ -2055,15 +2097,17 @@ export default function DashboardPage({
                       )}
 
                       {/* 5. Delete (destructive action last) */}
-                      <button
-                        type="button"
-                        className="ticket-icon-button ticket-delete-icon"
-                        title="Delete ticket"
-                        aria-label={`Delete ticket ${ticket.id}`}
-                        onClick={() => openDeleteTicket(ticket)}
-                      >
-                        <TicketIcon type="delete" />
-                      </button>
+                      {canUseTicketActions(ticket, user) && (
+                        <button
+                          type="button"
+                          className="ticket-icon-button ticket-delete-icon"
+                          title="Delete ticket"
+                          aria-label={`Delete ticket ${ticket.id}`}
+                          onClick={() => openDeleteTicket(ticket)}
+                        >
+                          <TicketIcon type="delete" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -3717,7 +3761,11 @@ export default function DashboardPage({
                   </div>
                 )}
 
-                <TicketCommentsAndTrackingPanel ticketId={viewingTicket.id} />
+                <TicketCommentsAndTrackingPanel
+                  ticketId={viewingTicket.id}
+                  canManage={canManageTicket(viewingTicket, user)}
+                  isAdmin={isAdmin}
+                />
               </div>
             </div>
 
@@ -3788,9 +3836,9 @@ export default function DashboardPage({
                 idPrefix="db-edit"
                 values={editingTicket}
                 onChange={updateEditingTicket}
-                employees={employees}
-                isAdmin={isAdmin}
                 errors={editFieldErrors}
+                fieldsOnly={!isAdmin && isTicketUnassigned(editingTicket)}
+                isAdmin={isAdmin}
               />
 
               <div className="ticket-dialog-actions">

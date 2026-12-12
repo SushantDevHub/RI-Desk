@@ -125,13 +125,11 @@ async function readResponse(response) {
   return data;                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        
 }
 
-// Read the role from the JWT for UI display only.
-// The backend must still enforce admin permissions.
-function getCurrentRole() {
+function getCurrentUserClaims() {
   try {
     const token = getToken();
     const payload = token?.split('.')[1];
-    if (!payload) return '';
+    if (!payload) return {};
 
     const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
     const padded = normalized.padEnd(
@@ -139,10 +137,19 @@ function getCurrentRole() {
       '='
     );
 
-    return JSON.parse(atob(padded)).role || '';
+    return JSON.parse(atob(padded));
   } catch {
-    return '';
+    return {};
   }
+}
+
+// Used only to tailor controls; the backend enforces ticket permissions.
+function getCurrentRole() {
+  return getCurrentUserClaims().role || '';
+}
+
+function getCurrentUserId() {
+  return getCurrentUserClaims().id ?? '';
 }
 
 function formatStatus(status) {
@@ -332,20 +339,20 @@ export function TicketIcon({ type }) {
  * `onChange` - (field, value) => void, updates that same state
  * `idPrefix` - keeps element ids unique per dialog ("create" / "edit")
  *
- * Because both dialogs use this one component, the Assign To dropdown
- * can never be wired to the wrong state again.
+ * Both dialogs use the same component so their ticket fields stay consistent.
  */
 export function TicketFormFields({
   values,
   onChange,
-  employees,
   idPrefix,
-  isAdmin,
   errors = {},
   categories = null,
+  fieldsOnly = false,
+  isAdmin = false,
 }) {
   const id = (name) => `${idPrefix}-ticket-${name}`;
   const isEditMode = idPrefix === 'edit' || idPrefix === 'db-edit';
+  const fieldsOnlyMode = isEditMode && fieldsOnly;
   const { categoryNames: defaultCategoryNames } = useMasterCategories();
   const { ticketStatuses, getStatusLabel } = useMasterStatuses();
   const statusOptions =
@@ -362,7 +369,7 @@ export function TicketFormFields({
 
   return (
     <div className="ticket-form-grid">
-      <div className="ticket-form-field">
+      {!fieldsOnlyMode && <div className="ticket-form-field">
         <label htmlFor={id('client')}>Client Name *</label>
         <input
           id={id('client')}
@@ -378,9 +385,9 @@ export function TicketFormFields({
           required
         />
         {errors.client && <span className="ri-field-error">{errors.client}</span>}
-      </div>
+      </div>}
 
-      <div className="ticket-form-field">
+      {!fieldsOnlyMode && <div className="ticket-form-field">
         <label htmlFor={id('mobile')}>Mobile Number *</label>
         <input
           id={id('mobile')}
@@ -399,8 +406,8 @@ export function TicketFormFields({
           required
         />
         {errors.clientMobile && <span className="ri-field-error">{errors.clientMobile}</span>}
-      </div>
-      <div className={`ticket-form-field ${isEditMode ? 'ticket-form-full' : ''}`.trim()}>
+      </div>}
+      {!fieldsOnlyMode && <div className={`ticket-form-field ${isEditMode ? 'ticket-form-full' : ''}`.trim()}>
         <label htmlFor={id('email')}>Email</label>
         <input
           id={id('email')}
@@ -417,9 +424,9 @@ export function TicketFormFields({
           placeholder="Enter email address (optional)"
         />
         {errors.clientEmail && <span className="ri-field-error">{errors.clientEmail}</span>}
-      </div>
+      </div>}
 
-      {!isEditMode && (
+      {(!isEditMode || fieldsOnlyMode) && (
         <>
           <div className="ticket-form-field">
             <label htmlFor={id('category-select')}>Category *</label>
@@ -470,7 +477,12 @@ export function TicketFormFields({
               aria-invalid={Boolean(errors.status)}
               value={values.status}
               onChange={(e) => onChange('status', e.target.value)}
-              title="Select status"
+              disabled={fieldsOnlyMode && values.status === 'resolved' && !isAdmin}
+              title={
+                fieldsOnlyMode && values.status === 'resolved' && !isAdmin
+                  ? 'Only an administrator can change the status of a resolved ticket.'
+                  : 'Select status'
+              }
             >
               <option value="" disabled hidden>All Statuses</option>
               {statusOptions.map((opt) => (
@@ -480,28 +492,17 @@ export function TicketFormFields({
               ))}
             </select>
             {errors.status && <span className="ri-field-error">{errors.status}</span>}
+            {fieldsOnlyMode && values.status === 'resolved' && !isAdmin && (
+              <span className="ri-field-error">
+                Only an administrator can change a resolved ticket&apos;s status.
+              </span>
+            )}
           </div>
 
-          <div className="ticket-form-field">
-            <label htmlFor={id('assignedToId')}>Choose Employee</label>
-            <select
-              id={id('assignedToId')}
-              value={values.assignedToId || ''}
-              onChange={(e) => onChange('assignedToId', e.target.value)}
-            >
-              <option value="" disabled hidden>All Employees</option>
-              <option value="unassigned">Unassigned</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={String(employee.id)}>
-                  {employee.name} ({employee.mobileNumber})
-                </option>
-              ))}
-            </select>
-          </div>
         </>
       )}
 
-      <div className="ticket-form-field ticket-form-full">
+      {!fieldsOnlyMode && <div className="ticket-form-field ticket-form-full">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
           <label htmlFor={id('description')} style={{ margin: 0 }}>Description *</label>
           <span style={{ fontSize: '11.5px', color: (values.description || '').length >= 250 ? '#dc2626' : '#64748b', fontWeight: 600 }}>
@@ -520,7 +521,7 @@ export function TicketFormFields({
           required
         />
         {errors.description && <span className="ri-field-error">{errors.description}</span>}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -574,6 +575,7 @@ export default function TicketManagementPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const isAdmin = getCurrentRole() === 'admin';
+  const currentUserId = String(getCurrentUserId());
   const ticketsInFlightRef = useRef(false);
   const lastTicketsSnapshotRef = useRef('');
   const handledDeepLinkRef = useRef('');
@@ -590,6 +592,29 @@ export default function TicketManagementPage() {
         ch.close();
       }
     } catch {}
+  }
+
+  function canManageTicket(ticket) {
+    if (isAdmin) return true;
+    if (!currentUserId) return false;
+    return [ticket.assignedToId, ticket.assignedEmployeeId, ticket.createdById].some(
+      (id) => id !== null && id !== undefined && String(id).trim() === currentUserId
+    );
+  }
+
+  function canEditTicketFields(ticket) {
+    return isAdmin || isTicketUnassigned(ticket) || canManageTicket(ticket);
+  }
+
+  function canUseTicketActions(ticket) {
+    return canManageTicket(ticket) || (Boolean(currentUserId) && isTicketUnassigned(ticket));
+  }
+
+  function isAssignedToCurrentUser(ticket) {
+    if (!currentUserId) return false;
+    return [ticket.assignedToId, ticket.assignedEmployeeId].some(
+      (id) => id !== null && id !== undefined && String(id).trim() === currentUserId
+    );
   }
 
   /* ---------- Data loading ---------- */
@@ -966,31 +991,38 @@ export default function TicketManagementPage() {
 
     setActionError('');
 
-    if (editingTicket.originalStatus === 'resolved' && editingTicket.status !== 'resolved' && !isAdmin) {
-      setActionError('Only administrators can re-open or change the status of a resolved ticket.');
-      return;
-    }
-
-    const errs = validateTicketFields(editingTicket);
-    if (Object.keys(errs).length > 0) {
-      setEditFieldErrors(errs);
-      setActionError(firstErrorMessage(errs));
-      return;
+    const fieldsOnly = !isAdmin && isTicketUnassigned(editingTicket);
+    if (!fieldsOnly) {
+      const errs = validateTicketFields(editingTicket);
+      if (Object.keys(errs).length > 0) {
+        setEditFieldErrors(errs);
+        setActionError(firstErrorMessage(errs));
+        return;
+      }
     }
     setEditFieldErrors({});
 
     try {
       setSavingTicket(true);
 
-      const matchedEmployee = employees.find(
-        (e) => String(e.id) === String(editingTicket.assignedToId)
-      );
-      const optimisticUpdate = {
-        ...editingTicket,
-        assignedTo: matchedEmployee ? matchedEmployee.name : null,
-        assignedToId: matchedEmployee ? matchedEmployee.id : null,
-        updatedAt: new Date().toISOString(),
-      };
+      const matchedEmployee = fieldsOnly
+        ? null
+        : employees.find((e) => String(e.id) === String(editingTicket.assignedToId));
+      const payload = fieldsOnly
+        ? {
+            category: editingTicket.category,
+            priority: editingTicket.priority,
+            status: editingTicket.status,
+          }
+        : buildPayload(editingTicket);
+      const optimisticUpdate = fieldsOnly
+        ? { ...payload, updatedAt: new Date().toISOString() }
+        : {
+            ...editingTicket,
+            assignedTo: matchedEmployee ? matchedEmployee.name : null,
+            assignedToId: matchedEmployee ? matchedEmployee.id : null,
+            updatedAt: new Date().toISOString(),
+          };
       setTickets((prev) =>
         prev.map((t) => (t.id === editingTicket.id ? { ...t, ...optimisticUpdate } : t))
       );
@@ -998,9 +1030,9 @@ export default function TicketManagementPage() {
       const response = await fetch(
         `${API}/tickets/${encodeURIComponent(editingTicket.id)}`,
         {
-          method: 'PUT',
+          method: fieldsOnly ? 'PATCH' : 'PUT',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify(buildPayload(editingTicket)),
+          body: JSON.stringify(payload),
         }
       );
       const data = await readResponse(response);
@@ -1087,11 +1119,6 @@ export default function TicketManagementPage() {
       const nId = value ? String(value) : '';
       if (curId === nId) return;
     } else if (ticket[field] === value) {
-      return;
-    }
-
-    if (ticket.status === 'resolved' && field === 'status' && !isAdmin) {
-      setActionError('Only administrators can re-open or change the status of a resolved ticket.');
       return;
     }
 
@@ -1204,11 +1231,11 @@ export default function TicketManagementPage() {
 
   function isTicketUnassigned(ticket) {
     if (!ticket) return true;
-    const hasValidId =
-      ticket.assignedToId !== null &&
-      ticket.assignedToId !== undefined &&
-      ticket.assignedToId !== '' &&
-      ticket.assignedToId !== 0;
+    const hasValidId = [ticket.assignedToId, ticket.assignedEmployeeId].some((id) => {
+      if (id === null || id === undefined) return false;
+      const normalizedId = String(id).trim().toLowerCase();
+      return normalizedId !== '' && normalizedId !== '0' && normalizedId !== 'unassigned';
+    });
     const hasValidName =
       Boolean(ticket.assignedTo) &&
       String(ticket.assignedTo).trim().toLowerCase() !== 'unassigned' &&
@@ -1665,6 +1692,7 @@ export default function TicketManagementPage() {
                               return (
                                 <select
                                   className="ticket-row-badge-select"
+                                  disabled={!canEditTicketFields(ticket)}
                                   style={{
                                     color: '#334155',
                                     backgroundColor: '#ffffff',
@@ -1722,6 +1750,7 @@ export default function TicketManagementPage() {
                           <div className="ticket-row-cell-wrap">
                             <select
                               className="ticket-row-badge-select"
+                              disabled={!canEditTicketFields(ticket)}
                               style={{
                                 color: ticket.priority === 'high' ? '#dc2626' : '#334155',
                                 backgroundColor: '#ffffff',
@@ -1747,7 +1776,7 @@ export default function TicketManagementPage() {
                             {ticket.status === 'resolved' && !isAdmin ? (
                               <span
                                 className="ticket-status-locked-badge"
-                                title="Resolved tickets can only be changed by an administrator."
+                                title="Only an administrator can change a resolved ticket's status."
                               >
                                 <svg
                                   width="11"
@@ -1786,6 +1815,7 @@ export default function TicketManagementPage() {
                                     className={`ticket-row-badge-select${
                                       isStatusResolved ? ' is-resolved' : ''
                                     }`}
+                                    disabled={!canEditTicketFields(ticket)}
                                     style={{
                                       color: isStatusResolved ? '#047857' : '#334155',
                                       backgroundColor: isStatusResolved ? '#ecfdf5' : '#ffffff',
@@ -1943,24 +1973,36 @@ export default function TicketManagementPage() {
                             </button>
 
                             {/* 2. Edit */}
-                            <button
-                              type="button"
-                              className="ticket-icon-button ticket-edit-icon"
-                              title="Edit ticket"
-                              aria-label={`Edit ticket ${ticket.id}`}
-                              onClick={() => openEditTicket(ticket)}
-                            >
-                              <TicketIcon type="edit" />
-                            </button>
+                            {canUseTicketActions(ticket) && (
+                              <button
+                                type="button"
+                                className="ticket-icon-button ticket-edit-icon"
+                                title="Edit ticket"
+                                aria-label={`Edit ticket ${ticket.id}`}
+                                onClick={() => openEditTicket(ticket)}
+                              >
+                                <TicketIcon type="edit" />
+                              </button>
+                            )}
 
                             {/* 3. Transfer (Employees only) */}
                             {!isAdmin && (
                               <button
                                 type="button"
                                 className="ticket-icon-button ticket-transfer-icon"
-                                title="Transfer To"
+                                disabled={!isAssignedToCurrentUser(ticket)}
+                                title={
+                                  isAssignedToCurrentUser(ticket)
+                                    ? 'Transfer ticket'
+                                    : 'An administrator must assign this ticket before it can be transferred.'
+                                }
                                 aria-label={`Transfer ticket ${ticket.id} to another employee`}
                                 onClick={() => setTransferringTicket(ticket)}
+                                style={
+                                  isAssignedToCurrentUser(ticket)
+                                    ? undefined
+                                    : { opacity: 0.45, cursor: 'not-allowed' }
+                                }
                               >
                                 <TicketIcon type="transfer" />
                               </button>
@@ -1990,15 +2032,17 @@ export default function TicketManagementPage() {
                             )}
 
                             {/* 5. Delete (destructive action last) */}
-                            <button
-                              type="button"
-                              className="ticket-icon-button ticket-delete-icon"
-                              title="Delete ticket"
-                              aria-label={`Delete ticket ${ticket.id}`}
-                              onClick={() => openDeleteTicket(ticket)}
-                            >
-                              <TicketIcon type="delete" />
-                            </button>
+                            {canUseTicketActions(ticket) && (
+                              <button
+                                type="button"
+                                className="ticket-icon-button ticket-delete-icon"
+                                title="Delete ticket"
+                                aria-label={`Delete ticket ${ticket.id}`}
+                                onClick={() => openDeleteTicket(ticket)}
+                              >
+                                <TicketIcon type="delete" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2080,18 +2124,13 @@ export default function TicketManagementPage() {
                 idPrefix="create"
                 values={ticketForm}
                 onChange={updateTicketForm}
-                employees={employees}
-                isAdmin={isAdmin}
                 errors={createFieldErrors}
                 categories={masterCategoryNames}
               />
 
-              {employeeError && (
-                <p className="ticket-form-hint">
-                  Employee list unavailable. You can add the ticket without
-                  assigning an employee.
-                </p>
-              )}
+              <p className="ticket-form-hint">
+                New tickets start unassigned. An administrator can assign them afterward.
+              </p>
 
               <div className="ticket-dialog-actions">
                 <button
@@ -2153,10 +2192,10 @@ export default function TicketManagementPage() {
                 idPrefix="edit"
                 values={editingTicket}
                 onChange={updateEditingTicket}
-                employees={employees}
-                isAdmin={isAdmin}
                 errors={editFieldErrors}
                 categories={masterCategoryNames}
+                fieldsOnly={!isAdmin && isTicketUnassigned(editingTicket)}
+                isAdmin={isAdmin}
               />
 
               <div className="ticket-dialog-actions">
@@ -2480,7 +2519,11 @@ export default function TicketManagementPage() {
                   </div>
                 )}
 
-                <TicketCommentsAndTrackingPanel ticketId={viewingTicket.id} />
+                <TicketCommentsAndTrackingPanel
+                  ticketId={viewingTicket.id}
+                  canManage={canManageTicket(viewingTicket)}
+                  isAdmin={isAdmin}
+                />
               </div>
             </div>
 

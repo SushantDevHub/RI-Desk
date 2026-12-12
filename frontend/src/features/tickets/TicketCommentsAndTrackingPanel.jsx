@@ -15,7 +15,12 @@ function formatShortDate(iso) {
   });
 }
 
-export default function TicketCommentsAndTrackingPanel({ ticketId, onTicketActivity }) {
+export default function TicketCommentsAndTrackingPanel({
+  ticketId,
+  onTicketActivity,
+  canManage = true,
+  isAdmin = false,
+}) {
   const [comments, setComments] = useState([]);
   const [tracking, setTracking] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -275,51 +280,53 @@ export default function TicketCommentsAndTrackingPanel({ ticketId, onTicketActiv
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            {tracking?.status === 'active' && (
+          {canManage && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              {tracking?.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={handleRevokeLink}
+                  disabled={revoking || regenerating}
+                  style={{
+                    padding: '4px 10px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    borderRadius: '6px',
+                    border: '1px solid #fecaca',
+                    background: '#ffffff',
+                    color: '#b91c1c',
+                    cursor: revoking ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {revoking ? 'Revoking...' : 'Revoke Link'}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleRevokeLink}
+                onClick={handleRegenerateLink}
                 disabled={revoking || regenerating}
                 style={{
                   padding: '4px 10px',
                   fontSize: '12px',
                   fontWeight: 600,
                   borderRadius: '6px',
-                  border: '1px solid #fecaca',
+                  border: '1px solid #cbd5e1',
                   background: '#ffffff',
-                  color: '#b91c1c',
-                  cursor: revoking ? 'not-allowed' : 'pointer',
+                  color: '#1e293b',
+                  cursor: regenerating ? 'not-allowed' : 'pointer',
                 }}
               >
-                {revoking ? 'Revoking...' : 'Revoke Link'}
+                {regenerating
+                  ? 'Generating...'
+                  : tracking?.status === 'active'
+                  ? 'Regenerate Link'
+                  : 'Generate Link'}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handleRegenerateLink}
-              disabled={revoking || regenerating}
-              style={{
-                padding: '4px 10px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '6px',
-                border: '1px solid #cbd5e1',
-                background: '#ffffff',
-                color: '#1e293b',
-                cursor: regenerating ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {regenerating
-                ? 'Generating...'
-                : tracking?.status === 'active'
-                ? 'Regenerate Link'
-                : 'Generate Link'}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
 
-        {freshLinkInfo && (
+        {canManage && freshLinkInfo && (
           <div
             style={{
               marginTop: '10px',
@@ -469,68 +476,72 @@ export default function TicketCommentsAndTrackingPanel({ ticketId, onTicketActiv
           </div>
         )}
 
-        <form onSubmit={handlePostComment} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
-            <input
-              type="text"
-              maxLength={1000}
-              value={newComment}
-              onChange={(e) => setNewComment(e.target.value)}
-              placeholder={
-                isInternalNote
-                  ? 'Write a private internal note (staff only)...'
-                  : 'Write a reply visible to client on tracking link...'
-              }
-              disabled={posting}
-              style={{
-                flex: 1,
-                padding: '8px 10px',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                fontSize: '13px',
-                color: '#0f172a',
-                outline: 'none',
-              }}
-            />
-            <button
-              type="submit"
-              disabled={posting}
-              style={{
-                padding: '8px 14px',
-                borderRadius: '8px',
-                border: 'none',
-                background: isInternalNote ? '#b45309' : '#4f46e5',
-                color: '#ffffff',
-                fontSize: '12.5px',
-                fontWeight: 600,
-                cursor: posting ? 'not-allowed' : 'pointer',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {posting ? 'Saving...' : isInternalNote ? 'Save Note' : 'Add Comment'}
-            </button>
-          </div>
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '12px',
-              color: '#475569',
-              fontWeight: 600,
-              cursor: 'pointer',
-              userSelect: 'none',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={isInternalNote}
-              onChange={(e) => setIsInternalNote(e.target.checked)}
-              disabled={posting}
-            />
-            <span>Private Internal Note (hidden from client tracking URL)</span>
-          </label>
-        </form>
+        {canManage && (
+          <form onSubmit={handlePostComment} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+              <input
+                type="text"
+                maxLength={1000}
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                placeholder={
+                  isInternalNote
+                    ? 'Write a private internal note (staff only)...'
+                    : 'Write a reply visible to client on tracking link...'
+                }
+                disabled={posting}
+                style={{
+                  flex: 1,
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '13px',
+                  color: '#0f172a',
+                  outline: 'none',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={posting}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: isInternalNote ? '#b45309' : '#4f46e5',
+                  color: '#ffffff',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  cursor: posting ? 'not-allowed' : 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {posting ? 'Saving...' : isInternalNote ? 'Save Note' : 'Add Comment'}
+              </button>
+            </div>
+            {isAdmin && (
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12px',
+                  color: '#475569',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={isInternalNote}
+                  onChange={(e) => setIsInternalNote(e.target.checked)}
+                  disabled={posting}
+                />
+                <span>Private Internal Note (hidden from client tracking URL)</span>
+              </label>
+            )}
+          </form>
+        )}
       </div>
     </div>
   );

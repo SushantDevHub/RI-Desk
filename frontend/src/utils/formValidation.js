@@ -545,15 +545,10 @@ export function validateAnnouncementForm({ audience, content }) {
 export function validateTransferForm({
   transferToId,
   workLeftDescription,
-  ticketStatus,
   currentUserId,
 }) {
   const errors = {};
   const notes = String(workLeftDescription || '').trim();
-
-  if (ticketStatus === 'resolved') {
-    errors.form = 'Cannot transfer a resolved ticket.';
-  }
 
   if (!transferToId) {
     errors.transferToId = 'Please select an employee to transfer this ticket to.';

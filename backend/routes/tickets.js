@@ -14,6 +14,15 @@ import { getAllUsers } from '../utils/userStore.js';
 import { addNotification } from '../utils/notificationStore.js';
 import { isSafeScreenshotDataUrl } from '../modules/tickets/ticketValidation.js';
 import {
+  canAccessTicket,
+  canEmployeeChangeTicketStatus,
+  canEmployeeDeleteTicket,
+  canEmployeeEditTicketFields,
+  canViewTicket,
+  filterInternalNoteLogs,
+  isTicketAssignedToUser,
+} from '../modules/tickets/ticketAccess.js';
+import {
   isValidEntityStatusValue,
   getEntityStatusLabel,
   getStatusesByEntity,
@@ -295,6 +304,44 @@ function getOrSynthesizeLogs(ticket) {
   return logs;
 }
 
+function requireTicketAccess(ticket, user, res) {
+  if (canAccessTicket(ticket, user)) return true;
+  res.status(404).json({ error: 'Ticket not found.' });
+  return false;
+}
+
+function requireTicketUpdateAccess(ticket, user, updates, res) {
+  if (canAccessTicket(ticket, user) || canEmployeeEditTicketFields(ticket, user, updates)) {
+    return true;
+  }
+  res.status(404).json({ error: 'Ticket not found.' });
+  return false;
+}
+
+function requireTicketDeleteAccess(ticket, user, res) {
+  if (canAccessTicket(ticket, user) || canEmployeeDeleteTicket(ticket, user)) {
+    return true;
+  }
+  res.status(404).json({ error: 'Ticket not found.' });
+  return false;
+}
+
+function requireTicketView(ticket, user, res) {
+  if (canViewTicket(ticket, user)) return true;
+  res.status(404).json({ error: 'Ticket not found.' });
+  return false;
+}
+
+function getVisibleTicketLogs(ticket, user) {
+  const logs = getOrSynthesizeLogs(ticket);
+  return user?.role === 'admin' ? logs : filterInternalNoteLogs(logs);
+}
+
+function getVisibleTicket(ticket, user) {
+  if (user?.role === 'admin') return ticket;
+  return { ...ticket, logs: getVisibleTicketLogs(ticket, user) };
+}
+
 // --------------------------------------------------
 // GET /api/tickets
 // List tickets and statistics
@@ -324,7 +371,11 @@ router.get('/', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid assigned employee filter.' });
     }
 
-    const tickets = await getAllTickets();
+    const allTickets = await getAllTickets();
+    const tickets =
+      req.user.role === 'admin'
+        ? allTickets
+        : allTickets.filter((ticket) => canViewTicket(ticket, req.user));
 
     const openTickets = tickets.filter(
       (ticket) => ticket.status !== 'resolved'
@@ -357,7 +408,7 @@ router.get('/', authenticate, async (req, res) => {
       })
       .map((t) => ({
         ...t,
-        logs: getOrSynthesizeLogs(t),
+        logs: getVisibleTicketLogs(t, req.user),
       }))
       .sort((a, b) => {
       const timeA = new Date(a.createdAt || 0).getTime();
@@ -456,7 +507,6 @@ router.post('/', authenticate, async (req, res) => {
       email = '',
       category = 'recharge',
       status = 'open',
-      assignedToId,
     } = req.body;
 
     // Validate required fields
@@ -509,30 +559,16 @@ router.post('/', authenticate, async (req, res) => {
       });
     }
 
-    // Find the selected employee
-    let employee = null;
-
+    const requestedAssigneeId = req.body?.assignedToId;
     if (
-      assignedToId !== undefined &&
-      assignedToId !== null &&
-      String(assignedToId).trim() !== ''
+      requestedAssigneeId !== undefined &&
+      requestedAssigneeId !== null &&
+      String(requestedAssigneeId).trim() &&
+      String(requestedAssigneeId).trim().toLowerCase() !== 'unassigned'
     ) {
-      const parsedEmpId = parsePositiveInt(assignedToId);
-      if (!parsedEmpId) {
-        return res.status(400).json({ error: 'Selected employee was not found.' });
-      }
-      const allUsers = await getAllUsers();
-      employee = allUsers.find(
-        (user) =>
-          Number(user.id) === parsedEmpId &&
-          user.role === 'employee'
-      );
-
-      if (!employee) {
-        return res.status(400).json({
-          error: 'Selected employee was not found.',
-        });
-      }
+      return res.status(400).json({
+        error: 'New tickets must be created unassigned. An administrator can assign them afterward.',
+      });
     }
 
     // Generate the next ticket ID
@@ -547,9 +583,9 @@ router.post('/', authenticate, async (req, res) => {
           : max;
       }, 1000) + 1;
 
-    // Create the ticket with its employee assignment
-    const isAssigned = Boolean(employee);
-    const employeeName = employee ? employee.name : null;
+    // Authenticated ticket creation always starts unassigned.
+    const isAssigned = false;
+    const employeeName = null;
     const createdAt = new Date().toISOString();
 
     const initialLog = createLogEntry({
@@ -646,11 +682,10 @@ router.post('/', authenticate, async (req, res) => {
       createdBy: req.user.name || String(req.user.id),
       createdById: req.user.id,
 
-      // Save both the employee ID and employee name
-      assignedTo: employee ? employee.name : null,
-      assignedToId: employee ? employee.id : null,
-      assignedEmployeeId: employee ? employee.id : null,
-      isUnassigned: !Boolean(employee),
+      assignedTo: null,
+      assignedToId: null,
+      assignedEmployeeId: null,
+      isUnassigned: true,
 
       operator: (req.body.operator || req.body.providerName) ? String(req.body.operator || req.body.providerName).trim().slice(0, 150) : null,
       providerName: (req.body.providerName || req.body.operator) ? String(req.body.providerName || req.body.operator).trim().slice(0, 150) : null,
@@ -884,13 +919,9 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
     }
 
     const existing = await findTicketById(req.params.id);
-
-    if (!existing) {
+    if (!requireTicketAccess(existing, req.user, res)) return;
+    if (req.user.role !== 'admin' && !isTicketAssignedToUser(existing, req.user)) {
       return res.status(404).json({ error: 'Ticket not found.' });
-    }
-
-    if (existing.status === 'resolved') {
-      return res.status(400).json({ error: 'Cannot transfer a resolved ticket.' });
     }
 
     const oldEmployeeName = existing.assignedTo || null;
@@ -989,7 +1020,7 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
 
     return res.json({
       message: `Ticket successfully transferred to ${newEmployeeName}.`,
-      ticket: updated,
+      ticket: getVisibleTicket(updated, req.user),
       log: transferLog,
       notification: createdNotification,
     });
@@ -1039,12 +1070,7 @@ router.patch('/:id', authenticate, async (req, res) => {
     }
 
     const existing = await findTicketById(req.params.id);
-
-    if (!existing) {
-      return res.status(404).json({
-        error: 'Ticket not found.',
-      });
-    }
+    if (!requireTicketUpdateAccess(existing, req.user, req.body, res)) return;
 
     const {
       status,
@@ -1251,14 +1277,12 @@ router.patch('/:id', authenticate, async (req, res) => {
         });
       }
 
-      // Security constraint: Once a ticket is resolved, only admins can change its status
       if (
-        existing.status === 'resolved' &&
-        normalizedPatchStatus !== 'resolved' &&
-        req.user.role !== 'admin'
+        req.user.role !== 'admin' &&
+        !canEmployeeChangeTicketStatus(existing, req.user, normalizedPatchStatus)
       ) {
         return res.status(403).json({
-          error: 'Only administrators can re-open or change the status of a resolved ticket.',
+          error: 'Only administrators can change the status of a resolved ticket.',
         });
       }
 
@@ -1370,7 +1394,7 @@ router.patch('/:id', authenticate, async (req, res) => {
         changes.length > 0
           ? buildLogMessage(changes, 'Ticket Updated')
           : 'Ticket updated successfully.',
-      ticket: updated,
+      ticket: getVisibleTicket(updated, req.user),
       notification: createdNotification,
     });
   } catch (error) {
@@ -1391,6 +1415,8 @@ router.put('/:id', authenticate, async (req, res) => {
     if (!isSafeStringId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
+    const existing = await findTicketById(req.params.id);
+    if (!requireTicketAccess(existing, req.user, res)) return;
 
     const {
       subject, userType, client, customer, clientMobile, customerMobile,
@@ -1407,7 +1433,7 @@ router.put('/:id', authenticate, async (req, res) => {
     if (!['low', 'medium', 'high'].includes(priority)) {
       return res.status(400).json({ error: 'Invalid priority.' });
     }
-    const normalizedPutStatus = slugifyStatusValue(status || 'open');
+    const normalizedPutStatus = slugifyStatusValue(status || existing.status || 'open');
 
     const cleanedCategory = String(category || 'recharge').trim();
     if (!cleanedCategory) {
@@ -1434,12 +1460,17 @@ router.put('/:id', authenticate, async (req, res) => {
       }
     }
 
-    const existing = await findTicketById(req.params.id);
-    if (!existing) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
     if (!(await isValidEntityStatusValue('ticket', normalizedPutStatus, existing.status))) {
       return res.status(400).json({ error: 'Invalid status.' });
+    }
+
+    if (
+      req.user.role !== 'admin' &&
+      !canEmployeeChangeTicketStatus(existing, req.user, normalizedPutStatus)
+    ) {
+      return res.status(403).json({
+        error: 'Only administrators can change the status of a resolved ticket.',
+      });
     }
 
     const requestedAssigneeNorm = employee ? String(employee.id) : '';
@@ -1450,17 +1481,6 @@ router.put('/:id', authenticate, async (req, res) => {
     if (requestedAssigneeNorm !== existingAssigneeNorm && req.user.role !== 'admin') {
       return res.status(403).json({
         error: 'Only administrators can reassign tickets directly. Use Transfer to hand off tickets.',
-      });
-    }
-
-    // Security constraint: Once a ticket is resolved, only admins can change its status
-    if (
-      existing.status === 'resolved' &&
-      normalizedPutStatus !== 'resolved' &&
-      req.user.role !== 'admin'
-    ) {
-      return res.status(403).json({
-        error: 'Only administrators can re-open or change the status of a resolved ticket.',
       });
     }
 
@@ -1659,7 +1679,7 @@ router.put('/:id', authenticate, async (req, res) => {
         changes.length > 0
           ? buildLogMessage(changes, 'Ticket Updated')
           : 'Ticket updated successfully.',
-      ticket: updated,
+      ticket: getVisibleTicket(updated, req.user),
       notification: createdNotification,
     });
   } catch (error) {
@@ -1679,14 +1699,11 @@ router.get('/:id', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
     const ticket = await findTicketById(req.params.id);
-
-    if (!ticket) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
+    if (!requireTicketView(ticket, req.user, res)) return;
 
     const [logs, comments, tracking] = await Promise.all([
-      Promise.resolve(getOrSynthesizeLogs(ticket)),
-      getCommentsByTicketId(ticket.id),
+      Promise.resolve(getVisibleTicketLogs(ticket, req.user)),
+      getCommentsByTicketId(ticket.id, { includeInternal: req.user.role === 'admin' }),
       getTicketTrackingStatus(ticket.id),
     ]);
     return res.json({
@@ -1709,17 +1726,18 @@ router.get('/:id/logs', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
     const ticket = await findTicketById(req.params.id);
+    if (!requireTicketView(ticket, req.user, res)) return;
 
-    if (!ticket) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
-
-    const logs = getOrSynthesizeLogs(ticket);
+    const allLogs = getOrSynthesizeLogs(ticket);
 
     // If reconciled logs have added missing entries, persist to store
-    if (!ticket.logs || ticket.logs.length !== logs.length) {
-      await updateTicket(ticket.id, { logs });
+    if (!ticket.logs || ticket.logs.length !== allLogs.length) {
+      await updateTicket(ticket.id, { logs: allLogs });
     }
+    const logs =
+      req.user.role === 'admin'
+        ? allLogs
+        : filterInternalNoteLogs(allLogs);
 
     return res.json({
       ticketId: ticket.id,
@@ -1744,10 +1762,10 @@ router.get('/:id/comments', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
     const ticket = await findTicketById(req.params.id);
-    if (!ticket) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
-    const comments = await getCommentsByTicketId(ticket.id);
+    if (!requireTicketView(ticket, req.user, res)) return;
+    const comments = await getCommentsByTicketId(ticket.id, {
+      includeInternal: req.user.role === 'admin',
+    });
     return res.json({ ticketId: ticket.id, comments });
   } catch (error) {
     console.error('Get ticket comments error:', error);
@@ -1766,9 +1784,7 @@ router.post('/:id/comments', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
     const ticket = await findTicketById(req.params.id);
-    if (!ticket) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
+    if (!requireTicketAccess(ticket, req.user, res)) return;
 
     const rawBody =
       typeof req.body?.comment === 'string'
@@ -1786,7 +1802,13 @@ router.post('/:id/comments', authenticate, async (req, res) => {
 
     const authorRole = req.user?.role === 'admin' ? 'admin' : 'employee';
     const authorName = req.user?.name || (authorRole === 'admin' ? 'Admin' : 'Support Staff');
-    const isInternal = Boolean(req.body?.isInternal);
+    if (req.body?.isInternal !== undefined && typeof req.body.isInternal !== 'boolean') {
+      return res.status(400).json({ error: 'Internal comment flag must be a boolean.' });
+    }
+    const isInternal = req.body?.isInternal === true;
+    if (isInternal && authorRole !== 'admin') {
+      return res.status(403).json({ error: 'Only administrators can add internal notes.' });
+    }
 
     const comment = await addTicketComment({
       ticketId: ticket.id,
@@ -1842,9 +1864,7 @@ router.get('/:id/tracking', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
     const ticket = await findTicketById(req.params.id);
-    if (!ticket) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
+    if (!requireTicketView(ticket, req.user, res)) return;
     const tracking = await getTicketTrackingStatus(ticket.id);
     return res.json({ ticketId: ticket.id, tracking });
   } catch (error) {
@@ -1864,9 +1884,7 @@ router.post('/:id/tracking/revoke', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
     const ticket = await findTicketById(req.params.id);
-    if (!ticket) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
+    if (!requireTicketAccess(ticket, req.user, res)) return;
     const reason =
       typeof req.body?.reason === 'string' && req.body.reason.trim()
         ? req.body.reason.trim()
@@ -1897,9 +1915,7 @@ router.post('/:id/tracking/regenerate', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
     const ticket = await findTicketById(req.params.id);
-    if (!ticket) {
-      return res.status(404).json({ error: 'Ticket not found.' });
-    }
+    if (!requireTicketAccess(ticket, req.user, res)) return;
 
     const { secretCode, tokenRecord } = await issueTrackingToken(ticket.id, {
       createdBy: req.user?.name || 'Admin',
@@ -1941,6 +1957,9 @@ router.delete('/:id', authenticate, async (req, res) => {
     if (!isSafeStringId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
+    const existing = await findTicketById(req.params.id);
+    if (!requireTicketDeleteAccess(existing, req.user, res)) return;
+
     const deletedTicket = await deleteTicket(req.params.id);
 
     if (!deletedTicket) {
@@ -1956,7 +1975,7 @@ router.delete('/:id', authenticate, async (req, res) => {
 
     return res.json({
       message: 'Ticket deleted successfully.',
-      ticket: deletedTicket,
+      ticket: getVisibleTicket(deletedTicket, req.user),
     });
   } catch (error) {
     console.error('Delete ticket error:', error);
