@@ -31,6 +31,60 @@ test('monthly and yearly periods produce bounded ISO query ranges', () => {
   );
 });
 
+test('weekly periods use ISO Monday-to-Monday ranges and daily ticket counts', () => {
+  const range = parseClientAnalyticsPeriod({ period: 'weekly', week: '2024-W01' });
+  assert.deepEqual(range, {
+    period: 'weekly',
+    week: '2024-W01',
+    year: 2024,
+    monthsCovered: 1,
+    startAt: '2024-01-01T00:00:00.000Z',
+    endAt: '2024-01-08T00:00:00.000Z',
+  });
+
+  const report = buildClientAnalytics(
+    [],
+    [
+      {
+        id: 'T-1',
+        client: 'Acme',
+        clientMobile: '15551230001',
+        status: 'open',
+        createdAt: '2024-01-01T10:00:00.000Z',
+      },
+      {
+        id: 'T-2',
+        client: 'Acme',
+        clientMobile: '15551230001',
+        status: 'resolved',
+        createdAt: '2024-01-03T10:00:00.000Z',
+      },
+      {
+        id: 'T-3',
+        client: 'Acme',
+        clientMobile: '15551230001',
+        status: 'open',
+        createdAt: '2024-01-07T10:00:00.000Z',
+      },
+    ],
+    range
+  );
+
+  assert.deepEqual(
+    report.weeklyWaveChart.map(({ day, totalTickets }) => [day, totalTickets]),
+    [
+      ['Mon', 1],
+      ['Tue', 0],
+      ['Wed', 1],
+      ['Thu', 0],
+      ['Fri', 0],
+      ['Sat', 0],
+      ['Sun', 1],
+    ]
+  );
+  assert.equal(report.leaderboard[0].totalTickets, 3);
+});
+
 test('period validation rejects malformed or unsupported filters', () => {
   assert.throws(
     () => parseClientAnalyticsPeriod({ period: 'monthly', month: '2024-13' }),
@@ -38,6 +92,10 @@ test('period validation rejects malformed or unsupported filters', () => {
   );
   assert.throws(
     () => parseClientAnalyticsPeriod({ period: 'yearly', year: 'not-a-year' }),
+    { statusCode: 400 }
+  );
+  assert.throws(
+    () => parseClientAnalyticsPeriod({ period: 'weekly', week: '2021-W53' }),
     { statusCode: 400 }
   );
 });

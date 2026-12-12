@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
   Cell,
   Legend,
   Pie,
@@ -7,6 +10,8 @@ import {
   ResponsiveContainer,
   Sector,
   Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
 import { API_BASE } from '../../config/api.js';
 import { getToken } from '../auth/authApi.js';
@@ -31,6 +36,37 @@ function getCurrentMonth() {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+function getIsoWeek(value) {
+  const thursday = new Date(
+    Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate())
+  );
+  const day = thursday.getUTCDay() || 7;
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const weekNumber = Math.ceil(
+    (((thursday.getTime() - yearStart) / 86400000) + 1) / 7
+  );
+  return `${thursday.getUTCFullYear()}-W${String(weekNumber).padStart(2, '0')}`;
+}
+
+function getCurrentWeek() {
+  return getIsoWeek(new Date());
+}
+
+function formatWeekLabel(value) {
+  const match = /^(\d{4})-W(\d{2})$/.exec(String(value || ''));
+  if (!match) return String(value || '');
+
+  const year = Number(match[1]);
+  const weekNumber = Number(match[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const mondayOffset = (jan4.getUTCDay() + 6) % 7;
+  const start = new Date(Date.UTC(year, 0, 4 - mondayOffset + (weekNumber - 1) * 7));
+  const end = new Date(start.getTime() + 6 * 86400000);
+  const options = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+  return `${start.toLocaleDateString('en-IN', options)} – ${end.toLocaleDateString('en-IN', options)}`;
+}
+
 function formatDate(value) {
   if (!value) return '—';
   const date = new Date(value);
@@ -50,6 +86,16 @@ function getStatusClass(status) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
+}
+
+function WeeklyChartTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="client-analytics-weekly-tooltip">
+      <span>{label}</span>
+      <strong>{payload[0].value} tickets</strong>
+    </div>
+  );
 }
 
 function SelectablePieSector({ highlightedClientKey, midAngle, payload, ...sectorProps }) {
@@ -74,6 +120,7 @@ function SelectablePieSector({ highlightedClientKey, midAngle, payload, ...secto
 export default function ClientAnalyticsPage() {
   const [period, setPeriod] = useState('monthly');
   const [month, setMonth] = useState(getCurrentMonth);
+  const [week, setWeek] = useState(getCurrentWeek);
   const [year, setYear] = useState(String(new Date().getUTCFullYear()));
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -99,6 +146,7 @@ export default function ClientAnalyticsPage() {
       try {
         const query = new URLSearchParams({ period });
         if (period === 'monthly') query.set('month', month);
+        else if (period === 'weekly') query.set('week', week);
         else query.set('year', year);
 
         const response = await fetch(
@@ -127,7 +175,7 @@ export default function ClientAnalyticsPage() {
       active = false;
       controller.abort();
     };
-  }, [period, month, year]);
+  }, [period, month, week, year]);
 
   const selectedClientKey = selectedClient?.clientKey || '';
   useEffect(() => {
@@ -183,7 +231,9 @@ export default function ClientAnalyticsPage() {
           month: 'long',
           year: 'numeric',
         })
-      : year;
+      : period === 'weekly'
+        ? formatWeekLabel(week)
+        : year;
   const displayedPeriod = report?.period || period;
   const displayedPeriodLabel =
     report?.period === 'monthly' && report.month
@@ -191,7 +241,11 @@ export default function ClientAnalyticsPage() {
           month: 'long',
           year: 'numeric',
         })
-      : String(report?.year || periodLabel);
+      : report?.period === 'weekly' && report.week
+        ? formatWeekLabel(report.week)
+        : String(report?.year || periodLabel);
+  const weeklyTicketTotal =
+    report?.weeklyWaveChart?.reduce((total, day) => total + day.totalTickets, 0) || 0;
 
   function openClientHistory(client) {
     setHistory([]);
@@ -220,11 +274,22 @@ export default function ClientAnalyticsPage() {
               onChange={(event) => setPeriod(event.target.value)}
               aria-label="Analytics period"
             >
+              <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
               <option value="yearly">Yearly</option>
             </select>
           </label>
-          {period === 'monthly' ? (
+          {period === 'weekly' ? (
+            <label>
+              <span>Week</span>
+              <input
+                type="week"
+                value={week}
+                onChange={(event) => setWeek(event.target.value)}
+                aria-label="Analytics week"
+              />
+            </label>
+          ) : period === 'monthly' ? (
             <label>
               <span>Month</span>
               <input
@@ -271,73 +336,238 @@ export default function ClientAnalyticsPage() {
             </div>
           )}
 
-          <div className="client-analytics-overview">
-            <section className="client-analytics-card" aria-labelledby="client-analytics-leaderboard">
-              <div className="client-analytics-card-heading">
-                <div>
-                  <h2 id="client-analytics-leaderboard">Top 10 Clients</h2>
+          {displayedPeriod === 'weekly' ? (
+            <div className="client-analytics-weekly">
+              <section
+                className="client-analytics-card client-analytics-weekly-chart-card"
+                aria-labelledby="client-analytics-weekly-chart-title"
+              >
+                <div className="client-analytics-card-heading">
+                  <div>
+                    <h2 id="client-analytics-weekly-chart-title">Weekly Ticket Trend</h2>
+                    <p>Ticket volume · {displayedPeriodLabel}</p>
+                  </div>
+                  <div className="client-analytics-weekly-total">
+                    <strong>{weeklyTicketTotal.toLocaleString()}</strong>
+                    <span>tickets this week</span>
+                  </div>
                 </div>
-              </div>
-              {report.leaderboard.length ? (
-                <ol className="client-analytics-leaderboard">
-                  {report.leaderboard.map((client, index) => (
-                    <li
-                      key={client.clientKey}
-                      className={
-                        highlightedClientKey === client.clientKey ? 'is-highlighted' : ''
-                      }
-                    >
-                      <span className="client-analytics-rank">{index + 1}</span>
-                      <button
-                        type="button"
-                        className="client-analytics-client-link"
-                        onClick={() => openClientHistory(client)}
+                {report.weeklyWaveChart?.length ? (
+                  <div className="client-analytics-chart client-analytics-weekly-chart">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={report.weeklyWaveChart}
+                        margin={{ top: 12, right: 20, left: 0, bottom: 0 }}
                       >
-                        {client.name}
-                      </button>
-                      <strong>{client.totalTickets}</strong>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <div className="client-analytics-empty">
-                  No client tickets were created in this period.
-                </div>
-              )}
-            </section>
+                        <defs>
+                          <linearGradient id="weeklyTicketsFill" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#16a34a" stopOpacity={0.2} />
+                            <stop offset="100%" stopColor="#16a34a" stopOpacity={0.01} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid
+                          stroke="#edf1f4"
+                          strokeDasharray="3 3"
+                          vertical={false}
+                        />
+                        <XAxis
+                          dataKey="day"
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: '#8a929b', fontSize: 12 }}
+                        />
+                        <YAxis hide domain={[0, 'dataMax + 5']} />
+                        <Tooltip
+                          content={<WeeklyChartTooltip />}
+                          cursor={{ stroke: '#94a3a8', strokeDasharray: '4 4' }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="totalTickets"
+                          name="Tickets"
+                          stroke="#16a34a"
+                          strokeWidth={2.5}
+                          fill="url(#weeklyTicketsFill)"
+                          dot={false}
+                          activeDot={{
+                            r: 5,
+                            fill: '#16a34a',
+                            stroke: '#ffffff',
+                            strokeWidth: 2,
+                          }}
+                          isAnimationActive={!prefersReducedMotion}
+                          animationDuration={420}
+                          animationEasing="ease-out"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <div className="client-analytics-empty">
+                    Chart data will appear when tickets are available.
+                  </div>
+                )}
+              </section>
 
-            <section className="client-analytics-card" aria-labelledby="client-analytics-chart-title">
-              <div className="client-analytics-card-heading">
-                <div>
-                  <h2 id="client-analytics-chart-title">
-                    {displayedPeriod === 'monthly' ? 'Monthly Ticket Counts' : 'Yearly Ticket Share'}
-                  </h2>
-                  <p>
-                    {displayedPeriod === 'monthly'
-                      ? 'Top clients by ticket count · click a slice to highlight'
-                      : 'Click a slice to highlight a client in the selected year'}
-                  </p>
+              <section
+                className="client-analytics-card client-analytics-weekly-leaderboard"
+                aria-labelledby="client-analytics-weekly-top"
+              >
+                <div className="client-analytics-card-heading">
+                  <div>
+                    <h2 id="client-analytics-weekly-top">Top Clients</h2>
+                    <p>Top 10 by ticket count · {displayedPeriodLabel}</p>
+                  </div>
                 </div>
-              </div>
-              {displayedPeriod === 'monthly' ? (
-                report.monthlyBarChart.length ? (
-                  <div className="client-analytics-chart client-analytics-donut-chart">
+                {report.leaderboard.length ? (
+                  <ol className="client-analytics-leaderboard">
+                    {report.leaderboard.map((client, index) => (
+                      <li
+                        key={client.clientKey}
+                        className={
+                          highlightedClientKey === client.clientKey ? 'is-highlighted' : ''
+                        }
+                      >
+                        <span className="client-analytics-rank">{index + 1}</span>
+                        <button
+                          type="button"
+                          className="client-analytics-client-link"
+                          onClick={() => openClientHistory(client)}
+                        >
+                          {client.name}
+                        </button>
+                        <strong>{client.totalTickets}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <div className="client-analytics-empty">
+                    No client tickets were created in this week.
+                  </div>
+                )}
+              </section>
+            </div>
+          ) : (
+            <div className="client-analytics-overview">
+              <section
+                className="client-analytics-card"
+                aria-labelledby="client-analytics-leaderboard"
+              >
+                <div className="client-analytics-card-heading">
+                  <div>
+                    <h2 id="client-analytics-leaderboard">Top 10 Clients</h2>
+                  </div>
+                </div>
+                {report.leaderboard.length ? (
+                  <ol className="client-analytics-leaderboard">
+                    {report.leaderboard.map((client, index) => (
+                      <li
+                        key={client.clientKey}
+                        className={
+                          highlightedClientKey === client.clientKey ? 'is-highlighted' : ''
+                        }
+                      >
+                        <span className="client-analytics-rank">{index + 1}</span>
+                        <button
+                          type="button"
+                          className="client-analytics-client-link"
+                          onClick={() => openClientHistory(client)}
+                        >
+                          {client.name}
+                        </button>
+                        <strong>{client.totalTickets}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <div className="client-analytics-empty">
+                    No client tickets were created in this period.
+                  </div>
+                )}
+              </section>
+
+              <section
+                className="client-analytics-card"
+                aria-labelledby="client-analytics-chart-title"
+              >
+                <div className="client-analytics-card-heading">
+                  <div>
+                    <h2 id="client-analytics-chart-title">
+                      {displayedPeriod === 'monthly'
+                        ? 'Monthly Ticket Counts'
+                        : 'Yearly Ticket Share'}
+                    </h2>
+                    <p>
+                      {displayedPeriod === 'monthly'
+                        ? 'Top clients by ticket count · click a slice to highlight'
+                        : 'Click a slice to highlight a client in the selected year'}
+                    </p>
+                  </div>
+                </div>
+                {displayedPeriod === 'monthly' ? (
+                  report.monthlyBarChart.length ? (
+                    <div className="client-analytics-chart client-analytics-donut-chart">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart accessibilityLayer={false}>
+                          <Pie
+                            data={report.monthlyBarChart}
+                            dataKey="totalTickets"
+                            nameKey="name"
+                            onClick={highlightClientFromChart}
+                            shape={
+                              <SelectablePieSector
+                                highlightedClientKey={highlightedClientKey}
+                              />
+                            }
+                            innerRadius="55%"
+                            outerRadius="78%"
+                            paddingAngle={2}
+                            isAnimationActive={!prefersReducedMotion}
+                            animationDuration={420}
+                            animationEasing="ease-out"
+                          >
+                            {report.monthlyBarChart.map((client, index) => (
+                              <Cell
+                                key={client.clientKey}
+                                fill={CHART_COLORS[index % CHART_COLORS.length]}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip formatter={(value) => [value, 'Tickets']} />
+                          <Legend
+                            layout="vertical"
+                            align="right"
+                            verticalAlign="middle"
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <div className="client-analytics-empty">
+                      Chart data will appear when tickets are available.
+                    </div>
+                  )
+                ) : report.leaderboard.length ? (
+                  <div className="client-analytics-chart">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart accessibilityLayer={false}>
                         <Pie
-                          data={report.monthlyBarChart}
+                          data={report.leaderboard}
                           dataKey="totalTickets"
                           nameKey="name"
                           onClick={highlightClientFromChart}
-                          shape={<SelectablePieSector highlightedClientKey={highlightedClientKey} />}
-                          innerRadius="55%"
+                          shape={
+                            <SelectablePieSector
+                              highlightedClientKey={highlightedClientKey}
+                            />
+                          }
                           outerRadius="78%"
-                          paddingAngle={2}
+                          paddingAngle={1}
                           isAnimationActive={!prefersReducedMotion}
                           animationDuration={420}
                           animationEasing="ease-out"
                         >
-                          {report.monthlyBarChart.map((client, index) => (
+                          {report.leaderboard.map((client, index) => (
                             <Cell
                               key={client.clientKey}
                               fill={CHART_COLORS[index % CHART_COLORS.length]}
@@ -357,102 +587,68 @@ export default function ClientAnalyticsPage() {
                   <div className="client-analytics-empty">
                     Chart data will appear when tickets are available.
                   </div>
-                )
-              ) : report.leaderboard.length ? (
-                <div className="client-analytics-chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart accessibilityLayer={false}>
-                      <Pie
-                        data={report.leaderboard}
-                        dataKey="totalTickets"
-                        nameKey="name"
-                        onClick={highlightClientFromChart}
-                        shape={<SelectablePieSector highlightedClientKey={highlightedClientKey} />}
-                        outerRadius="78%"
-                        paddingAngle={1}
-                        isAnimationActive={!prefersReducedMotion}
-                        animationDuration={420}
-                        animationEasing="ease-out"
-                      >
-                        {report.leaderboard.map((client, index) => (
-                          <Cell
-                            key={client.clientKey}
-                            fill={CHART_COLORS[index % CHART_COLORS.length]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip formatter={(value) => [value, 'Tickets']} />
-                      <Legend
-                        layout="vertical"
-                        align="right"
-                        verticalAlign="middle"
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                )}
+              </section>
+            </div>
+          )}
+
+          {displayedPeriod !== 'weekly' && (
+            <section className="client-analytics-card client-analytics-table-card">
+              <div className="client-analytics-card-heading">
+                <div>
+                  <h2>Client-wise Ticket Details</h2>
+                </div>
+                <span className="client-analytics-record-count">
+                  {report.clients.length} client{report.clients.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              {report.clients.length ? (
+                <div className="client-analytics-table-wrap">
+                  <table className="client-analytics-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Mobile</th>
+                        <th scope="col">Total Tickets</th>
+                        <th scope="col">Open Tickets</th>
+                        <th scope="col">Resolved Tickets</th>
+                        <th scope="col">Average Tickets Per Month</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.clients.map((client) => (
+                        <tr
+                          key={client.clientKey}
+                          className={
+                            highlightedClientKey === client.clientKey ? 'is-highlighted' : ''
+                          }
+                        >
+                          <td>
+                            <button
+                              type="button"
+                              className="client-analytics-client-link"
+                              onClick={() => openClientHistory(client)}
+                            >
+                              {client.name}
+                            </button>
+                          </td>
+                          <td>{client.mobile || '—'}</td>
+                          <td>{client.totalTickets}</td>
+                          <td>{client.openTickets}</td>
+                          <td>{client.resolvedTickets}</td>
+                          <td>{client.averageTicketsPerMonth.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 <div className="client-analytics-empty">
-                  Chart data will appear when tickets are available.
+                  No client ticket activity was found for this period.
                 </div>
               )}
             </section>
-          </div>
-
-          <section className="client-analytics-card client-analytics-table-card">
-            <div className="client-analytics-card-heading">
-              <div>
-                <h2>Client-wise Ticket Details</h2>
-              </div>
-              <span className="client-analytics-record-count">
-                {report.clients.length} client{report.clients.length === 1 ? '' : 's'}
-              </span>
-            </div>
-            {report.clients.length ? (
-              <div className="client-analytics-table-wrap">
-                <table className="client-analytics-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Name</th>
-                      <th scope="col">Mobile</th>
-                      <th scope="col">Total Tickets</th>
-                      <th scope="col">Open Tickets</th>
-                      <th scope="col">Resolved Tickets</th>
-                      <th scope="col">Average Tickets Per Month</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.clients.map((client) => (
-                      <tr
-                        key={client.clientKey}
-                        className={
-                          highlightedClientKey === client.clientKey ? 'is-highlighted' : ''
-                        }
-                      >
-                        <td>
-                          <button
-                            type="button"
-                            className="client-analytics-client-link"
-                            onClick={() => openClientHistory(client)}
-                          >
-                            {client.name}
-                          </button>
-                        </td>
-                        <td>{client.mobile || '—'}</td>
-                        <td>{client.totalTickets}</td>
-                        <td>{client.openTickets}</td>
-                        <td>{client.resolvedTickets}</td>
-                        <td>{client.averageTicketsPerMonth.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="client-analytics-empty">
-                No client ticket activity was found for this period.
-              </div>
-            )}
-          </section>
+          )}
         </>
       ) : null}
 

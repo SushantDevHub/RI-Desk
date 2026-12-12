@@ -1,7 +1,7 @@
 .client-analytics-page {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
   color: #0f172a;
   animation: client-analytics-enter 220ms ease-out both;
@@ -25,9 +25,10 @@
 
 .client-analytics-header h1 {
   margin: 0;
-  color: #0f172a;
-  font-size: 21px;
+  color: #1d4ed8;
+  font-size: 24px;
   font-weight: 700;
+  letter-spacing: -0.025em;
 }
 
 .client-analytics-header p,
@@ -39,6 +40,8 @@
 }
 
 .client-analytics-filters {
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 10px;
 }
 
@@ -111,18 +114,89 @@
 
 .client-analytics-overview {
   display: grid;
-  grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.5fr);
-  gap: 14px;
+  grid-template-columns: minmax(260px, 0.82fr) minmax(0, 1.55fr);
+  gap: 16px;
   animation: client-analytics-enter 240ms ease-out both;
+}
+
+.client-analytics-weekly {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  animation: client-analytics-enter 240ms ease-out both;
+}
+
+.client-analytics-weekly-chart {
+  height: 360px;
+}
+
+.client-analytics-weekly-chart-card > .client-analytics-card-heading {
+  align-items: flex-start;
+}
+
+.client-analytics-weekly-total {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.client-analytics-weekly-total strong {
+  color: #15803d;
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.client-analytics-weekly-total span {
+  color: #7b8490;
+  font-size: 11px;
+}
+
+.client-analytics-weekly-tooltip {
+  display: grid;
+  gap: 4px;
+  min-width: 112px;
+  padding: 10px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.12);
+}
+
+.client-analytics-weekly-tooltip span {
+  color: #7b8490;
+  font-size: 11px;
+}
+
+.client-analytics-weekly-tooltip strong {
+  color: #17212b;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.client-analytics-weekly-leaderboard .client-analytics-leaderboard {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+  padding: 8px 18px 12px;
+}
+
+.client-analytics-weekly-leaderboard .client-analytics-leaderboard li {
+  min-width: 0;
 }
 
 .client-analytics-card {
   min-width: 0;
   overflow: hidden;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 11px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  border: 1px solid #e5eaf2;
+  border-radius: 14px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.045);
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
@@ -136,8 +210,8 @@
 .client-analytics-card-heading {
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid #e2e8f0;
+  padding: 15px 18px;
+  border-bottom: 1px solid #edf0f5;
 }
 
 .client-analytics-card-heading h2,
@@ -166,7 +240,7 @@
   grid-template-columns: 28px minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
-  min-height: 38px;
+  min-height: 42px;
   border-bottom: 1px solid #f1f5f9;
   transition: background-color 180ms ease, box-shadow 180ms ease;
 }
@@ -199,11 +273,11 @@
   max-width: 100%;
   overflow: hidden;
   padding: 3px 0;
-  color: #3730a3;
+  color: #0f172a;
   background: transparent;
   border: 0;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   text-align: left;
   text-overflow: ellipsis;
@@ -213,16 +287,24 @@
 }
 
 .client-analytics-client-link:hover {
-  color: #4f46e5;
+  color: #3730a3;
   text-decoration: underline;
   text-underline-offset: 2px;
   transform: translateX(2px);
+}
+
+.client-analytics-client-link:focus-visible,
+.client-analytics-modal-close:focus-visible,
+.client-analytics-secondary-button:focus-visible {
+  outline: 3px solid rgba(79, 70, 229, 0.3);
+  outline-offset: 2px;
 }
 
 .client-analytics-leaderboard li > strong {
   color: #0f172a;
   font-size: 13px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .client-analytics-chart {
@@ -276,6 +358,7 @@
 }
 
 .client-analytics-table {
+  min-width: 760px;
   width: 100%;
   border-collapse: collapse;
   text-align: left;
@@ -283,19 +366,30 @@
 
 .client-analytics-table th,
 .client-analytics-table td {
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-bottom: 1px solid #f1f5f9;
-  font-size: 12px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 
 .client-analytics-table th {
-  color: #64748b;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #cbd5e1;
+  color: #0f172a;
   background: #f8fafc;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+
+.client-analytics-table-card .client-analytics-card-heading h2 {
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 800;
 }
 
 .client-analytics-table tbody tr:hover {
@@ -392,8 +486,14 @@
 }
 
 .client-analytics-history-list {
+  min-height: 0;
+  flex: 1 1 auto;
   overflow-y: auto;
   padding: 4px 16px;
+}
+
+.client-analytics-history-modal > .client-analytics-alert {
+  margin: 12px 16px 0;
 }
 
 .client-analytics-history-item {
@@ -536,6 +636,10 @@
   .client-analytics-overview {
     grid-template-columns: 1fr;
   }
+
+  .client-analytics-weekly-chart {
+    height: 340px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -558,13 +662,19 @@
 }
 
 @media (max-width: 640px) {
+  .client-analytics-page {
+    gap: 13px;
+  }
+
   .client-analytics-header {
     align-items: flex-start;
     flex-direction: column;
+    gap: 12px;
   }
 
   .client-analytics-filters {
     width: 100%;
+    justify-content: stretch;
   }
 
   .client-analytics-filters label {
@@ -580,6 +690,24 @@
     height: 300px;
   }
 
+  .client-analytics-weekly-chart {
+    height: 280px;
+  }
+
+  .client-analytics-weekly-total strong {
+    font-size: 21px;
+  }
+
+  .client-analytics-weekly-leaderboard .client-analytics-leaderboard {
+    grid-template-columns: 1fr;
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .client-analytics-card-heading {
+    padding: 13px 14px;
+  }
+
   .client-analytics-history-item {
     align-items: flex-start;
     flex-direction: column;
@@ -592,5 +720,18 @@
 
   .client-analytics-modal-overlay {
     padding: 10px;
+  }
+
+  .client-analytics-history-modal {
+    max-height: 90dvh;
+  }
+
+  .client-analytics-history-header {
+    padding: 14px;
+  }
+
+  .client-analytics-history-list {
+    padding-right: 14px;
+    padding-left: 14px;
   }
 }

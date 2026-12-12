@@ -492,7 +492,7 @@ router.get('/admin-contact', authenticate, async (req, res) => {
 // Create a ticket
 // --------------------------------------------------
 
-router.post('/', authenticate, async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   try {
     const {
       subject,
