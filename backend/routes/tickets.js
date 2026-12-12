@@ -30,6 +30,7 @@ import {
 } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 import { EMAIL_REGEX, isSafeStringId, parsePositiveInt } from '../utils/inputValidation.js';
+import { dispatchEventNotification } from '../utils/eventNotificationService.js';
 import {
   getCommentsByTicketId,
   addTicketComment,
@@ -1931,15 +1932,51 @@ router.post('/:id/tracking/regenerate', authenticate, async (req, res) => {
         ? originHeader
         : 'http://localhost:5173';
     const trackingPath = `/track-ticket/${secretCode}`;
+    const trackingUrl = `${baseUrl}${trackingPath}`;
+    const recipientEmail = String(
+      ticket.clientEmail || ticket.customerEmail || ticket.email || ''
+    ).trim();
+    const recipientName = String(ticket.client || ticket.customer || ticket.createdBy || 'Client').trim();
+    let emailDelivery;
+
+    try {
+      const notification = await dispatchEventNotification({
+        eventKey: 'ticket_tracking_link_regenerated',
+        recipient: {
+          name: recipientName,
+          email: recipientEmail,
+        },
+        data: {
+          name: recipientName,
+          email: recipientEmail,
+          ticketId: ticket.id,
+          subject: ticket.subject || '',
+          trackingUrl,
+        },
+        triggeredBy: req.user?.name || 'Admin',
+        channels: ['email'],
+      });
+      emailDelivery = notification.results?.email || {
+        status: 'failed',
+        error: notification.error || 'Email delivery status is unavailable.',
+      };
+    } catch (emailError) {
+      console.error('Tracking link email dispatch error:', emailError);
+      emailDelivery = {
+        status: 'failed',
+        error: 'The link was generated, but the client email could not be sent.',
+      };
+    }
 
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({
       message: 'New tracking link generated successfully.',
       secretCode,
       trackingPath,
-      trackingUrl: `${baseUrl}${trackingPath}`,
+      trackingUrl,
       trackingExpiresAt: tokenRecord.expiresAt,
       tracking,
+      emailDelivery,
     });
   } catch (error) {
     console.error('Regenerate ticket tracking error:', error);

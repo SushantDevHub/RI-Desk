@@ -184,6 +184,7 @@ export default function TicketCommentsAndTrackingPanel({
         secretCode: data.secretCode || '',
         trackingUrl,
         expiresAt: data.trackingExpiresAt || data.tracking?.expiresAt || '',
+        emailDelivery: data.emailDelivery || null,
       });
     } catch (err) {
       setError(err.message || 'Failed to generate tracking link.');
@@ -343,6 +344,27 @@ export default function TicketCommentsAndTrackingPanel({
             <div style={{ fontWeight: 700, color: '#047857' }}>
               New 48-character secret code &amp; tracking URL (copy now — stored hashed only):
             </div>
+            {freshLinkInfo.emailDelivery && (
+              <div
+                role="status"
+                style={{
+                  color:
+                    freshLinkInfo.emailDelivery.status === 'sent'
+                      ? '#047857'
+                      : freshLinkInfo.emailDelivery.status === 'failed'
+                      ? '#b91c1c'
+                      : '#92400e',
+                }}
+              >
+                {freshLinkInfo.emailDelivery.status === 'sent'
+                  ? `Tracking link emailed to ${freshLinkInfo.emailDelivery.recipient}.`
+                  : freshLinkInfo.emailDelivery.status === 'failed'
+                  ? `Tracking link was not emailed: ${freshLinkInfo.emailDelivery.error || 'Email delivery failed.'}`
+                  : freshLinkInfo.emailDelivery.reason === 'Channel disabled'
+                  ? 'Email was not sent: enable this event and SMTP in notification settings.'
+                  : `Email was not sent: ${freshLinkInfo.emailDelivery.reason || 'check notification and SMTP settings.'}`}
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <code style={{ wordBreak: 'break-all', color: '#0f172a', fontWeight: 600 }}>
                 {freshLinkInfo.trackingUrl}

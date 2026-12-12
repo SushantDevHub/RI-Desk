@@ -118,6 +118,23 @@ export const EVENT_DEFINITIONS = [
     defaultWhatsappBody:
       'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track & comment: {{trackingUrl}}',
   },
+  {
+    eventKey: 'ticket_tracking_link_regenerated',
+    label: 'Ticket Tracking Link Updated',
+    description: 'Sent to the client by email when staff generate or regenerate a ticket tracking link.',
+    extraPlaceholders: [
+      { token: '{{ticketId}}', label: 'Ticket ID' },
+      { token: '{{subject}}', label: 'Ticket Subject' },
+      { token: '{{trackingUrl}}', label: 'Tracking URL' },
+    ],
+    defaultEmailEnabled: true,
+    defaultWhatsappEnabled: false,
+    defaultEmailSubject: 'Updated Tracking Link for Ticket #{{ticketId}} - {{companyName}}',
+    defaultEmailHtmlBody:
+      'Hello {{name}}, an updated tracking link is ready for ticket #{{ticketId}} ({{subject}}): {{trackingUrl}}. Your previous link is no longer valid.',
+    defaultWhatsappBody:
+      'Updated link for ticket #{{ticketId}}: {{trackingUrl}}. The previous tracking link is no longer valid.',
+  },
 ];
 
 export const EVENT_MAP = new Map(EVENT_DEFINITIONS.map((def) => [def.eventKey, def]));
