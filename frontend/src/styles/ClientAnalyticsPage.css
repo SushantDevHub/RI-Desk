@@ -293,6 +293,20 @@
   transform: translateX(2px);
 }
 
+.employee-analytics-employee-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: normal;
+}
+
+.employee-analytics-employee-link small {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
 .client-analytics-client-link:focus-visible,
 .client-analytics-modal-close:focus-visible,
 .client-analytics-secondary-button:focus-visible {
@@ -552,6 +566,16 @@
 .client-analytics-status.is-resolved {
   color: #047857;
   background: #ecfdf5;
+}
+
+.client-analytics-status.is-active {
+  color: #047857;
+  background: #ecfdf5;
+}
+
+.client-analytics-status.is-inactive {
+  color: #b91c1c;
+  background: #fef2f2;
 }
 
 .client-analytics-status.is-open {

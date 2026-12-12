@@ -1,0 +1,568 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Sector,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { API_BASE } from '../../config/api.js';
+import { getToken } from '../auth/authApi.js';
+import '../../styles/ClientAnalyticsPage.css';
+
+const CHART_COLORS = [
+  '#4f46e5',
+  '#0891b2',
+  '#059669',
+  '#d97706',
+  '#db2777',
+  '#7c3aed',
+  '#0284c7',
+  '#65a30d',
+  '#ea580c',
+  '#e11d48',
+];
+
+function getCurrentMonth() {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function getIsoWeek(value) {
+  const thursday = new Date(
+    Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate())
+  );
+  const day = thursday.getUTCDay() || 7;
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const weekNumber = Math.ceil((((thursday.getTime() - yearStart) / 86400000) + 1) / 7);
+  return `${thursday.getUTCFullYear()}-W${String(weekNumber).padStart(2, '0')}`;
+}
+
+function getCurrentWeek() {
+  return getIsoWeek(new Date());
+}
+
+function formatWeekLabel(value) {
+  const match = /^(\d{4})-W(\d{2})$/.exec(String(value || ''));
+  if (!match) return String(value || '');
+
+  const year = Number(match[1]);
+  const weekNumber = Number(match[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const mondayOffset = (jan4.getUTCDay() + 6) % 7;
+  const start = new Date(Date.UTC(year, 0, 4 - mondayOffset + (weekNumber - 1) * 7));
+  const end = new Date(start.getTime() + 6 * 86400000);
+  const options = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+  return `${start.toLocaleDateString('en-IN', options)} – ${end.toLocaleDateString('en-IN', options)}`;
+}
+
+function WeeklyChartTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="client-analytics-weekly-tooltip">
+      <span>{label}</span>
+      <strong>{payload[0].value} tickets solved</strong>
+    </div>
+  );
+}
+
+function SelectablePieSector({ highlightedEmployeeKey, midAngle, payload, ...sectorProps }) {
+  const isSelected = payload?.employeeKey === highlightedEmployeeKey;
+  const angle = (-(Number(midAngle) || 0) * Math.PI) / 180;
+  const offset = isSelected ? 7 : 0;
+
+  return (
+    <Sector
+      {...sectorProps}
+      stroke="#ffffff"
+      strokeWidth={1}
+      style={{
+        ...sectorProps.style,
+        transform: `translate(${Math.cos(angle) * offset}px, ${Math.sin(angle) * offset}px)`,
+        transition: 'transform 180ms ease-out',
+      }}
+    />
+  );
+}
+
+function getEmployeeStatusClass(status) {
+  return String(status || 'active').toLowerCase() === 'inactive' ? 'is-inactive' : 'is-active';
+}
+
+export default function EmployeeAnalyticsPage() {
+  const [period, setPeriod] = useState('monthly');
+  const [month, setMonth] = useState(getCurrentMonth);
+  const [week, setWeek] = useState(getCurrentWeek);
+  const [year, setYear] = useState(String(new Date().getUTCFullYear()));
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [highlightedEmployeeKey, setHighlightedEmployeeKey] = useState('');
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadAnalytics() {
+      setLoading(true);
+      setError('');
+      try {
+        const query = new URLSearchParams({ period });
+        if (period === 'monthly') {
+          const [selectedYear, selectedMonth] = month.split('-');
+          query.set('year', selectedYear);
+          query.set('month', String(Number(selectedMonth)));
+        } else if (period === 'weekly') {
+          const match = /^(\d{4})-W(\d{2})$/.exec(week);
+          if (!match) throw new Error('Choose a valid week.');
+          query.set('year', match[1]);
+          query.set('week', String(Number(match[2])));
+        } else {
+          query.set('year', year);
+        }
+
+        const response = await fetch(
+          `${API_BASE}/employee-analytics?${query.toString()}`,
+          {
+            headers: { Authorization: `Bearer ${getToken()}` },
+            signal: controller.signal,
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.error || 'Failed to load employee analytics.');
+        }
+        if (active) setReport(data);
+      } catch (loadError) {
+        if (active && loadError.name !== 'AbortError') {
+          setError(loadError.message || 'Failed to load employee analytics.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadAnalytics();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [period, month, week, year]);
+
+  const availableYears = report?.availableYears?.length
+    ? report.availableYears
+    : [new Date().getUTCFullYear()];
+  const displayedPeriodLabel =
+    report?.period === 'monthly' && report.month
+      ? new Date(Date.UTC(report.year, report.month - 1, 1)).toLocaleDateString('en-IN', {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })
+      : report?.period === 'weekly' && report.week
+        ? formatWeekLabel(`${report.year}-W${String(report.week).padStart(2, '0')}`)
+        : String(report?.year || year);
+  const weeklySolvedTotal =
+    report?.weeklyWaveChart?.reduce((total, day) => total + day.totalTickets, 0) || 0;
+  const leaderboard = report?.leaderboard || [];
+  const employees = report?.employees || [];
+  const yearlyChartData = useMemo(() => {
+    const chart = report?.yearlyLineChart;
+    if (!chart?.labels || !chart?.series) return [];
+    return chart.labels.map((monthLabel, monthIndex) => {
+      const row = { month: monthLabel };
+      chart.series.forEach((employee) => {
+        row[employee.employeeKey] = employee.data[monthIndex] || 0;
+      });
+      return row;
+    });
+  }, [report]);
+
+  function setHighlighted(entry) {
+    const employeeKey = entry?.employeeKey || entry?.payload?.employeeKey;
+    if (employeeKey) {
+      setHighlightedEmployeeKey((current) => current === employeeKey ? '' : employeeKey);
+    }
+  }
+
+  return (
+    <div className="client-analytics-page" aria-busy={loading}>
+      <header className="client-analytics-header">
+        <div>
+          <h1>Employee Analytics</h1>
+          <p>Ticket workload and resolutions by employee</p>
+        </div>
+        <div className="client-analytics-filters">
+          <label>
+            <span>Period</span>
+            <select
+              value={period}
+              onChange={(event) => setPeriod(event.target.value)}
+              aria-label="Analytics period"
+            >
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+              <option value="yearly">Yearly</option>
+            </select>
+          </label>
+          {period === 'weekly' ? (
+            <label>
+              <span>Week</span>
+              <input
+                type="week"
+                value={week}
+                onChange={(event) => setWeek(event.target.value)}
+                aria-label="Analytics week"
+              />
+            </label>
+          ) : period === 'monthly' ? (
+            <label>
+              <span>Month</span>
+              <input
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+                aria-label="Analytics month"
+              />
+            </label>
+          ) : (
+            <label>
+              <span>Year</span>
+              <select
+                value={year}
+                onChange={(event) => setYear(event.target.value)}
+                aria-label="Analytics year"
+              >
+                {availableYears.map((availableYear) => (
+                  <option key={availableYear} value={availableYear}>
+                    {availableYear}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </header>
+
+      {error && (
+        <div className="client-analytics-alert" role="alert">
+          {error}
+        </div>
+      )}
+
+      {loading && !report ? (
+        <div className="client-analytics-state" role="status">
+          Loading employee analytics…
+        </div>
+      ) : error ? null : report ? (
+        <>
+          {loading && (
+            <div className="client-analytics-refreshing" role="status">
+              Updating analytics…
+            </div>
+          )}
+
+          {report.period === 'weekly' ? (
+            <div className="client-analytics-weekly">
+              <section
+                className="client-analytics-card client-analytics-weekly-chart-card"
+                aria-labelledby="employee-analytics-weekly-title"
+              >
+                <div className="client-analytics-card-heading">
+                  <div>
+                    <h2 id="employee-analytics-weekly-title">Weekly Tickets Solved</h2>
+                    <p>Resolved by employees · {displayedPeriodLabel}</p>
+                  </div>
+                  <div className="client-analytics-weekly-total">
+                    <strong>{weeklySolvedTotal.toLocaleString()}</strong>
+                    <span>tickets solved</span>
+                  </div>
+                </div>
+                {report.weeklyWaveChart?.length ? (
+                  <div className="client-analytics-chart client-analytics-weekly-chart">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={report.weeklyWaveChart}
+                        margin={{ top: 12, right: 20, left: 0, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient id="weeklyTicketsFill" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#16a34a" stopOpacity={0.2} />
+                            <stop offset="100%" stopColor="#16a34a" stopOpacity={0.01} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid stroke="#edf1f4" strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          dataKey="day"
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: '#8a929b', fontSize: 12 }}
+                        />
+                        <YAxis hide domain={[0, 'dataMax + 5']} />
+                        <Tooltip
+                          content={<WeeklyChartTooltip />}
+                          cursor={{ stroke: '#94a3a8', strokeDasharray: '4 4' }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="totalTickets"
+                          name="Tickets solved"
+                          stroke="#16a34a"
+                          strokeWidth={2.5}
+                          fill="url(#weeklyTicketsFill)"
+                          dot={false}
+                          activeDot={{ r: 5, fill: '#16a34a', stroke: '#ffffff', strokeWidth: 2 }}
+                          isAnimationActive={!prefersReducedMotion}
+                          animationDuration={420}
+                          animationEasing="ease-out"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <div className="client-analytics-empty">No resolved tickets for this week.</div>
+                )}
+              </section>
+
+              <section
+                className="client-analytics-card client-analytics-weekly-leaderboard"
+                aria-labelledby="employee-analytics-weekly-top"
+              >
+                <div className="client-analytics-card-heading">
+                  <div>
+                    <h2 id="employee-analytics-weekly-top">Employees</h2>
+                    <p>Tickets solved · {displayedPeriodLabel}</p>
+                  </div>
+                </div>
+                {leaderboard.length ? (
+                  <ol className="client-analytics-leaderboard">
+                    {leaderboard.map((employee, index) => (
+                      <li
+                        key={employee.employeeKey}
+                        className={highlightedEmployeeKey === employee.employeeKey ? 'is-highlighted' : ''}
+                      >
+                        <span className="client-analytics-rank">{index + 1}</span>
+                        <button
+                          type="button"
+                          className="client-analytics-client-link employee-analytics-employee-link"
+                          onClick={() => setHighlighted(employee)}
+                        >
+                          <span>{employee.name}</span>
+                          <small>{employee.status}</small>
+                        </button>
+                        <strong>{employee.totalTickets}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <div className="client-analytics-empty">No employees found.</div>
+                )}
+              </section>
+            </div>
+          ) : (
+            <div className="client-analytics-overview">
+              <section
+                className="client-analytics-card"
+                aria-labelledby="employee-analytics-leaderboard-title"
+              >
+                <div className="client-analytics-card-heading">
+                  <div>
+                    <h2 id="employee-analytics-leaderboard-title">Top Employees</h2>
+                    <p>Tickets solved · {displayedPeriodLabel}</p>
+                  </div>
+                </div>
+                {leaderboard.length ? (
+                  <ol className="client-analytics-leaderboard">
+                    {leaderboard.map((employee, index) => (
+                      <li
+                        key={employee.employeeKey}
+                        className={highlightedEmployeeKey === employee.employeeKey ? 'is-highlighted' : ''}
+                      >
+                        <span className="client-analytics-rank">{index + 1}</span>
+                        <button
+                          type="button"
+                          className="client-analytics-client-link employee-analytics-employee-link"
+                          onClick={() => setHighlighted(employee)}
+                        >
+                          <span>{employee.name}</span>
+                          <small>{employee.status}</small>
+                        </button>
+                        <strong>{employee.totalTickets}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <div className="client-analytics-empty">No employees found.</div>
+                )}
+              </section>
+
+              {report.period === 'monthly' ? (
+                <section
+                  className="client-analytics-card"
+                  aria-labelledby="employee-analytics-chart-title"
+                >
+                  <div className="client-analytics-card-heading">
+                    <div>
+                      <h2 id="employee-analytics-chart-title">Tickets Solved</h2>
+                      <p>Resolution totals by employee</p>
+                    </div>
+                  </div>
+                  {report.monthlyBarChart?.length ? (
+                    <div className="client-analytics-chart client-analytics-donut-chart">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={report.monthlyBarChart}
+                            dataKey="totalTickets"
+                            nameKey="name"
+                            innerRadius={62}
+                            outerRadius={108}
+                            paddingAngle={2}
+                            activeShape={(props) => (
+                              <SelectablePieSector
+                                {...props}
+                                highlightedEmployeeKey={highlightedEmployeeKey}
+                              />
+                            )}
+                            onClick={setHighlighted}
+                          >
+                            {report.monthlyBarChart.map((entry, index) => (
+                              <Cell
+                                key={entry.employeeKey}
+                                fill={CHART_COLORS[index % CHART_COLORS.length]}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip />
+                          <Legend />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <div className="client-analytics-empty">No resolved tickets for this month.</div>
+                  )}
+                </section>
+              ) : (
+                <section
+                  className="client-analytics-card"
+                  aria-labelledby="employee-analytics-yearly-chart-title"
+                >
+                  <div className="client-analytics-card-heading">
+                    <div>
+                      <h2 id="employee-analytics-yearly-chart-title">Yearly Tickets Solved</h2>
+                      <p>Monthly resolutions by employee · {displayedPeriodLabel}</p>
+                    </div>
+                  </div>
+                  {yearlyChartData.length && report.yearlyLineChart?.series?.length ? (
+                    <div className="client-analytics-chart">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={yearlyChartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                          <CartesianGrid stroke="#edf1f4" strokeDasharray="3 3" vertical={false} />
+                          <XAxis dataKey="month" axisLine={false} tickLine={false} />
+                          <YAxis allowDecimals={false} axisLine={false} tickLine={false} />
+                          <Tooltip />
+                          <Legend />
+                          {report.yearlyLineChart.series.map((employee, index) => (
+                            <Line
+                              key={employee.employeeKey}
+                              type="monotone"
+                              dataKey={employee.employeeKey}
+                              name={employee.name}
+                              stroke={CHART_COLORS[index % CHART_COLORS.length]}
+                              strokeWidth={2}
+                              dot={false}
+                              isAnimationActive={!prefersReducedMotion}
+                            />
+                          ))}
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <div className="client-analytics-empty">No resolved tickets for this year.</div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+
+          {report.period !== 'weekly' && (
+            <section className="client-analytics-card client-analytics-table-card">
+              <div className="client-analytics-card-heading">
+                <div>
+                  <h2>Employee Ticket Performance</h2>
+                  <p>
+                    Assigned workload uses ticket creation date and current assignment. Solved counts
+                    use resolution date and the employee recorded as resolver.
+                  </p>
+                </div>
+                <span className="client-analytics-record-count">
+                  {employees.length} employees · {displayedPeriodLabel}
+                </span>
+              </div>
+              {employees.length ? (
+                <div className="client-analytics-table-wrap">
+                  <table className="client-analytics-table">
+                    <thead>
+                      <tr>
+                        <th>Employee</th>
+                        <th>Designation</th>
+                        <th>Account Status</th>
+                        <th>Assigned</th>
+                        <th>Open</th>
+                        <th>In Progress</th>
+                        <th>Resolved</th>
+                        <th>Solved by Employee</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {employees.map((employee) => (
+                        <tr
+                          key={employee.employeeKey}
+                          className={highlightedEmployeeKey === employee.employeeKey ? 'is-highlighted' : ''}
+                        >
+                          <td>
+                            <strong>{employee.name}</strong>
+                          </td>
+                          <td>{employee.designation || '—'}</td>
+                          <td>
+                            <span className={`client-analytics-status ${getEmployeeStatusClass(employee.status)}`}>
+                              {employee.status}
+                            </span>
+                          </td>
+                          <td>{employee.totalAssignedTickets}</td>
+                          <td>{employee.openTickets}</td>
+                          <td>{employee.inProgressTickets}</td>
+                          <td>{employee.resolvedAssignedTickets}</td>
+                          <td><strong>{employee.solvedTickets}</strong></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="client-analytics-empty">No employees found.</div>
+              )}
+            </section>
+          )}
+        </>
+      ) : (
+        <div className="client-analytics-empty">No analytics data found.</div>
+      )}
+    </div>
+  );
+}

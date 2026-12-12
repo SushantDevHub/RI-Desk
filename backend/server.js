@@ -9,7 +9,7 @@ import {
 } from './config/db.js';
 import authRoutes from './routes/auth.js';
 import ticketsRoutes from './routes/tickets.js';
-import clientAnalyticsRoutes from './routes/clientAnalytics.js';
+import employeeAnalyticsRoutes from './routes/employeeAnalytics.js';
 import usersRoutes from './routes/users.js';
 import designationsRoutes from './routes/designations.js';
 import clientsRoutes from './routes/clients.js';
@@ -77,7 +77,7 @@ app.use('/api/clients/bulk', mediumBulkJson);
 app.use(defaultJson);
 
 app.use('/api/tickets', raiseTicketRoutes);
-app.use('/api/client-analytics', clientAnalyticsRoutes);
+app.use('/api/employee-analytics', employeeAnalyticsRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/tickets', ticketsRoutes);
 app.use('/api/users', usersRoutes);
