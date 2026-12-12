@@ -132,7 +132,6 @@ export default function TransferTicketDialog({
     const errs = validateTransferForm({
       transferToId,
       workLeftDescription,
-      ticketStatus: ticket.status,
       currentUserId: activeUser?.id,
     });
     if (Object.keys(errs).length > 0) {
