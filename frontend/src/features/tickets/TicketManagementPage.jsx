@@ -1348,16 +1348,17 @@ export default function TicketManagementPage() {
           <h1 className="db-page-title">Manage Tickets</h1>
         </div>
 
-        <div className="ticket-header-actions">
-          {/* Add Ticket Button */}
-          <button
-            type="button"
-            className="ticket-create-button"
-            onClick={openCreateDialog}
-          >
-            + Add Ticket
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="ticket-header-actions">
+            <button
+              type="button"
+              className="ticket-create-button"
+              onClick={openCreateDialog}
+            >
+              + Add Ticket
+            </button>
+          </div>
+        )}
       </div>
 
       {isAdmin && (
@@ -2083,7 +2084,7 @@ export default function TicketManagementPage() {
       </div>
 
       {/* CREATE TICKET DIALOG */}
-      {showCreateDialog && (
+      {showCreateDialog && isAdmin && (
         <div
           className="ticket-dialog-overlay"
           onMouseDown={(event) => {

@@ -2,6 +2,7 @@ import express from 'express';
 import { getPool } from '../config/db.js';
 import { authenticate } from '../middleware/verifyToken.js';
 import { isSafeStringId } from '../utils/inputValidation.js';
+import { findClientById } from '../utils/clientStore.js';
 import {
   buildClientAnalytics,
   buildTicketVisibilityFilter,
@@ -84,14 +85,7 @@ router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
 
     let identitySource;
     if (clientKey.type === 'client') {
-      const [clientRows] = await pool.execute(
-        `SELECT id, name, companyName, mobileNumber, email, whatsappNumber
-         FROM clients
-         WHERE id = ?
-         LIMIT 1`,
-        [clientKey.id]
-      );
-      identitySource = clientRows[0] || null;
+      identitySource = await findClientById(clientKey.id);
       if (!identitySource) {
         return res.status(404).json({ error: 'Client not found.' });
       }

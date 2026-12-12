@@ -12,6 +12,26 @@ const MONTH_LABELS = [
   'Nov',
   'Dec',
 ];
+const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function getIsoWeek(value) {
+  const thursday = new Date(
+    Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate())
+  );
+  const day = thursday.getUTCDay() || 7;
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const weekNumber = Math.ceil(
+    (((thursday.getTime() - yearStart) / 86400000) + 1) / 7
+  );
+  return `${thursday.getUTCFullYear()}-W${String(weekNumber).padStart(2, '0')}`;
+}
+
+function getIsoWeekStart(year, weekNumber) {
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const mondayOffset = (jan4.getUTCDay() + 6) % 7;
+  return new Date(Date.UTC(year, 0, 4 - mondayOffset + (weekNumber - 1) * 7));
+}
 
 function createValidationError(message) {
   const error = new Error(message);
@@ -45,6 +65,35 @@ export function parseClientAnalyticsPeriod(query = {}) {
     };
   }
 
+  if (period === 'weekly') {
+    const week = String(query.week || getIsoWeek(currentDate)).trim().toUpperCase();
+    const match = /^(\d{4})-W(\d{2})$/.exec(week);
+    if (!match) {
+      throw createValidationError('Week must use the YYYY-Www format.');
+    }
+
+    const year = Number(match[1]);
+    const weekNumber = Number(match[2]);
+    const start = getIsoWeekStart(year, weekNumber);
+    if (
+      year < 1900 ||
+      year > 2100 ||
+      weekNumber < 1 ||
+      getIsoWeek(start) !== week
+    ) {
+      throw createValidationError('Week is outside the supported reporting range.');
+    }
+
+    return {
+      period,
+      week,
+      year,
+      monthsCovered: 1,
+      startAt: start.toISOString(),
+      endAt: new Date(start.getTime() + 7 * 86400000).toISOString(),
+    };
+  }
+
   if (period === 'yearly') {
     const yearValue = String(query.year || currentDate.getUTCFullYear()).trim();
     if (!/^\d{4}$/.test(yearValue)) {
@@ -65,7 +114,7 @@ export function parseClientAnalyticsPeriod(query = {}) {
     };
   }
 
-  throw createValidationError('Period must be monthly or yearly.');
+  throw createValidationError('Period must be weekly, monthly, or yearly.');
 }
 
 export function buildTicketVisibilityFilter(user) {
@@ -175,6 +224,7 @@ function compareClients(a, b) {
 export function buildClientAnalytics(clientRows, ticketRows, range) {
   const groups = new Map();
   const identityGroups = new Map();
+  const weeklyDailyCounts = Array(7).fill(0);
 
   function registerIdentity(identity, group) {
     const keys = getIdentityKeys(identity);
@@ -193,6 +243,11 @@ export function buildClientAnalytics(clientRows, ticketRows, range) {
   for (const ticket of Array.isArray(ticketRows) ? ticketRows : []) {
     const createdAt = new Date(ticket.createdAt || '');
     if (Number.isNaN(createdAt.getTime())) continue;
+
+    if (range.period === 'weekly') {
+      const weekdayIndex = (createdAt.getUTCDay() + 6) % 7;
+      weeklyDailyCounts[weekdayIndex] += 1;
+    }
 
     const identity = getIdentity(ticket);
     if (!identity.mobile && !identity.email && identity.names.length === 0) continue;
@@ -266,16 +321,25 @@ export function buildClientAnalytics(clientRows, ticketRows, range) {
           })),
         }
       : { months: [], series: [] };
+  const weeklyWaveChart =
+    range.period === 'weekly'
+      ? WEEKDAY_LABELS.map((day, index) => ({
+          day,
+          totalTickets: weeklyDailyCounts[index],
+        }))
+      : [];
 
   return {
     period: range.period,
     month: range.month || null,
+    week: range.week || null,
     year: range.year,
     monthsCovered: range.monthsCovered,
     leaderboard: leaderboard.map(({ monthlyCounts, ...client }) => client),
     clients: clients.map(({ monthlyCounts, ...client }) => client),
     monthlyBarChart,
     yearlyLineChart,
+    weeklyWaveChart,
   };
 }
 
