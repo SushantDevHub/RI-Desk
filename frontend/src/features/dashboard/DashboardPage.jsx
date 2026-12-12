@@ -40,6 +40,7 @@ import { useMasterCategories } from '../masters/useMasterCategories.js';
 const EmployeeListPage = lazy(() => import('../employees/EmployeeListPage.jsx'));
 const CreateEmployeePage = lazy(() => import('../employees/CreateEmployeePage.jsx'));
 const ClientManagementPage = lazy(() => import('../clients/ClientManagementPage.jsx'));
+const ClientAnalyticsPage = lazy(() => import('./ClientAnalyticsPage.jsx'));
 const MastersPage = lazy(() => import('../masters/MastersPage.jsx'));
 const ExtrasPage = lazy(() => import('../extras/ExtrasPage.jsx'));
 const NotificationSettingsPage = lazy(() => import('../notifications/NotificationSettingsPage.jsx'));
@@ -397,6 +398,7 @@ function getActiveTabFromPath(pathname = '') {
   const p = pathname.toLowerCase();
   if (p.includes('/employees/create')) return 'create-employee';
   if (p.includes('/employees')) return 'employees';
+  if (p.includes('/client-analytics')) return 'client-analytics';
   if (p.includes('/clients')) return 'clients';
   if (p.includes('/tickets')) return 'tickets';
   if (p.includes('/masters')) return 'masters';
@@ -478,6 +480,7 @@ export default function DashboardPage({
     let targetPath = '/dashboard';
     if (targetTab === 'employees') targetPath = '/employees';
     else if (targetTab === 'create-employee') targetPath = '/employees/create';
+    else if (targetTab === 'client-analytics') targetPath = '/client-analytics';
     else if (targetTab === 'clients') targetPath = '/clients';
     else if (targetTab === 'tickets') targetPath = '/tickets';
     else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;
@@ -1967,7 +1970,7 @@ export default function DashboardPage({
                               handleInlineUpdate(ticket, 'assignedToId', Number(val));
                             }
                           }}
-                          title="Assign support staff"
+                          title="Assign Employee"
                         >
                           <option value="" style={{ color: '#94a3b8' }}>
                             Unassigned
@@ -2995,6 +2998,32 @@ export default function DashboardPage({
               </button>
             </div>
           )}
+
+          <button
+            className={`db-nav-item ${
+              active === 'client-analytics' ? 'active' : ''
+            }`}
+            onClick={() => {
+              setActive('client-analytics');
+              setMobileMenuOpen(false);
+            }}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 3v18h18" />
+              <path d="m19 9-5 5-4-4-5 5" />
+            </svg>
+            <span>Analytics</span>
+          </button>
         </div>
 
         {/* ─────────────────────────────────────
@@ -3005,6 +3034,10 @@ export default function DashboardPage({
           <PageRenderBoundary resetKey={`${active}:${location.pathname}`}>
           {active === 'tickets' ? (
             <TicketManagementPage />
+          ) : active === 'client-analytics' ? (
+            <Suspense fallback={<AppLoader compact message="Loading Client Analytics" />}>
+              <ClientAnalyticsPage />
+            </Suspense>
           ) : active === 'clients' ? (
             <Suspense fallback={<AppLoader compact message="Loading Clients" />}>
               <ClientManagementPage isAdmin={isAdmin} />
