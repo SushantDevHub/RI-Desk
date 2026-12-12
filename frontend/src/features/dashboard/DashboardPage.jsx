@@ -40,7 +40,7 @@ import { useMasterCategories } from '../masters/useMasterCategories.js';
 const EmployeeListPage = lazy(() => import('../employees/EmployeeListPage.jsx'));
 const CreateEmployeePage = lazy(() => import('../employees/CreateEmployeePage.jsx'));
 const ClientManagementPage = lazy(() => import('../clients/ClientManagementPage.jsx'));
-const ClientAnalyticsPage = lazy(() => import('./ClientAnalyticsPage.jsx'));
+const EmployeeAnalyticsPage = lazy(() => import('./EmployeeAnalyticsPage.jsx'));
 const MastersPage = lazy(() => import('../masters/MastersPage.jsx'));
 const ExtrasPage = lazy(() => import('../extras/ExtrasPage.jsx'));
 const NotificationSettingsPage = lazy(() => import('../notifications/NotificationSettingsPage.jsx'));
@@ -398,7 +398,7 @@ function getActiveTabFromPath(pathname = '') {
   const p = pathname.toLowerCase();
   if (p.includes('/employees/create')) return 'create-employee';
   if (p.includes('/employees')) return 'employees';
-  if (p.includes('/client-analytics')) return 'client-analytics';
+  if (p.includes('/employee-analytics') || p.includes('/client-analytics')) return 'employee-analytics';
   if (p.includes('/clients')) return 'clients';
   if (p.includes('/tickets')) return 'tickets';
   if (p.includes('/masters')) return 'masters';
@@ -480,7 +480,7 @@ export default function DashboardPage({
     let targetPath = '/dashboard';
     if (targetTab === 'employees') targetPath = '/employees';
     else if (targetTab === 'create-employee') targetPath = '/employees/create';
-    else if (targetTab === 'client-analytics') targetPath = '/client-analytics';
+    else if (targetTab === 'employee-analytics') targetPath = '/employee-analytics';
     else if (targetTab === 'clients') targetPath = '/clients';
     else if (targetTab === 'tickets') targetPath = '/tickets';
     else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;
@@ -511,6 +511,7 @@ export default function DashboardPage({
       if (
         active === 'employees' ||
         active === 'create-employee' ||
+        active === 'employee-analytics' ||
         active === 'masters' ||
         active === 'notification-settings' ||
         active === 'extras'
@@ -2999,31 +3000,33 @@ export default function DashboardPage({
             </div>
           )}
 
-          <button
-            className={`db-nav-item ${
-              active === 'client-analytics' ? 'active' : ''
-            }`}
-            onClick={() => {
-              setActive('client-analytics');
-              setMobileMenuOpen(false);
-            }}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          {isAdmin && (
+            <button
+              className={`db-nav-item ${
+                active === 'employee-analytics' ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActive('employee-analytics');
+                setMobileMenuOpen(false);
+              }}
             >
-              <path d="M3 3v18h18" />
-              <path d="m19 9-5 5-4-4-5 5" />
-            </svg>
-            <span>Analytics</span>
-          </button>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 3v18h18" />
+                <path d="m19 9-5 5-4-4-5 5" />
+              </svg>
+              <span>Employee Analytics</span>
+            </button>
+          )}
         </div>
 
         {/* ─────────────────────────────────────
@@ -3034,9 +3037,9 @@ export default function DashboardPage({
           <PageRenderBoundary resetKey={`${active}:${location.pathname}`}>
           {active === 'tickets' ? (
             <TicketManagementPage />
-          ) : active === 'client-analytics' ? (
-            <Suspense fallback={<AppLoader compact message="Loading Client Analytics" />}>
-              <ClientAnalyticsPage />
+          ) : active === 'employee-analytics' && isAdmin ? (
+            <Suspense fallback={<AppLoader compact message="Loading Employee Analytics" />}>
+              <EmployeeAnalyticsPage />
             </Suspense>
           ) : active === 'clients' ? (
             <Suspense fallback={<AppLoader compact message="Loading Clients" />}>
