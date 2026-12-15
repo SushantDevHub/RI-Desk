@@ -119,6 +119,20 @@ function formatNotifTime(isoString) {
   });
 }
 
+function formatExactNotifDateTime(isoString) {
+  if (!isoString) return 'No activity yet';
+  const date = new Date(isoString);
+  if (isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 function EyeIcon({ visible }) {
   if (visible) {
     return (
@@ -583,7 +597,7 @@ export default function DashboardPage({
           'employee-analytics',
           'profile',
         ]
-      : ['clients'];
+      : ['clients', 'my-performance'];
     const warmChunks = () => {
       warmKeys.forEach((key) => prefetchTabChunk(key));
     };
@@ -731,7 +745,11 @@ export default function DashboardPage({
   const [tickets, setTickets] = useState([]);
   const [employees, setEmployees] = useState([]);
   const { ticketStatuses, getStatusLabel } = useMasterStatuses();
-  const { categoryNames: masterCategoryNames } = useMasterCategories();
+  const {
+    categoryNames: masterCategoryNames,
+    loadedFromApi: masterCategoriesLoaded,
+    loadError: masterCategoriesLoadError,
+  } = useMasterCategories();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -968,6 +986,11 @@ export default function DashboardPage({
       return;
     }
 
+    if (notif.type === 'ticket_inactivity_alert') {
+      navigate(`/tickets?ticket=${encodeURIComponent(notif.ticketId)}`);
+      return;
+    }
+
     let targetTicket = tickets.find(
       (t) => String(t.id) === String(notif.ticketId)
     );
@@ -996,6 +1019,32 @@ export default function DashboardPage({
       setViewingLogsTicket(targetTicket);
     }
   }
+
+  const openViewTicket = useCallback(async (ticket) => {
+    if (!ticket) return;
+    setViewingTicket(ticket);
+    const token = getToken();
+    if (!token || !ticket.id) return;
+    try {
+      const res = await fetch(`${API_BASE}/tickets/${encodeURIComponent(ticket.id)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await safeReadJson(res);
+      if (data?.ticket) {
+        setViewingTicket((prev) =>
+          prev && String(prev.id) === String(data.ticket.id) ? data.ticket : prev
+        );
+        setTickets((prev) =>
+          prev.map((row) =>
+            String(row.id) === String(data.ticket.id) ? { ...row, ...data.ticket } : row
+          )
+        );
+      }
+    } catch {
+      // Keep optimistic modal open
+    }
+  }, []);
 
   /* ── Auto-dismiss notice ── */
 
@@ -1730,7 +1779,7 @@ export default function DashboardPage({
                         className="ticket-id-text"
                         style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationColor: '#cbd5e1' }}
                         title="Click to view ticket details"
-                        onClick={() => setViewingTicket(ticket)}
+                        onClick={() => openViewTicket(ticket)}
                       >
                         {ticket.id}
                       </span>
@@ -1831,61 +1880,49 @@ export default function DashboardPage({
                         const matchedMasterCat = masterCategoryNames.find(
                           (cat) => cat.toLowerCase() === rawCat.toLowerCase()
                         );
-                        const selectVal = matchedMasterCat || rawCat || '';
+                        const selectVal = matchedMasterCat || '';
                         return (
-                          <select
-                            className="ticket-row-badge-select"
-                            disabled={!canEditTicketFields(ticket, user)}
-                            style={{
-                              color: '#334155',
-                              backgroundColor: '#ffffff',
-                              borderColor: '#e2e8f0',
-                              fontWeight: 500,
-                            }}
-                            value={selectVal}
-                            onChange={(e) =>
-                              handleInlineUpdate(ticket, 'category', e.target.value)
-                            }
-                            title="Select category"
-                          >
-                            {!rawCat && (
-                              <option value="" disabled hidden>All Categories</option>
+                          <>
+                            {masterCategoriesLoaded &&
+                              !masterCategoriesLoadError &&
+                              rawCat &&
+                              !matchedMasterCat && (
+                              <span style={{ fontSize: '11px', color: '#b45309' }}>
+                                {capitalize(rawCat)} (no longer active)
+                              </span>
                             )}
-                            {masterCategoryNames.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {cat}
+                            <select
+                              className="ticket-row-badge-select"
+                              disabled={!canEditTicketFields(ticket, user)}
+                              style={{
+                                color: '#334155',
+                                backgroundColor: '#ffffff',
+                                borderColor: '#e2e8f0',
+                                fontWeight: 500,
+                              }}
+                              value={selectVal}
+                              onChange={(e) =>
+                                handleInlineUpdate(ticket, 'category', e.target.value)
+                              }
+                              title="Select active category"
+                            >
+                              <option value="" disabled>
+                                {masterCategoriesLoaded &&
+                                !masterCategoriesLoadError &&
+                                rawCat &&
+                                !matchedMasterCat
+                                  ? 'Select active category'
+                                  : 'All Categories'}
                               </option>
-                            ))}
-                            {!matchedMasterCat && rawCat && (
-                              <option value={rawCat}>
-                                {capitalize(rawCat)}
-                              </option>
-                            )}
-                          </select>
+                              {masterCategoryNames.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+                          </>
                         );
                       })()}
-                      {(ticket.providerName || ticket.operator) && (
-                        <span
-                          className="ticket-provider-badge"
-                          title={`Provider: ${ticket.providerName || ticket.operator}`}
-                          style={{
-                            fontSize: '11px',
-                            color: '#475569',
-                            background: '#f1f5f9',
-                            border: '1px solid #e2e8f0',
-                            borderRadius: '4px',
-                            padding: '1px 6px',
-                            fontWeight: 500,
-                            maxWidth: '130px',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            display: 'inline-block',
-                          }}
-                        >
-                          {ticket.providerName || ticket.operator}
-                        </span>
-                      )}
                     </div>
                   </td>
 
@@ -2532,23 +2569,72 @@ export default function DashboardPage({
                       <div className="db-notif-empty">
                         <div className="db-notif-empty-title">No notifications</div>
                         <div className="db-notif-empty-desc">
-                          Ticket assignments & transfers will appear here.
+                          Ticket assignments, transfers &amp; alerts will appear here.
                         </div>
                       </div>
                     ) : (
                       notifications.map((notif) => {
                         const isMobile = notif.type === 'mobile_notification';
                         const isAssigned = notif.type === 'ticket_assigned';
+                        const isInactivityAlert = notif.type === 'ticket_inactivity_alert';
                         return (
                           <div
                             key={notif.id}
-                            className={`db-notif-item ${!notif.read ? 'unread' : ''}`}
+                            className={`db-notif-item ${!notif.read ? 'unread' : ''} ${
+                              isInactivityAlert ? 'inactivity-alert' : ''
+                            }`.trim()}
                             onClick={() => handleNotificationClick(notif)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleNotificationClick(notif);
+                              }
+                            }}
                             role="menuitem"
                             tabIndex={0}
                           >
                             <div className="db-notif-item-body">
-                              {isMobile ? (
+                              {isInactivityAlert ? (
+                                <>
+                                  <div className="db-notif-item-title">
+                                    <span className="db-notif-alert-pill">24h+ Inactive</span>{' '}
+                                    <span className="db-notif-ticket-id">
+                                      #{notif.ticketNumber || notif.ticketId}
+                                    </span>{' '}
+                                    <strong>{notif.ticketSubject || 'Support Ticket'}</strong>
+                                  </div>
+                                  <div className="db-notif-alert-details">
+                                    <div>
+                                      <strong>Employee:</strong>{' '}
+                                      {notif.employeeName || 'Assigned Employee'}
+                                      {notif.employeeMobile ? ` (${notif.employeeMobile})` : ''}
+                                    </div>
+                                    <div>
+                                      <strong>Assigned:</strong>{' '}
+                                      {formatExactNotifDateTime(notif.assignedAt)}
+                                    </div>
+                                    <div>
+                                      <strong>Last Activity:</strong>{' '}
+                                      {notif.lastEmployeeActionAt
+                                        ? `${formatExactNotifDateTime(notif.lastEmployeeActionAt)}${
+                                            notif.lastEmployeeActionType
+                                              ? ` (${notif.lastEmployeeActionType})`
+                                              : ''
+                                          }`
+                                        : 'No employee action yet'}
+                                    </div>
+                                    <div>
+                                      <strong>Inactive Duration:</strong>{' '}
+                                      <span className="db-notif-duration-val">
+                                        {notif.inactivityDuration || '24h+'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="db-notif-item-meta">
+                                    Alerted {formatNotifTime(notif.createdAt)} • Click to open ticket
+                                  </div>
+                                </>
+                              ) : isMobile ? (
                                 <>
                                   <div className="db-notif-item-title">
                                     <strong>{notif.title || 'Notification'}</strong>
@@ -3108,7 +3194,7 @@ export default function DashboardPage({
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                   <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                 </svg>
-                <span>Notification</span>
+                <span>Notifications</span>
               </button>
             </div>
           )}
@@ -3696,25 +3782,6 @@ export default function DashboardPage({
                   </span>
                 </div>
 
-                {(viewingTicket.providerName || viewingTicket.operator) && (
-                  <div className="ticket-desc-meta-item">
-                    <span className="ticket-desc-meta-label">Provider:</span>
-                    <span
-                      style={{
-                        color: '#0f172a',
-                        background: '#ffffff',
-                        border: '1px solid #cbd5e1',
-                        padding: '3px 9px',
-                        fontSize: '12.5px',
-                        borderRadius: '6px',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {viewingTicket.providerName || viewingTicket.operator}
-                    </span>
-                  </div>
-                )}
-
                 <div className="ticket-desc-meta-item">
                   <span className="ticket-desc-meta-label">Priority:</span>
                   <span
@@ -3785,6 +3852,28 @@ export default function DashboardPage({
                       : 'Not Assigned'}
                   </span>
                 </div>
+
+                {viewingTicket.assignedAt && (
+                  <div className="ticket-desc-meta-item">
+                    <span className="ticket-desc-meta-label">Assigned At:</span>
+                    <span>{formatDate(viewingTicket.assignedAt)}</span>
+                  </div>
+                )}
+
+                {viewingTicket.assignedToId && (
+                  <div className="ticket-desc-meta-item">
+                    <span className="ticket-desc-meta-label">Last Employee Activity:</span>
+                    <span>
+                      {viewingTicket.last_employee_action_at
+                        ? `${formatDate(viewingTicket.last_employee_action_at)}${
+                            viewingTicket.last_employee_action_type
+                              ? ` (${viewingTicket.last_employee_action_type})`
+                              : ''
+                          }`
+                        : 'No employee action yet'}
+                    </span>
+                  </div>
+                )}
 
                 {(viewingTicket.client || viewingTicket.customer) && (
                   <div className="ticket-desc-meta-item">
@@ -3861,7 +3950,7 @@ export default function DashboardPage({
                 </div>
 
                 {/* Conditional Transaction Details if ticket was raised with transaction info */}
-                {(viewingTicket.transactionId || viewingTicket.amount || viewingTicket.providerName || viewingTicket.operator) && (
+                {(viewingTicket.transactionId || viewingTicket.amount) && (
                   <div style={{ marginTop: '12px', background: '#f8fafc', padding: '14px 16px', borderRadius: '10px', border: '1.5px solid #cbd5e1' }}>
                     <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#0f172a', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -3881,12 +3970,6 @@ export default function DashboardPage({
                         <div>
                           <span style={{ color: '#475569', fontWeight: 600 }}>Amount: </span>
                           <strong style={{ color: '#0f172a', fontWeight: 700 }}>₹{Number(viewingTicket.amount).toLocaleString('en-IN')}</strong>
-                        </div>
-                      )}
-                      {(viewingTicket.providerName || viewingTicket.operator) && (
-                        <div>
-                          <span style={{ color: '#475569', fontWeight: 600 }}>Provider / Operator: </span>
-                          <strong style={{ color: '#0f172a', fontWeight: 700 }}>{viewingTicket.providerName || viewingTicket.operator}</strong>
                         </div>
                       )}
                     </div>

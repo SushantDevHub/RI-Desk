@@ -118,10 +118,13 @@ function SelectablePieSector({ highlightedClientKey, midAngle, payload, ...secto
 }
 
 export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
+  const currentMonth = getCurrentMonth();
+  const currentWeek = getCurrentWeek();
+  const currentYear = String(new Date().getUTCFullYear());
   const [period, setPeriod] = useState('monthly');
-  const [month, setMonth] = useState(getCurrentMonth);
-  const [week, setWeek] = useState(getCurrentWeek);
-  const [year, setYear] = useState(String(new Date().getUTCFullYear()));
+  const [month, setMonth] = useState(currentMonth);
+  const [week, setWeek] = useState(currentWeek);
+  const [year, setYear] = useState(currentYear);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -225,6 +228,9 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
   const availableYears = report?.availableYears?.length
     ? report.availableYears
     : [new Date().getUTCFullYear()];
+  const yearOptions = Array.from(
+    new Set([currentYear, ...availableYears.map((availableYear) => String(availableYear))])
+  ).sort((a, b) => Number(b) - Number(a));
   const periodLabel =
     period === 'monthly'
       ? new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', {
@@ -260,6 +266,13 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
     if (client?.clientKey) setHighlightedClientKey(client.clientKey);
   }
 
+  function resetAnalyticsFilters() {
+    setPeriod('monthly');
+    setMonth(currentMonth);
+    setWeek(currentWeek);
+    setYear(currentYear);
+  }
+
   return (
     <div className="client-analytics-page" aria-busy={loading}>
       <header className="client-analytics-header">
@@ -273,6 +286,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
           <label>
             <span>Period</span>
             <select
+              className="analytics-filter-period"
               value={period}
               onChange={(event) => setPeriod(event.target.value)}
               aria-label="Analytics period"
@@ -287,6 +301,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
               <span>Week</span>
               <input
                 type="week"
+                className="analytics-filter-range"
                 value={week}
                 onChange={(event) => setWeek(event.target.value)}
                 aria-label="Analytics week"
@@ -297,6 +312,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
               <span>Month</span>
               <input
                 type="month"
+                className="analytics-filter-range"
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}
                 aria-label="Analytics month"
@@ -306,17 +322,28 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
             <label>
               <span>Year</span>
               <select
+                className="analytics-filter-range"
                 value={year}
                 onChange={(event) => setYear(event.target.value)}
                 aria-label="Analytics year"
               >
-                {availableYears.map((availableYear) => (
+                {yearOptions.map((availableYear) => (
                   <option key={availableYear} value={availableYear}>
                     {availableYear}
                   </option>
                 ))}
               </select>
             </label>
+          )}
+          {(period !== 'monthly' || month !== currentMonth) && (
+            <button
+              type="button"
+              className="analytics-filter-clear"
+              onClick={resetAnalyticsFilters}
+              aria-label="Reset analytics filters"
+            >
+              Clear
+            </button>
           )}
         </div>
       </header>

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getToken } from '../auth/authApi.js';
 import { API_BASE } from '../../config/api.js';
@@ -353,7 +353,11 @@ export function TicketFormFields({
   const id = (name) => `${idPrefix}-ticket-${name}`;
   const isEditMode = idPrefix === 'edit' || idPrefix === 'db-edit';
   const fieldsOnlyMode = isEditMode && fieldsOnly;
-  const { categoryNames: defaultCategoryNames } = useMasterCategories();
+  const {
+    categoryNames: defaultCategoryNames,
+    loadedFromApi: categoriesLoaded,
+    loadError: categoryLoadError,
+  } = useMasterCategories();
   const { ticketStatuses, getStatusLabel } = useMasterStatuses();
   const statusOptions =
     !values.status || ticketStatuses.some((opt) => opt.value === values.status)
@@ -434,22 +438,44 @@ export function TicketFormFields({
               id={id('category-select')}
               className={errors.category ? 'ri-input-invalid' : ''}
               aria-invalid={Boolean(errors.category)}
-              value={matchedPresetCategory || values.category || ''}
+              value={matchedPresetCategory || ''}
               onChange={(e) => {
                 onChange('category', e.target.value);
               }}
             >
-              <option value="" disabled hidden>All Categories</option>
+              <option value="" disabled>
+                {values.category && !matchedPresetCategory
+                  ? 'Select an active category'
+                  : 'All Categories'}
+              </option>
               {categoryOptions.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
               ))}
-              {!matchedPresetCategory && values.category && (
-                <option value={values.category}>{values.category}</option>
-              )}
             </select>
             {errors.category && <span className="ri-field-error">{errors.category}</span>}
+            {categoriesLoaded &&
+              !categoryLoadError &&
+              values.category &&
+              !matchedPresetCategory && (
+              <span className="ticket-form-hint" role="status">
+                Current value “{values.category}” is no longer active in Category Master.
+              </span>
+              )}
+            {categoryLoadError && (
+              <span className="ri-field-error" role="alert">
+                {categoryLoadError}
+              </span>
+            )}
+            {!isEditMode &&
+              categoriesLoaded &&
+              categoryOptions.length === 0 &&
+              !categoryLoadError && (
+                <span className="ticket-form-hint" role="status">
+                  No active categories are configured. Add one in Category Master first.
+                </span>
+              )}
           </div>
 
           <div className="ticket-form-field">
@@ -561,7 +587,11 @@ export default function TicketManagementPage() {
   const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
 
-  const { categoryNames: masterCategoryNames } = useMasterCategories();
+  const {
+    categoryNames: masterCategoryNames,
+    loadedFromApi: masterCategoriesLoaded,
+    loadError: masterCategoriesLoadError,
+  } = useMasterCategories();
   const { ticketStatuses, getStatusLabel } = useMasterStatuses();
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -821,12 +851,42 @@ export default function TicketManagementPage() {
     setCurrentPage(1);
   }, [search, statusFilter, categoryFilter, priorityFilter, assignmentFilter, staffFilter, pageSize]);
 
-  // Open a specific ticket automatically when opened via a Desk Link (?ticket=...)
+  const openViewTicket = useCallback(async (ticket) => {
+    if (!ticket) return;
+    setViewingTicket(ticket);
+    const token = getToken();
+    if (!token || !ticket.id) return;
+    try {
+      const response = await fetch(`${API}/tickets/${encodeURIComponent(ticket.id)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) return;
+      const data = await response.json().catch(() => ({}));
+      if (data?.ticket) {
+        setViewingTicket((prev) =>
+          prev && String(prev.id) === String(data.ticket.id) ? data.ticket : prev
+        );
+        setTickets((prev) =>
+          prev.map((row) =>
+            String(row.id) === String(data.ticket.id) ? { ...row, ...data.ticket } : row
+          )
+        );
+      }
+    } catch {
+      // Keep optimistic modal open
+    }
+  }, []);
+
+  // Open a specific ticket automatically when opened via a Desk Link or Notification (?ticket=...)
   useEffect(() => {
     if (loading) return;
     const rawTarget = new URLSearchParams(location.search).get('ticket') || '';
     const targetId = rawTarget.trim().replace(/^#/, '');
-    if (!targetId || handledDeepLinkRef.current === targetId) return;
+    if (!targetId) {
+      handledDeepLinkRef.current = '';
+      return;
+    }
+    if (handledDeepLinkRef.current === targetId) return;
 
     handledDeepLinkRef.current = targetId;
     const targetLower = targetId.toLowerCase();
@@ -837,9 +897,27 @@ export default function TicketManagementPage() {
     );
 
     if (matched) {
-      setViewingTicket(matched);
+      openViewTicket(matched);
     } else {
-      setSearch(targetId);
+      const token = getToken();
+      if (token) {
+        fetch(`${API}/tickets/${encodeURIComponent(targetId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.ticket) {
+              setViewingTicket(data.ticket);
+            } else {
+              setSearch(targetId);
+            }
+          })
+          .catch(() => {
+            setSearch(targetId);
+          });
+      } else {
+        setSearch(targetId);
+      }
     }
 
     const params = new URLSearchParams(location.search);
@@ -849,7 +927,7 @@ export default function TicketManagementPage() {
       `${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`,
       { replace: true }
     );
-  }, [loading, tickets, location.pathname, location.search, navigate]);
+  }, [loading, tickets, location.pathname, location.search, navigate, openViewTicket]);
 
   /* ---------- Create ---------- */
 
@@ -1586,7 +1664,7 @@ export default function TicketManagementPage() {
                               className="ticket-id-text"
                               style={{ cursor: 'pointer', textDecoration: 'underline', textDecorationColor: '#cbd5e1' }}
                               title="Click to view ticket details"
-                              onClick={() => setViewingTicket(ticket)}
+                              onClick={() => openViewTicket(ticket)}
                             >
                               {ticket.id}
                             </span>
@@ -1689,60 +1767,48 @@ export default function TicketManagementPage() {
                               const matchedMasterCat = masterCategoryNames.find(
                                 (cat) => cat.toLowerCase() === rawCat.toLowerCase()
                               );
-                              const selectVal = matchedMasterCat || rawCat || '';
+                              const selectVal = matchedMasterCat || '';
                               return (
-                                <select
-                                  className="ticket-row-badge-select"
-                                  disabled={!canEditTicketFields(ticket)}
-                                  style={{
-                                    color: '#334155',
-                                    backgroundColor: '#ffffff',
-                                    borderColor: '#e2e8f0',
-                                  }}
-                                  value={selectVal}
-                                  onChange={(e) =>
-                                    handleInlineUpdate(ticket, 'category', e.target.value)
-                                  }
-                                  title="Select category"
-                                >
-                                  {!rawCat && (
-                                    <option value="" disabled hidden>All Categories</option>
+                                <>
+                                  {masterCategoriesLoaded &&
+                                    !masterCategoriesLoadError &&
+                                    rawCat &&
+                                    !matchedMasterCat && (
+                                    <span style={{ fontSize: '11px', color: '#b45309' }}>
+                                      {capitalize(rawCat)} (no longer active)
+                                    </span>
                                   )}
-                                  {masterCategoryNames.map((cat) => (
-                                    <option key={cat} value={cat}>
-                                      {cat}
+                                  <select
+                                    className="ticket-row-badge-select"
+                                    disabled={!canEditTicketFields(ticket)}
+                                    style={{
+                                      color: '#334155',
+                                      backgroundColor: '#ffffff',
+                                      borderColor: '#e2e8f0',
+                                    }}
+                                    value={selectVal}
+                                    onChange={(e) =>
+                                      handleInlineUpdate(ticket, 'category', e.target.value)
+                                    }
+                                    title="Select active category"
+                                  >
+                                    <option value="" disabled>
+                                      {masterCategoriesLoaded &&
+                                      !masterCategoriesLoadError &&
+                                      rawCat &&
+                                      !matchedMasterCat
+                                        ? 'Select active category'
+                                        : 'All Categories'}
                                     </option>
-                                  ))}
-                                  {!matchedMasterCat && rawCat && (
-                                    <option value={rawCat}>
-                                      {capitalize(rawCat)}
-                                    </option>
-                                  )}
-                                </select>
+                                    {masterCategoryNames.map((cat) => (
+                                      <option key={cat} value={cat}>
+                                        {cat}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </>
                               );
                             })()}
-                            {(ticket.providerName || ticket.operator) && (
-                              <span
-                                className="ticket-provider-badge"
-                                title={`Provider: ${ticket.providerName || ticket.operator}`}
-                                style={{
-                                  fontSize: '11px',
-                                  color: '#475569',
-                                  background: '#f1f5f9',
-                                  border: '1px solid #e2e8f0',
-                                  borderRadius: '4px',
-                                  padding: '1px 6px',
-                                  fontWeight: 500,
-                                  maxWidth: '130px',
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  display: 'inline-block',
-                                }}
-                              >
-                                {ticket.providerName || ticket.operator}
-                              </span>
-                            )}
                           </div>
                         </td>
 
@@ -1901,7 +1967,7 @@ export default function TicketManagementPage() {
                                     handleInlineUpdate(ticket, 'assignedToId', Number(val));
                                   }
                                 }}
-                                title="Assign support staff"
+                                title="Assign to employee"
                               >
                                 <option value="" style={{ color: '#94a3b8' }}>
                                   Unassigned
@@ -2293,25 +2359,6 @@ export default function TicketManagementPage() {
                   </span>
                 </div>
 
-                {(viewingTicket.providerName || viewingTicket.operator) && (
-                  <div className="ticket-desc-meta-item">
-                    <span className="ticket-desc-meta-label">Provider:</span>
-                    <span
-                      style={{
-                        color: '#0f172a',
-                        background: '#ffffff',
-                        border: '1px solid #cbd5e1',
-                        padding: '3px 9px',
-                        fontSize: '12.5px',
-                        borderRadius: '6px',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {viewingTicket.providerName || viewingTicket.operator}
-                    </span>
-                  </div>
-                )}
-
                 <div className="ticket-desc-meta-item">
                   <span className="ticket-desc-meta-label">Priority:</span>
                   <span
@@ -2382,6 +2429,28 @@ export default function TicketManagementPage() {
                       : 'Not Assigned'}
                   </span>
                 </div>
+
+                {viewingTicket.assignedAt && (
+                  <div className="ticket-desc-meta-item">
+                    <span className="ticket-desc-meta-label">Assigned At:</span>
+                    <span>{formatDate(viewingTicket.assignedAt)}</span>
+                  </div>
+                )}
+
+                {viewingTicket.assignedToId && (
+                  <div className="ticket-desc-meta-item">
+                    <span className="ticket-desc-meta-label">Last Employee Activity:</span>
+                    <span>
+                      {viewingTicket.last_employee_action_at
+                        ? `${formatDate(viewingTicket.last_employee_action_at)}${
+                            viewingTicket.last_employee_action_type
+                              ? ` (${viewingTicket.last_employee_action_type})`
+                              : ''
+                          }`
+                        : 'No employee action yet'}
+                    </span>
+                  </div>
+                )}
 
                 {(viewingTicket.client || viewingTicket.customer) && (
                   <div className="ticket-desc-meta-item">
@@ -2458,7 +2527,7 @@ export default function TicketManagementPage() {
                 </div>
 
                 {/* Conditional Transaction Details if ticket was raised with transaction info */}
-                {(viewingTicket.transactionId || viewingTicket.amount || viewingTicket.providerName || viewingTicket.operator) && (
+                {(viewingTicket.transactionId || viewingTicket.amount) && (
                   <div style={{ marginTop: '12px', background: '#f8fafc', padding: '14px 16px', borderRadius: '10px', border: '1.5px solid #cbd5e1' }}>
                     <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#0f172a', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
@@ -2478,12 +2547,6 @@ export default function TicketManagementPage() {
                         <div>
                           <span style={{ color: '#475569', fontWeight: 600 }}>Amount: </span>
                           <strong style={{ color: '#0f172a', fontWeight: 700 }}>₹{Number(viewingTicket.amount).toLocaleString('en-IN')}</strong>
-                        </div>
-                      )}
-                      {(viewingTicket.providerName || viewingTicket.operator) && (
-                        <div>
-                          <span style={{ color: '#475569', fontWeight: 600 }}>Provider / Operator: </span>
-                          <strong style={{ color: '#0f172a', fontWeight: 700 }}>{viewingTicket.providerName || viewingTicket.operator}</strong>
                         </div>
                       )}
                     </div>

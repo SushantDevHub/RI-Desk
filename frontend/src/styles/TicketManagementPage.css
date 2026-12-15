@@ -126,6 +126,9 @@
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .ticket-table-scroll .db-table {
@@ -681,7 +684,7 @@
   justify-content: center;
   padding: 20px;
   background: rgba(15, 23, 42, 0.58);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(2px);
   animation: ticketOverlayIn 0.18s ease-out;
 }
 
@@ -691,6 +694,10 @@
   max-width: 760px;
   max-height: 90vh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
   padding: 28px;
   background: #ffffff;
   border: 1px solid #e5e7eb;
@@ -1040,8 +1047,10 @@
   justify-content: center;
   padding: 20px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   background: rgba(15, 23, 42, 0.62);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(2px);
 }
 
 /* Modal panels */
@@ -1050,6 +1059,10 @@
   width: 100%;
   max-height: 90vh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
   padding: 28px;
   border: 1px solid #e2e8f0;
   border-radius: 18px;
@@ -1377,6 +1390,10 @@
   word-break: break-word;
   max-height: 260px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 /* ─────────────────────────────────────────────
@@ -1804,7 +1821,7 @@
   justify-content: center;
   padding: 20px;
   background: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(5px);
+  backdrop-filter: blur(2px);
   animation: contactOverlayIn 0.2s ease-out;
 }
 

@@ -1,9 +1,10 @@
-import { validateRaiseTicket } from './ticketValidation.js';
 import {
   raiseNewTicket,
   getPublicTicketByTrackingToken,
   addPublicCommentByTrackingToken,
 } from './ticketService.js';
+import { getAllCategories } from '../../utils/categoryStore.js';
+import { findActiveCategoryByName, validateRaiseTicket } from './ticketValidation.js';
 
 function resolvePublicAppUrl(req) {
   const configured = String(process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
@@ -36,7 +37,20 @@ function resolvePublicAppUrl(req) {
  */
 export async function raiseTicketController(req, res) {
   try {
-    const { isValid, errors, data } = validateRaiseTicket(req.body);
+    const categories = await getAllCategories();
+    const categoryMaster = findActiveCategoryByName(categories, req.body?.category);
+    if (!categoryMaster) {
+      const errors = {
+        category: 'Please select an active category from Category Master.',
+      };
+      return res.status(400).json({
+        success: false,
+        error: errors.category,
+        errors,
+      });
+    }
+
+    const { isValid, errors, data } = validateRaiseTicket(req.body, categoryMaster);
 
     if (!isValid) {
       return res.status(400).json({

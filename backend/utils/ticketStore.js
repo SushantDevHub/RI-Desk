@@ -113,8 +113,16 @@ function mapTicketRow(row) {
     screenshot: row.screenshot ?? null,
     source: row.source || 'self_service_portal',
     isUnassigned: Boolean(row.isUnassigned),
+    assignedAt: toIsoString(row.assignedAt, null),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    last_employee_action_at: toIsoString(row.last_employee_action_at, null),
+    last_employee_action_type: row.last_employee_action_type ?? null,
+    inactivity_alert_count:
+      row.inactivity_alert_count !== null && row.inactivity_alert_count !== undefined
+        ? Number(row.inactivity_alert_count) || 0
+        : 0,
+    last_inactivity_alert_at: toIsoString(row.last_inactivity_alert_at, null),
     resolvedAt: row.resolvedAt ?? null,
     resolution: row.resolution ?? null,
     resolutionTime: parseResolutionTime(row.resolutionTime),
@@ -157,8 +165,13 @@ function buildTicketDbParams(t) {
     t.screenshot ?? null,
     String(t.source || 'self_service_portal'),
     computeIsUnassigned(t) ? 1 : 0,
+    toIsoString(t.assignedAt, null),
     toIsoString(t.createdAt, now),
     toIsoString(t.updatedAt, now),
+    toIsoString(t.last_employee_action_at, null),
+    t.last_employee_action_type ?? null,
+    Number.isFinite(Number(t.inactivity_alert_count)) ? Number(t.inactivity_alert_count) : 0,
+    toIsoString(t.last_inactivity_alert_at, null),
     toIsoString(t.resolvedAt, null),
     t.resolution ?? null,
     t.resolutionTime !== undefined && t.resolutionTime !== null
@@ -230,10 +243,11 @@ export async function saveAllTickets(tickets) {
           (id, subject, category, description, priority, status, userType,
            client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
            createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
-           operator, providerName, transactionId, amount, screenshot, source, isUnassigned,
-           createdAt, updatedAt, resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
+           operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
+           createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
+           resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
            lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
           subject = VALUES(subject),
           category = VALUES(category),
@@ -260,7 +274,12 @@ export async function saveAllTickets(tickets) {
           screenshot = VALUES(screenshot),
           source = VALUES(source),
           isUnassigned = VALUES(isUnassigned),
+          assignedAt = VALUES(assignedAt),
           updatedAt = VALUES(updatedAt),
+          last_employee_action_at = VALUES(last_employee_action_at),
+          last_employee_action_type = VALUES(last_employee_action_type),
+          inactivity_alert_count = VALUES(inactivity_alert_count),
+          last_inactivity_alert_at = VALUES(last_inactivity_alert_at),
           resolvedAt = VALUES(resolvedAt),
           resolution = VALUES(resolution),
           resolutionTime = VALUES(resolutionTime),
@@ -289,10 +308,11 @@ export async function addTicket(ticketData) {
         (id, subject, category, description, priority, status, userType,
          client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
          createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
-         operator, providerName, transactionId, amount, screenshot, source, isUnassigned,
-         createdAt, updatedAt, resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
+         operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
+         createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
+         resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
          lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       buildTicketDbParams(ticketData)
     );
     const created = await findTicketById(ticketData.id);
@@ -349,7 +369,12 @@ const TICKET_UPDATABLE_COLUMNS = new Set([
   'screenshot',
   'source',
   'isUnassigned',
+  'assignedAt',
   'updatedAt',
+  'last_employee_action_at',
+  'last_employee_action_type',
+  'inactivity_alert_count',
+  'last_inactivity_alert_at',
   'resolvedAt',
   'resolution',
   'resolutionTime',
@@ -365,13 +390,17 @@ const TICKET_UPDATABLE_COLUMNS = new Set([
 /**
  * Updates a ticket by ticket ID via parameterized MySQL UPDATE.
  */
-export async function updateTicket(id, updates) {
+export async function updateTicket(id, updates, options = {}) {
   if (!isSafeStringId(id)) return null;
   const pool = getPool();
   const strId = id.trim();
+  const skipTouchUpdatedAt = Boolean(options?.skipTouchUpdatedAt);
 
   if (pool) {
     const nextUpdates = { ...(updates || {}) };
+    if (nextUpdates.assignedToId !== undefined && nextUpdates.assignedEmployeeId === undefined) {
+      nextUpdates.assignedEmployeeId = nextUpdates.assignedToId;
+    }
     if (
       (nextUpdates.assignedToId !== undefined || nextUpdates.assignedTo !== undefined) &&
       nextUpdates.isUnassigned === undefined
@@ -391,7 +420,7 @@ export async function updateTicket(id, updates) {
     const entries = Object.entries(nextUpdates).filter(
       ([key]) => TICKET_UPDATABLE_COLUMNS.has(key) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)
     );
-    if (!entries.some(([key]) => key === 'updatedAt')) {
+    if (!skipTouchUpdatedAt && !entries.some(([key]) => key === 'updatedAt')) {
       entries.push(['updatedAt', new Date().toISOString()]);
     }
 
@@ -406,6 +435,10 @@ export async function updateTicket(id, updates) {
       }
       if (key === 'isUnassigned') {
         return val ? 1 : 0;
+      }
+      if (key === 'inactivity_alert_count') {
+        const num = Number(val);
+        return Number.isFinite(num) && num >= 0 ? Math.floor(num) : 0;
       }
       if (key === 'resolutionTime') {
         if (val === undefined || val === null) return null;
@@ -449,9 +482,32 @@ export async function updateTicket(id, updates) {
   const index = tickets.findIndex((ticket) => String(ticket.id) === strId);
   if (index === -1) return null;
 
+  const fallbackUpdates = { ...(updates || {}) };
+  if (fallbackUpdates.assignedToId !== undefined && fallbackUpdates.assignedEmployeeId === undefined) {
+    fallbackUpdates.assignedEmployeeId = fallbackUpdates.assignedToId;
+  }
+  if (
+    (fallbackUpdates.assignedToId !== undefined || fallbackUpdates.assignedTo !== undefined) &&
+    fallbackUpdates.isUnassigned === undefined
+  ) {
+    const hasId =
+      fallbackUpdates.assignedToId !== null &&
+      fallbackUpdates.assignedToId !== undefined &&
+      fallbackUpdates.assignedToId !== '' &&
+      fallbackUpdates.assignedToId !== 0;
+    const hasName =
+      Boolean(fallbackUpdates.assignedTo) &&
+      String(fallbackUpdates.assignedTo).trim().toLowerCase() !== 'unassigned' &&
+      String(fallbackUpdates.assignedTo).trim() !== '';
+    fallbackUpdates.isUnassigned = !hasId && !hasName;
+  }
+
   tickets[index] = {
     ...tickets[index],
-    ...updates,
+    ...fallbackUpdates,
+    ...(skipTouchUpdatedAt || fallbackUpdates.updatedAt
+      ? {}
+      : { updatedAt: new Date().toISOString() }),
   };
   syncJsonBackup(tickets);
   return tickets[index];

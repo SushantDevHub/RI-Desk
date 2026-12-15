@@ -586,6 +586,90 @@ for (const col of clientExtraCols) {
       'ALTER TABLE ticket_comments ADD COLUMN isInternal TINYINT(1) NOT NULL DEFAULT 0 AFTER body'
     );
   }
+
+  const ticketInactivityCols = [
+    { name: 'assignedAt', def: 'VARCHAR(64) DEFAULT NULL AFTER isUnassigned' },
+    { name: 'last_employee_action_at', def: 'VARCHAR(64) DEFAULT NULL AFTER updatedAt' },
+    { name: 'last_employee_action_type', def: 'VARCHAR(64) DEFAULT NULL AFTER last_employee_action_at' },
+    { name: 'inactivity_alert_count', def: 'INT NOT NULL DEFAULT 0 AFTER last_employee_action_type' },
+    { name: 'last_inactivity_alert_at', def: 'VARCHAR(64) DEFAULT NULL AFTER inactivity_alert_count' },
+  ];
+  const allowedTicketInactivityCols = new Map(
+    ticketInactivityCols.map((col) => [col.name, col.def])
+  );
+  for (const col of ticketInactivityCols) {
+    if (
+      !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(col.name) ||
+      allowedTicketInactivityCols.get(col.name) !== col.def
+    ) {
+      throw new Error('Invalid ticket inactivity column migration definition');
+    }
+    const [existingCols] = await activePool.query(
+      'SHOW COLUMNS FROM tickets LIKE ?',
+      [col.name]
+    );
+    if (existingCols.length === 0) {
+      await activePool.query(
+        `ALTER TABLE tickets ADD COLUMN \`${col.name}\` ${col.def}`
+      );
+    }
+  }
+
+  const [inactivityIdx] = await activePool.query(
+    "SHOW INDEX FROM tickets WHERE Key_name = 'idx_tickets_last_employee_action'"
+  );
+  if (inactivityIdx.length === 0) {
+    await activePool.query(
+      'ALTER TABLE tickets ADD INDEX idx_tickets_last_employee_action (last_employee_action_at)'
+    );
+  }
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS ticket_inactivity_alerts (
+      id VARCHAR(64) PRIMARY KEY,
+      ticketId VARCHAR(64) NOT NULL,
+      employeeId BIGINT NOT NULL,
+      cycleStartAt VARCHAR(64) NOT NULL,
+      cycleNumber INT NOT NULL,
+      notificationId VARCHAR(64) NOT NULL DEFAULT '',
+      inactivityHours INT NOT NULL DEFAULT 24,
+      sentAt VARCHAR(64) NOT NULL,
+      UNIQUE KEY uniq_tia_cycle (ticketId, employeeId, cycleStartAt, cycleNumber),
+      INDEX idx_tia_ticket (ticketId),
+      INDEX idx_tia_sent (sentAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await activePool.query(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id VARCHAR(96) PRIMARY KEY,
+      type VARCHAR(64) NOT NULL DEFAULT 'general',
+      channel VARCHAR(32) NOT NULL DEFAULT 'app',
+      recipientRole VARCHAR(32) NOT NULL DEFAULT '',
+      recipientId VARCHAR(64) DEFAULT NULL,
+      recipientName VARCHAR(255) NOT NULL DEFAULT '',
+      senderId VARCHAR(64) DEFAULT NULL,
+      senderName VARCHAR(255) NOT NULL DEFAULT '',
+      senderRole VARCHAR(32) NOT NULL DEFAULT '',
+      ticketId VARCHAR(64) DEFAULT NULL,
+      ticketNumber VARCHAR(64) DEFAULT NULL,
+      ticketSubject VARCHAR(500) NOT NULL DEFAULT '',
+      title VARCHAR(500) NOT NULL DEFAULT '',
+      message TEXT,
+      workLeft TEXT,
+      clientName VARCHAR(255) NOT NULL DEFAULT '',
+      contactInfo VARCHAR(255) NOT NULL DEFAULT '',
+      metadata JSON DEFAULT NULL,
+      readFlag TINYINT(1) NOT NULL DEFAULT 0,
+      readBy JSON DEFAULT NULL,
+      readAt VARCHAR(64) DEFAULT NULL,
+      createdAt VARCHAR(64) NOT NULL,
+      INDEX idx_notifications_type (type),
+      INDEX idx_notifications_recipient (recipientRole, recipientId),
+      INDEX idx_notifications_ticket (ticketId),
+      INDEX idx_notifications_createdAt (createdAt)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 }
 
 async function createBootstrapConnection({ host, port, user, password }) {

@@ -239,7 +239,7 @@ html {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: 320px;
+  width: 368px;
   max-width: calc(100vw - 24px);
   background: #ffffff;
   border: 1px solid #e2e8f0;
@@ -393,6 +393,47 @@ html {
 
 .db-notif-dot.email {
   background: #2563eb;
+}
+
+.db-notif-item.inactivity-alert.unread {
+  background: #fff7ed;
+}
+
+.db-notif-item.inactivity-alert.unread:hover {
+  background: #ffedd5;
+}
+
+.db-notif-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 10.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.db-notif-alert-details {
+  display: grid;
+  gap: 2px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #475569;
+  word-break: break-word;
+}
+
+.db-notif-alert-details strong {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.db-notif-duration-val {
+  color: #b91c1c;
+  font-weight: 700;
 }
 .db-user-dropdown-container {
   position: relative;

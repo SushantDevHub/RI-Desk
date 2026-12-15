@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -27,6 +25,22 @@ const PRIORITY_COLORS = {
 function getCurrentMonth() {
   const now = new Date();
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function getIsoWeek(value) {
+  const thursday = new Date(
+    Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate())
+  );
+  const day = thursday.getUTCDay() || 7;
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - day);
+  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+  const weekNumber = Math.ceil(((thursday.getTime() - yearStart) / 86400000 + 1) / 7);
+  return `${thursday.getUTCFullYear()}-W${String(weekNumber).padStart(2, '0')}`;
+}
+
+function formatWeekLabel(value) {
+  const match = /^(\d{4})-W(\d{2})$/.exec(value);
+  return match ? `Week ${Number(match[2])}, ${match[1]}` : value;
 }
 
 function formatActivityDate(value) {
@@ -84,9 +98,12 @@ function MetricCard({ label, value, note, tone }) {
 
 export default function MyPerformancePage({ user }) {
   const currentMonth = getCurrentMonth();
+  const currentWeek = getIsoWeek(new Date());
+  const currentYear = String(new Date().getUTCFullYear());
   const [period, setPeriod] = useState('monthly');
   const [month, setMonth] = useState(currentMonth);
-  const [year, setYear] = useState(String(new Date().getUTCFullYear()));
+  const [week, setWeek] = useState(currentWeek);
+  const [year, setYear] = useState(currentYear);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -101,12 +118,19 @@ export default function MyPerformancePage({ user }) {
       setLoading(true);
       setError('');
       try {
-        const [monthYear, monthNumber] = month.split('-');
-        const query = new URLSearchParams({
-          period,
-          year: period === 'monthly' ? monthYear : year,
-          month: String(Number(monthNumber)),
-        });
+        const query = new URLSearchParams({ period });
+        if (period === 'monthly') {
+          const [monthYear, monthNumber] = month.split('-');
+          query.set('year', monthYear);
+          query.set('month', String(Number(monthNumber)));
+        } else if (period === 'weekly') {
+          const match = /^(\d{4})-W(\d{2})$/.exec(week);
+          if (!match) throw new Error('Choose a valid week.');
+          query.set('year', match[1]);
+          query.set('week', String(Number(match[2])));
+        } else {
+          query.set('year', year);
+        }
         const response = await fetch(`${API_BASE}/my-performance?${query}`, {
           headers: { Authorization: `Bearer ${getToken()}` },
           signal: controller.signal,
@@ -128,16 +152,33 @@ export default function MyPerformancePage({ user }) {
       active = false;
       controller.abort();
     };
-  }, [period, month, year, refreshKey]);
+  }, [period, month, week, year, refreshKey]);
 
   const summary = report?.summary || {};
-  const selectedYear = period === 'monthly' ? month.slice(0, 4) : year;
+  const yearOptions = Array.from(
+    new Set([
+      currentYear,
+      ...(report?.availableYears || []).map((availableYear) => String(availableYear)),
+    ])
+  ).sort((a, b) => Number(b) - Number(a));
+  const selectedYear = period === 'monthly'
+    ? month.slice(0, 4)
+    : period === 'weekly'
+      ? week.slice(0, 4)
+      : year;
 
   function togglePriorityHighlight(entry) {
     const priority = entry?.priority || entry?.payload?.priority;
     if (priority) {
       setHighlightedPriority((current) => current === priority ? '' : priority);
     }
+  }
+
+  function resetAnalyticsFilters() {
+    setPeriod('monthly');
+    setMonth(currentMonth);
+    setWeek(currentWeek);
+    setYear(currentYear);
   }
 
   return (
@@ -150,7 +191,13 @@ export default function MyPerformancePage({ user }) {
         <div className="my-performance-filters" aria-label="Performance filters">
           <label>
             <span>View</span>
-            <select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Performance period">
+            <select
+              className="analytics-filter-period"
+              value={period}
+              onChange={(event) => setPeriod(event.target.value)}
+              aria-label="Performance period"
+            >
+              <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
               <option value="yearly">Yearly</option>
             </select>
@@ -160,20 +207,49 @@ export default function MyPerformancePage({ user }) {
               <span>Month</span>
               <input
                 type="month"
+                className="analytics-filter-range"
                 value={month}
                 max={currentMonth}
                 onChange={(event) => setMonth(event.target.value || currentMonth)}
                 aria-label="Performance month"
               />
             </label>
+          ) : period === 'weekly' ? (
+            <label>
+              <span>Week</span>
+              <input
+                type="week"
+                className="analytics-filter-range"
+                value={week}
+                max={currentWeek}
+                onChange={(event) => setWeek(event.target.value || currentWeek)}
+                aria-label="Performance week"
+              />
+            </label>
           ) : (
             <label>
               <span>Year</span>
-              <select value={year} onChange={(event) => setYear(event.target.value)} aria-label="Performance year">
-                {(report?.availableYears?.length ? report.availableYears : [new Date().getUTCFullYear()])
-                  .map((option) => <option key={option} value={option}>{option}</option>)}
+              <select
+                className="analytics-filter-range"
+                value={year}
+                onChange={(event) => setYear(event.target.value)}
+                aria-label="Performance year"
+              >
+                {yearOptions.map((option) => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
               </select>
             </label>
+          )}
+          {(period !== 'monthly' || month !== currentMonth) && (
+            <button
+              type="button"
+              className="analytics-filter-clear"
+              onClick={resetAnalyticsFilters}
+              aria-label="Reset analytics filters"
+            >
+              Clear
+            </button>
           )}
         </div>
       </header>
@@ -183,6 +259,8 @@ export default function MyPerformancePage({ user }) {
         <div>
           <strong>{period === 'monthly'
             ? new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+            : period === 'weekly'
+              ? formatWeekLabel(week)
             : selectedYear}
           </strong>
           <span>Your personal performance snapshot</span>
@@ -202,38 +280,11 @@ export default function MyPerformancePage({ user }) {
             <MetricCard label="Assigned tickets" value={summary.totalAssigned ?? '—'} note="In this period" tone="blue" />
             <MetricCard label="Open" value={summary.open ?? '—'} note="Awaiting action" tone="amber" />
             <MetricCard label="In progress" value={summary.inProgress ?? '—'} note="Being worked on" tone="violet" />
-            <MetricCard label="Resolved" value={summary.resolved ?? '—'} note="Tickets assigned to you" tone="green" />
+            <MetricCard label="Resolved" value={summary.resolved ?? '—'} note="Closed during this period" tone="green" />
             </dl>
           </section>
 
           <section className="my-performance-charts" aria-label="Resolution analytics">
-            <article className="my-performance-panel my-performance-trend-panel">
-              <div className="my-performance-panel-heading">
-                <div><span className="my-performance-section-kicker">RESOLUTION PACE</span><h2>Daily resolution trend</h2></div>
-                <span className="my-performance-chart-period">
-                  {new Date(`${selectedYear}-${String(Number(month.slice(5, 7))).padStart(2, '0')}-01T00:00:00.000Z`)
-                    .toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
-                </span>
-              </div>
-              <div className="my-performance-chart">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={report?.dailyResolutionTrend || []} margin={{ top: 12, right: 12, left: -18, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="myPerformanceDailyFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#5278f6" stopOpacity={0.22} />
-                        <stop offset="100%" stopColor="#5278f6" stopOpacity={0.015} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid vertical={false} stroke="#edf0f5" />
-                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
-                    <Tooltip content={<PerformanceTooltip />} />
-                    <Area type="monotone" dataKey="totalTickets" stroke="#5278f6" strokeWidth={2.5} fill="url(#myPerformanceDailyFill)" activeDot={{ r: 5, strokeWidth: 0 }} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </article>
-
             <article className="my-performance-panel my-performance-trend-panel">
               <div className="my-performance-panel-heading">
                 <div><span className="my-performance-section-kicker">YEAR OVERVIEW</span><h2>Monthly resolution trend</h2></div>
@@ -245,7 +296,7 @@ export default function MyPerformancePage({ user }) {
                     <CartesianGrid vertical={false} stroke="#edf0f5" />
                     <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
                     <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
-                    <Tooltip content={<PerformanceTooltip />} />
+                    <Tooltip content={<PerformanceTooltip />} cursor={false} />
                     <Bar dataKey="totalTickets" fill="#73c9af" radius={[5, 5, 0, 0]} maxBarSize={28} />
                   </BarChart>
                 </ResponsiveContainer>

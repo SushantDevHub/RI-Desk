@@ -335,12 +335,6 @@ export default function TrackTicketPage() {
                     <span className="rt-summary-val">₹{Number(ticket.amount).toLocaleString('en-IN')}</span>
                   </div>
                 )}
-                {(ticket.providerName || ticket.operator) && (
-                  <div className="rt-summary-row">
-                    <span className="rt-summary-label">Provider / Operator</span>
-                    <span className="rt-summary-val">{ticket.providerName || ticket.operator}</span>
-                  </div>
-                )}
                 <div className="rt-summary-row">
                   <span className="rt-summary-label">Raised On</span>
                   <span className="rt-summary-val">{formatDateTime(ticket.createdAt)}</span>

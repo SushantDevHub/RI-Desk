@@ -38,9 +38,7 @@ export async function raiseNewTicket(ticketData, { publicAppUrl = '' } = {}) {
   );
   const status = openStatus?.value || 'open';
 
-  // Capitalize category cleanly (e.g. recharge -> Recharge)
-  const rawCat = ticketData.category.trim();
-  const formattedCategory = rawCat.charAt(0).toUpperCase() + rawCat.slice(1);
+  const formattedCategory = ticketData.category.trim();
 
   // Generate initial creation audit log (exclusively for clients)
   const initialLog = {

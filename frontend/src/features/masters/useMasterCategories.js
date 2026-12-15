@@ -8,16 +8,16 @@ import { getActiveCategories } from './categoryApi.js';
 export function useMasterCategories() {
   const [categories, setCategories] = useState([]);
   const [loadedFromApi, setLoadedFromApi] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const refresh = useCallback(async () => {
     try {
       const list = await getActiveCategories();
-      if (Array.isArray(list)) {
-        setCategories(list);
-        setLoadedFromApi(true);
-      }
-    } catch {
-      // Keep current API-fetched categories on transient network error
+      setCategories(list);
+      setLoadedFromApi(true);
+      setLoadError('');
+    } catch (error) {
+      setLoadError(error.message || 'Failed to load active ticket categories.');
     }
   }, []);
 
@@ -34,6 +34,7 @@ export function useMasterCategories() {
     categories,
     categoryNames: categories.map((c) => c.name),
     loadedFromApi,
+    loadError,
     refresh,
   };
 }

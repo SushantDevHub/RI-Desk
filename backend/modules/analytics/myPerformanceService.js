@@ -32,6 +32,12 @@ export function buildMyPerformanceReport(
   const assignedTickets = ticketRows.filter(
     (ticket) => isAssignedTo(ticket, employeeId) && isInRange(ticket.createdAt, range)
   );
+  const resolvedAssignedTickets = ticketRows.filter(
+    (ticket) =>
+      isAssignedTo(ticket, employeeId) &&
+      String(ticket.status || '').toLowerCase() === 'resolved' &&
+      isInRange(ticket.resolvedAt, range)
+  );
   const resolvedByMe = ticketRows.filter(
     (ticket) => String(ticket.resolvedById ?? '') === String(employeeId) &&
       isInRange(ticket.resolvedAt, range)
@@ -51,7 +57,10 @@ export function buildMyPerformanceReport(
   }));
 
   for (const ticket of trendRows) {
-    if (String(ticket.resolvedById ?? '') !== String(employeeId)) continue;
+    if (
+      !isAssignedTo(ticket, employeeId) ||
+      String(ticket.status || '').toLowerCase() !== 'resolved'
+    ) continue;
     const resolvedAt = new Date(ticket.resolvedAt || '');
     if (Number.isNaN(resolvedAt.getTime()) || resolvedAt.getUTCFullYear() !== range.year) continue;
 
@@ -80,7 +89,7 @@ export function buildMyPerformanceReport(
       totalAssigned: assignedTickets.length,
       open: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'open').length,
       inProgress: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'in-progress').length,
-      resolved: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'resolved').length,
+      resolved: resolvedAssignedTickets.length,
       resolvedByMe: resolvedByMe.length,
       resolutionRate: assignedTickets.length
         ? (assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'resolved').length /
@@ -99,6 +108,9 @@ export function buildMyPerformanceReport(
     recentActivity: [...ticketRows]
       .filter((ticket) =>
         (isAssignedTo(ticket, employeeId) && isInRange(ticket.createdAt, range)) ||
+        (isAssignedTo(ticket, employeeId) &&
+          String(ticket.status || '').toLowerCase() === 'resolved' &&
+          isInRange(ticket.resolvedAt, range)) ||
         (String(ticket.resolvedById ?? '') === String(employeeId) && isInRange(ticket.resolvedAt, range))
       )
       .sort((a, b) => Date.parse(b.updatedAt || b.resolvedAt || b.createdAt || 0) -

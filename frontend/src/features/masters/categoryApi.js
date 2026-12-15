@@ -32,7 +32,10 @@ async function req(url, options = {}) {
  */
 export async function getActiveCategories() {
   const data = await req(API_BASE);
-  return Array.isArray(data.categories) ? data.categories : [];
+  if (!Array.isArray(data.categories)) {
+    throw new Error('The categories API returned an invalid response.');
+  }
+  return data.categories;
 }
 
 /**

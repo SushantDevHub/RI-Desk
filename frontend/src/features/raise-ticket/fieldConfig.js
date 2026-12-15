@@ -2,44 +2,30 @@
  * Field configuration and helper options for the Raise Ticket module.
  */
 
-/**
- * Returns the provider category key ('mobile', 'dth', 'payment', 'electricity')
- * if the selected category requires a dependent searchable provider dropdown.
- * Supports flexible case matching and historical category variants.
- *
- * @param {string} category
- * @returns {'mobile' | 'dth' | 'payment' | 'electricity' | null}
- */
-export function getCategoryProviderType(category = '') {
-  if (!category) return null;
-  const norm = String(category).trim().toLowerCase();
+export const DESCRIPTION_MAX_LENGTH = 250;
 
-  // Mobile Recharge
-  if (norm.includes('mobile') || norm === 'recharge' || norm.includes('phone recharge')) {
+export function getCategoryProviderType(category = '') {
+  const normalized = String(category || '').trim().toLowerCase();
+  if (!normalized) return null;
+  if (
+    normalized.includes('mobile') ||
+    normalized === 'recharge' ||
+    normalized.includes('phone recharge')
+  ) {
     return 'mobile';
   }
-
-  // DTH Recharge
-  if (norm.includes('dth')) {
-    return 'dth';
-  }
-
-  // Gateway / Payment
-  if (norm.includes('gateway') || norm.includes('payment')) {
-    return 'payment';
-  }
-
-  // Electricity Bill
-  if (norm.includes('electric') || norm.includes('power board') || norm.includes('bijli')) {
+  if (normalized.includes('dth')) return 'dth';
+  if (normalized.includes('gateway') || normalized.includes('payment')) return 'payment';
+  if (
+    normalized.includes('electric') ||
+    normalized.includes('power board') ||
+    normalized.includes('bijli')
+  ) {
     return 'electricity';
   }
-
   return null;
 }
 
-/**
- * Provider / Board options definitions per category type.
- */
 export const CATEGORY_PROVIDERS = {
   mobile: {
     label: 'Mobile Operator',
@@ -102,27 +88,15 @@ export const CATEGORY_PROVIDERS = {
   },
 };
 
-export const DESCRIPTION_MAX_LENGTH = 250;
-
-/**
- * Fallback operator list for non-provider transaction categories.
- */
 export const OPERATORS = [
-  'Jio',
-  'Airtel',
-  'Vi',
-  'BSNL',
-  'Tata Play',
-  'Airtel Digital TV',
-  'Dish TV',
-  'Sun Direct',
-  'd2h',
-  'PhonePe',
-  'Google Pay',
-  'BharatPe',
-  'HDFC Vyapar',
-  'Paytm',
-  'Other',
+  ...new Set([
+    'Jio',
+    'Paytm',
+    ...CATEGORY_PROVIDERS.mobile.options,
+    ...CATEGORY_PROVIDERS.dth.options,
+    ...CATEGORY_PROVIDERS.payment.options,
+    ...CATEGORY_PROVIDERS.electricity.options,
+  ]),
 ];
 
 /**

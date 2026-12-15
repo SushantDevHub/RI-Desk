@@ -24,6 +24,10 @@ import featuresRoutes from './routes/features.js';
 import extrasRoutes from './routes/extras.js';
 import notificationSettingsRoutes from './routes/notificationSettings.js';
 import raiseTicketRoutes from './modules/tickets/ticketRoutes.js';
+import {
+  startInactivityScheduler,
+  stopInactivityScheduler,
+} from './modules/tickets/inactivityMonitorService.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -148,14 +152,20 @@ async function startServer() {
       console.log(`Auth API (JWT) listening on http://localhost:${PORT}`);
     });
 
-    process.on('SIGTERM', async () => {
-      console.log('SIGTERM signal received. Closing HTTP server and MySQL pool...');
+    startInactivityScheduler();
+
+    const shutdown = async (signal) => {
+      console.log(`${signal} signal received. Stopping scheduler, HTTP server and MySQL pool...`);
+      stopInactivityScheduler();
       server.close(async () => {
         await closeDB();
         console.log('Server closed.');
         process.exit(0);
       });
-    });
+    };
+
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
 
     return server;
   } catch (error) {

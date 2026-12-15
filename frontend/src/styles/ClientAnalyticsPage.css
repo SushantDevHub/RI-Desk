@@ -53,14 +53,15 @@
 
 .client-analytics-filters {
   flex-wrap: wrap;
+  align-items: flex-end;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 
 .client-analytics-filters label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   color: #475569;
   font-size: 11px;
   font-weight: 600;
@@ -68,23 +69,42 @@
 
 .client-analytics-filters select,
 .client-analytics-filters input {
-  min-width: 138px;
-  height: 36px;
-  padding: 6px 9px;
-  color: #1e293b;
+  min-width: 146px;
+  height: 38px;
+  padding: 0 10px;
+  color: #334155;
+  color-scheme: light;
   background: #ffffff;
   border: 1px solid #cbd5e1;
-  border-radius: 7px;
+  border-radius: 8px;
   font: inherit;
-  font-size: 12px;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
+.client-analytics-filters select.analytics-filter-period {
+  border-left: 3px solid #6366f1;
+}
+
+.client-analytics-filters select.analytics-filter-range,
+.client-analytics-filters input.analytics-filter-range {
+  border-left: 3px solid #2563eb;
+}
+
+.client-analytics-filters select:hover,
+.client-analytics-filters input:hover {
+  border-color: #94a3b8;
+}
+
+.client-analytics-filters select:focus,
+.client-analytics-filters input:focus,
 .client-analytics-filters select:focus-visible,
 .client-analytics-filters input:focus-visible {
-  border-color: #6366f1;
+  border-color: #4f46e5;
   outline: none;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
 }
 
 .client-analytics-period-note {
