@@ -98,6 +98,26 @@ button:not(:disabled):active,
 input, textarea, select { font-family: inherit; font-size: inherit; }
 textarea { resize: none; }
 a { color: inherit; text-decoration: none; }
+
+.analytics-filter-clear {
+  height: 38px;
+  padding: 0 14px;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.analytics-filter-clear:hover {
+  color: #0f172a;
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
 img, svg { max-width: 100%; }
 
 /* Shared client-side form validation indicators */
@@ -146,7 +166,7 @@ img, svg { max-width: 100%; }
   box-shadow:
     0 12px 28px rgba(15, 23, 42, 0.06),
     0 3px 10px rgba(79, 70, 229, 0.07);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(4px);
   animation: riLoaderCardIn 0.28s ease-out both;
 }
 
@@ -363,7 +383,20 @@ img, svg { max-width: 100%; }
   .ri-loader-progress-bar,
   .ri-loader-dots span,
   .ri-loader-card,
-  .ri-page-enter {
+  .ri-page-enter,
+  .extras-page,
+  .ticket-dialog-overlay,
+  .ticket-dialog,
+  .ticket-delete-dialog,
+  .contact-dialog-overlay,
+  .ask-admin-dialog-overlay,
+  .ask-admin-dialog,
+  .ask-emp-dialog-overlay,
+  .ask-emp-dialog,
+  .ticket-log-dialog-overlay,
+  .ticket-log-dialog,
+  .transfer-dialog-overlay,
+  .transfer-dialog {
     animation: none !important;
   }
   html,
@@ -426,6 +459,10 @@ select option {
   border: 1px solid #e2e8f0;
   overflow-x: auto;
   flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .ri-tab-btn,
@@ -447,7 +484,7 @@ select option {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 .ri-tab-btn:hover,

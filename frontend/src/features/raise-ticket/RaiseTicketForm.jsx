@@ -1,11 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
 import {
-  OPERATORS,
-  DESCRIPTION_MAX_LENGTH,
-  isTransactionCategory,
-  getCategoryProviderType,
   CATEGORY_PROVIDERS,
+  DESCRIPTION_MAX_LENGTH,
+  getCategoryProviderType,
+  isTransactionCategory,
   INITIAL_FORM_VALUES,
+  OPERATORS,
 } from './fieldConfig.js';
 import { useMasterCategories } from '../masters/useMasterCategories.js';
 import SearchableProviderSelect from './SearchableProviderSelect.jsx';
@@ -22,7 +22,11 @@ import '../../styles/raise-ticket.css';
  * @param {boolean} [props.showHeader=true] - Whether to render the brand header and title inside the card.
  */
 export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
-  const { categories: masterCategories, loadedFromApi: categoriesLoaded } = useMasterCategories();
+  const {
+    categories: masterCategories,
+    loadedFromApi: categoriesLoaded,
+    loadError: categoryLoadError,
+  } = useMasterCategories();
   const [formData, setFormData] = useState({ ...INITIAL_FORM_VALUES });
   const [fieldErrors, setFieldErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
@@ -43,9 +47,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       setFormData((prev) => ({
         ...prev,
         category: '',
-        provider: '',
-        customProvider: '',
-        operator: '',
       }));
     }
   }, [categoriesLoaded, masterCategories, formData.category]);
@@ -58,14 +59,12 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
   const showTxnFields = selectedCategoryObj
     ? Boolean(selectedCategoryObj.isTransaction)
     : isTransactionCategory(formData.category);
-
-  // Check if current category requires a category-dependent searchable provider dropdown
   const providerType = selectedCategoryObj
     ? selectedCategoryObj.providerType || getCategoryProviderType(formData.category)
     : getCategoryProviderType(formData.category);
-  const providerConfig = providerType ? CATEGORY_PROVIDERS[providerType] : null;
+  const providerConfig = CATEGORY_PROVIDERS[providerType] || null;
 
-  // Category change handler: resets provider and customProvider (Req #6)
+  // Category change handler
   function handleCategoryChange(e) {
     const newCategory = e.target.value;
 
@@ -77,13 +76,10 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       operator: '',
     }));
 
-    // Clear specific field errors for category, provider, customProvider, and operator
+    // Clear the category field error
     setFieldErrors((prev) => {
       const next = { ...prev };
       delete next.category;
-      delete next.provider;
-      delete next.customProvider;
-      delete next.operator;
       return next;
     });
 
@@ -92,48 +88,25 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
     }
   }
 
-  // Searchable provider selection handler
-  function handleProviderChange(selectedVal) {
+  function handleProviderChange(selectedValue) {
     setFormData((prev) => ({
       ...prev,
-      provider: selectedVal,
-      operator: selectedVal !== 'Other' ? selectedVal : (prev.customProvider || ''),
-      customProvider: selectedVal === 'Other' ? prev.customProvider : '',
+      provider: selectedValue,
+      customProvider: selectedValue === 'Other' ? prev.customProvider : '',
+      operator:
+        selectedValue === 'Other'
+          ? prev.customProvider.trim()
+          : selectedValue,
     }));
-
-    if (fieldErrors.provider) {
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next.provider;
-        return next;
-      });
-    }
-
-    if (selectedVal !== 'Other' && fieldErrors.customProvider) {
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next.customProvider;
-        return next;
-      });
-    }
   }
 
-  // Custom provider text change handler (when "Other" is selected)
   function handleCustomProviderChange(e) {
-    const val = e.target.value;
+    const customProvider = e.target.value;
     setFormData((prev) => ({
       ...prev,
-      customProvider: val,
-      operator: val.trim() || 'Other',
+      customProvider,
+      operator: customProvider.trim(),
     }));
-
-    if (fieldErrors.customProvider) {
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next.customProvider;
-        return next;
-      });
-    }
   }
 
   // Field change handler
@@ -305,24 +278,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       }
     }
 
-    // Category-dependent searchable provider validation (Req #2, #4, #5)
-    if (providerType) {
-      if (!formData.provider || !formData.provider.trim()) {
-        errors.provider = `Please select a ${providerConfig?.label?.toLowerCase() || 'provider'}.`;
-      } else if (formData.provider === 'Other') {
-        const cleanCustom = (formData.customProvider || '').trim();
-        if (!cleanCustom) {
-          errors.customProvider = 'Please enter your provider / board name.';
-        } else if (cleanCustom.length < 2 || cleanCustom.length > 150) {
-          errors.customProvider = 'Provider name must be between 2 and 150 characters.';
-        }
-      }
-    } else if (showTxnFields) {
-      if (!formData.operator) {
-        errors.operator = 'Please select operator/service.';
-      }
-    }
-
     return errors;
   }
 
@@ -342,19 +297,12 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
     setFieldErrors({});
 
     try {
-      // Determine final provider name
-      let finalProvider = null;
-      if (providerType) {
-        finalProvider =
-          formData.provider === 'Other'
-            ? formData.customProvider.trim()
-            : formData.provider.trim();
-      } else if (formData.operator) {
-        finalProvider = formData.operator.trim();
-      }
-
       // Prepare payload (strictly for clients)
-      // Save providerName and operator consistently (Req #7, #10, #11)
+      const finalProvider = providerConfig
+        ? formData.provider === 'Other'
+          ? formData.customProvider.trim() || 'Other'
+          : formData.provider.trim()
+        : formData.operator.trim();
       const payload = {
         name: formData.name.trim(),
         mobileNumber: formData.mobileNumber.replace(/\D/g, ''),
@@ -386,8 +334,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
         ticketId: response.ticketId,
         ...response.ticket,
         ...formData,
-        providerName: finalProvider,
-        operator: finalProvider,
         secretCode,
         trackingPath,
         trackingUrl,
@@ -633,13 +579,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
             </div>
           )}
 
-          {(submittedTicket.providerName || submittedTicket.operator) && (
-            <div className="rt-summary-row">
-              <span className="rt-summary-label">Provider / Operator</span>
-              <span className="rt-summary-val">{submittedTicket.providerName || submittedTicket.operator}</span>
-            </div>
-          )}
-
           <div className="rt-summary-row">
             <span className="rt-summary-label">Default Priority</span>
             <span className="rt-summary-val" style={{ textTransform: 'capitalize', color: '#2563eb' }}>
@@ -812,7 +751,73 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           {fieldErrors.category && (
             <span className="rt-field-err-text">{fieldErrors.category}</span>
           )}
+          {categoryLoadError && (
+            <span className="rt-field-err-text" role="alert">
+              {categoryLoadError}
+            </span>
+          )}
+          {categoriesLoaded && !categoryLoadError && masterCategories.length === 0 && (
+            <span className="rt-category-empty-message" role="status">
+              No active categories are configured. Please contact an administrator.
+            </span>
+          )}
         </div>
+
+        {providerConfig && (
+          <>
+            <SearchableProviderSelect
+              id="rt-provider"
+              label={`${providerConfig.label} (Optional)`}
+              placeholder={providerConfig.searchPlaceholder}
+              options={providerConfig.options}
+              value={formData.provider}
+              onChange={handleProviderChange}
+              disabled={loading}
+              required={false}
+            />
+
+            {formData.provider === 'Other' && (
+              <div className="rt-field rt-custom-provider-field">
+                <label className="rt-label" htmlFor="rt-custom-provider">
+                  Specify provider / board name (Optional)
+                </label>
+                <input
+                  id="rt-custom-provider"
+                  name="customProvider"
+                  type="text"
+                  className="rt-input"
+                  placeholder={`Enter ${providerConfig.label.toLowerCase()} name`}
+                  value={formData.customProvider}
+                  onChange={handleCustomProviderChange}
+                  disabled={loading}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        {!providerConfig && showTxnFields && (
+          <div className="rt-field">
+            <label className="rt-label" htmlFor="rt-operator">
+              Operator / Gateway (Optional)
+            </label>
+            <select
+              id="rt-operator"
+              name="operator"
+              className="rt-select"
+              value={formData.operator}
+              onChange={handleChange}
+              disabled={loading}
+            >
+              <option value="">Select operator / gateway</option>
+              {OPERATORS.map((operator) => (
+                <option key={operator} value={operator}>
+                  {operator}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Conditional Transaction Details Box */}
         {showTxnFields && (
@@ -866,69 +871,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
                 )}
               </div>
 
-              {providerType ? (
-                <>
-                  <div className="rt-field rt-field-full">
-                    <SearchableProviderSelect
-                      id="rt-provider"
-                      label={providerConfig.label}
-                      placeholder={providerConfig.searchPlaceholder}
-                      options={providerConfig.options}
-                      value={formData.provider}
-                      onChange={handleProviderChange}
-                      error={fieldErrors.provider}
-                      disabled={loading}
-                      required={true}
-                    />
-                  </div>
-
-                  {formData.provider === 'Other' && (
-                    <div className="rt-field rt-field-full rt-custom-provider-field">
-                      <label className="rt-label" htmlFor="rt-custom-provider">
-                        <span>Specify Provider / Board Name <span className="rt-req">*</span></span>
-                      </label>
-                      <input
-                        id="rt-custom-provider"
-                        name="customProvider"
-                        type="text"
-                        className={`rt-input ${fieldErrors.customProvider ? 'rt-input-error' : ''}`}
-                        placeholder={`Enter your ${providerConfig.label.toLowerCase()} name...`}
-                        value={formData.customProvider}
-                        onChange={handleCustomProviderChange}
-                        disabled={loading}
-                        autoFocus
-                      />
-                      {fieldErrors.customProvider && (
-                        <span className="rt-field-err-text">{fieldErrors.customProvider}</span>
-                      )}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="rt-field rt-field-full">
-                  <label className="rt-label" htmlFor="rt-operator">
-                    <span>Operator / Gateway <span className="rt-req">*</span></span>
-                  </label>
-                  <select
-                    id="rt-operator"
-                    name="operator"
-                    className={`rt-select ${fieldErrors.operator ? 'rt-input-error' : ''}`}
-                    value={formData.operator}
-                    onChange={handleChange}
-                    disabled={loading}
-                  >
-                    <option value="" disabled hidden>All Operators / Gateways</option>
-                    {OPERATORS.map((op) => (
-                      <option key={op} value={op}>
-                        {op}
-                      </option>
-                    ))}
-                  </select>
-                  {fieldErrors.operator && (
-                    <span className="rt-field-err-text">{fieldErrors.operator}</span>
-                  )}
-                </div>
-              )}
             </div>
           </div>
         )}

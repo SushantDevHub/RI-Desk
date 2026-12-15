@@ -13,19 +13,10 @@ import {
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 
-const PROVIDER_TYPE_LABELS = {
-  '': 'None',
-  mobile: 'Mobile Operator',
-  dth: 'DTH Service Provider',
-  payment: 'Payment Gateway / App',
-  electricity: 'Electricity Board / Provider',
-};
-
 const EMPTY_CATEGORY_FORM = {
   name: '',
   description: '',
   isTransaction: false,
-  providerType: '',
   status: '',
 };
 
@@ -140,10 +131,7 @@ export default function CategoryMasterPanel() {
       const matchesSearch =
         !q ||
         item.name.toLowerCase().includes(q) ||
-        String(item.description || '').toLowerCase().includes(q) ||
-        String(PROVIDER_TYPE_LABELS[item.providerType || ''] || '')
-          .toLowerCase()
-          .includes(q);
+        String(item.description || '').toLowerCase().includes(q);
       return matchesStatus && matchesSearch;
     });
   }, [categories, search, statusFilter]);
@@ -170,7 +158,6 @@ export default function CategoryMasterPanel() {
       name: item.name || '',
       description: item.description || '',
       isTransaction: Boolean(item.isTransaction),
-      providerType: item.providerType || '',
       status: item.status === 'inactive' ? 'inactive' : 'active',
     });
     setFieldErrors({});
@@ -202,7 +189,6 @@ export default function CategoryMasterPanel() {
       name: form.name.trim(),
       description: form.description.trim(),
       isTransaction: Boolean(form.isTransaction),
-      providerType: form.providerType || '',
       status: effectiveStatus === 'inactive' ? 'inactive' : 'active',
     };
 
@@ -389,7 +375,7 @@ export default function CategoryMasterPanel() {
           <input
             type="search"
             className="masters-search-input"
-            placeholder="Search category name, provider, or description..."
+            placeholder="Search category name or description..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search categories"
@@ -497,7 +483,6 @@ export default function CategoryMasterPanel() {
                   <th style={{ minWidth: 180 }}>Category Name</th>
                   <th>Description</th>
                   <th style={{ minWidth: 130 }}>Txn Fields</th>
-                  <th style={{ minWidth: 150 }}>Provider List</th>
                   <th style={{ width: 110 }}>Status</th>
                   <th style={{ width: 140, textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -523,11 +508,6 @@ export default function CategoryMasterPanel() {
                           }`}
                         >
                           {item.isTransaction ? 'Required' : 'Optional'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="masters-provider-text">
-                          {PROVIDER_TYPE_LABELS[item.providerType || ''] || 'None'}
                         </span>
                       </td>
                       <td>
@@ -723,6 +703,19 @@ export default function CategoryMasterPanel() {
                   <span className="ri-field-error">{fieldErrors.description}</span>
                 )}
               </div>
+
+              <label className="masters-checkbox-row" htmlFor="cat-master-transaction">
+                <input
+                  id="cat-master-transaction"
+                  type="checkbox"
+                  checked={form.isTransaction}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, isTransaction: e.target.checked }))
+                  }
+                  disabled={saving}
+                />
+                Require transaction ID and amount for tickets in this category
+              </label>
 
               <div className="masters-form-group">
                 <label htmlFor="cat-master-status">Status *</label>

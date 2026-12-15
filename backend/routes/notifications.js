@@ -18,6 +18,7 @@ import {
 } from '../utils/notificationStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 import { isSafeStringId } from '../utils/inputValidation.js';
+import { recordEmployeeTicketActionById } from '../modules/tickets/inactivityMonitorService.js';
 
 const router = express.Router();
 
@@ -49,7 +50,7 @@ router.get('/', authenticate, (req, res) => {
 });
 
 // POST /api/notifications/channel - Log a WhatsApp or Email notification
-router.post('/channel', authenticate, (req, res) => {
+router.post('/channel', authenticate, async (req, res) => {
   try {
     const {
       channel,
@@ -92,6 +93,14 @@ router.post('/channel', authenticate, (req, res) => {
       contactInfo: String(contactInfo || '').slice(0, 150),
       clientName: String(clientName || '').slice(0, 150),
     });
+
+    if (ticketId && isSafeStringId(ticketId) && String(req.user.role || '').toLowerCase() === 'employee') {
+      await recordEmployeeTicketActionById(
+        ticketId,
+        req.user,
+        `Sent ${normChannel === 'whatsapp' ? 'WhatsApp' : 'Email'} query`
+      );
+    }
 
     return res.status(201).json({
       success: true,

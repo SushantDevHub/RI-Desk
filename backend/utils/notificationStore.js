@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getPool } from '../config/db.js';
 import { getAllUsersSync } from './userStore.js';
 import { getAllClientsSync } from './clientStore.js';
 
@@ -8,6 +9,198 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const NOTIFICATIONS_FILE = path.join(DATA_DIR, 'notifications.json');
 const MOBILE_NOTIFICATIONS_FILE = path.join(DATA_DIR, 'mobile_notifications.json');
+
+let cachedNotifications = null;
+
+export function invalidateNotificationCache() {
+  cachedNotifications = null;
+}
+
+function safeJsonParse(val, fallback) {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'object') return val;
+  if (typeof val === 'string') {
+    try {
+      return JSON.parse(val) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+const CORE_NOTIF_KEYS = new Set([
+  'id',
+  'type',
+  'channel',
+  'recipientRole',
+  'recipientId',
+  'recipientName',
+  'senderId',
+  'senderName',
+  'senderRole',
+  'ticketId',
+  'ticketNumber',
+  'ticketSubject',
+  'title',
+  'message',
+  'workLeft',
+  'clientName',
+  'contactInfo',
+  'read',
+  'readBy',
+  'readAt',
+  'createdAt',
+]);
+
+function extractNotifMetadata(n = {}) {
+  const meta = {};
+  for (const [k, v] of Object.entries(n)) {
+    if (!CORE_NOTIF_KEYS.has(k) && v !== undefined) {
+      meta[k] = v;
+    }
+  }
+  return meta;
+}
+
+function mapNotificationDbRow(row) {
+  if (!row) return null;
+  const meta = safeJsonParse(row.metadata, {});
+  const readBy = safeJsonParse(row.readBy, []);
+  return {
+    ...meta,
+    id: String(row.id),
+    type: row.type || 'general',
+    channel: row.channel || 'app',
+    recipientRole: row.recipientRole || '',
+    recipientId:
+      row.recipientId === null || row.recipientId === undefined
+        ? null
+        : /^\d+$/.test(String(row.recipientId))
+        ? Number(row.recipientId)
+        : String(row.recipientId),
+    recipientName: row.recipientName || '',
+    senderId:
+      row.senderId === null || row.senderId === undefined
+        ? null
+        : /^\d+$/.test(String(row.senderId))
+        ? Number(row.senderId)
+        : String(row.senderId),
+    senderName: row.senderName || '',
+    senderRole: row.senderRole || '',
+    ticketId: row.ticketId ?? null,
+    ticketNumber: row.ticketNumber ?? null,
+    ticketSubject: row.ticketSubject || '',
+    title: row.title || '',
+    message: row.message ?? '',
+    workLeft: row.workLeft ?? '',
+    clientName: row.clientName || '',
+    contactInfo: row.contactInfo || '',
+    read: Boolean(row.readFlag),
+    readBy: Array.isArray(readBy) ? readBy.map(String) : [],
+    ...(row.readAt ? { readAt: row.readAt } : {}),
+    createdAt: row.createdAt || new Date().toISOString(),
+  };
+}
+
+function buildNotificationDbParams(n) {
+  return [
+    String(n.id),
+    String(n.type || 'general').slice(0, 64),
+    String(n.channel || getNotificationChannel(n)).slice(0, 32),
+    String(n.recipientRole || '').slice(0, 32),
+    n.recipientId !== undefined && n.recipientId !== null ? String(n.recipientId).slice(0, 64) : null,
+    String(n.recipientName || '').slice(0, 255),
+    n.senderId !== undefined && n.senderId !== null ? String(n.senderId).slice(0, 64) : null,
+    String(n.senderName || '').slice(0, 255),
+    String(n.senderRole || '').slice(0, 32),
+    n.ticketId !== undefined && n.ticketId !== null ? String(n.ticketId).slice(0, 64) : null,
+    n.ticketNumber !== undefined && n.ticketNumber !== null ? String(n.ticketNumber).slice(0, 64) : null,
+    String(n.ticketSubject || '').slice(0, 500),
+    String(n.title || '').slice(0, 500),
+    n.message ?? '',
+    n.workLeft ?? '',
+    String(n.clientName || '').slice(0, 255),
+    String(n.contactInfo || '').slice(0, 255),
+    JSON.stringify(extractNotifMetadata(n)),
+    n.read ? 1 : 0,
+    JSON.stringify(Array.isArray(n.readBy) ? n.readBy : []),
+    n.readAt ? String(n.readAt).slice(0, 64) : null,
+    String(n.createdAt || new Date().toISOString()).slice(0, 64),
+  ];
+}
+
+async function upsertNotificationInDb(pool, n) {
+  if (!pool || !n?.id) return;
+  await pool.execute(
+    `INSERT INTO notifications
+      (id, type, channel, recipientRole, recipientId, recipientName,
+       senderId, senderName, senderRole, ticketId, ticketNumber, ticketSubject,
+       title, message, workLeft, clientName, contactInfo, metadata,
+       readFlag, readBy, readAt, createdAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+      type = VALUES(type),
+      channel = VALUES(channel),
+      recipientRole = VALUES(recipientRole),
+      recipientId = VALUES(recipientId),
+      recipientName = VALUES(recipientName),
+      senderId = VALUES(senderId),
+      senderName = VALUES(senderName),
+      senderRole = VALUES(senderRole),
+      ticketId = VALUES(ticketId),
+      ticketNumber = VALUES(ticketNumber),
+      ticketSubject = VALUES(ticketSubject),
+      title = VALUES(title),
+      message = VALUES(message),
+      workLeft = VALUES(workLeft),
+      clientName = VALUES(clientName),
+      contactInfo = VALUES(contactInfo),
+      metadata = VALUES(metadata),
+      readFlag = VALUES(readFlag),
+      readBy = VALUES(readBy),
+      readAt = VALUES(readAt)`,
+    buildNotificationDbParams(n)
+  );
+}
+
+export async function hydrateNotificationsFromDB() {
+  const pool = getPool();
+  if (!pool) return getAllNotifications();
+
+  ensureFile();
+  try {
+    const raw = fs.readFileSync(NOTIFICATIONS_FILE, 'utf-8');
+    const jsonItems = JSON.parse(raw);
+    if (Array.isArray(jsonItems)) {
+      for (const n of jsonItems) {
+        if (!n?.id) continue;
+        await pool.execute(
+          `INSERT IGNORE INTO notifications
+            (id, type, channel, recipientRole, recipientId, recipientName,
+             senderId, senderName, senderRole, ticketId, ticketNumber, ticketSubject,
+             title, message, workLeft, clientName, contactInfo, metadata,
+             readFlag, readBy, readAt, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          buildNotificationDbParams(n)
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[Notifications DB Backfill] Warning:', err.message);
+  }
+
+  try {
+    const [rows] = await pool.query('SELECT * FROM notifications ORDER BY createdAt DESC');
+    const mapped = rows.map(mapNotificationDbRow).filter(Boolean);
+    cachedNotifications = mapped;
+    fs.writeFileSync(NOTIFICATIONS_FILE, JSON.stringify(mapped, null, 2));
+    return mapped;
+  } catch (err) {
+    console.warn('[Notifications DB Hydrate] Warning:', err.message);
+    return getAllNotifications();
+  }
+}
 
 function ensureFile() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -24,19 +217,34 @@ function ensureFile() {
 }
 
 export function getAllNotifications() {
+  if (Array.isArray(cachedNotifications)) {
+    return cachedNotifications;
+  }
   ensureFile();
   try {
     const raw = fs.readFileSync(NOTIFICATIONS_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    cachedNotifications = Array.isArray(parsed) ? parsed : [];
+    return cachedNotifications;
   } catch {
     return [];
   }
 }
 
-export function saveAllNotifications(items) {
+export function saveAllNotifications(items, options = {}) {
+  const normalized = Array.isArray(items) ? items : [];
+  cachedNotifications = normalized;
   ensureFile();
-  fs.writeFileSync(NOTIFICATIONS_FILE, JSON.stringify(items, null, 2));
+  fs.writeFileSync(NOTIFICATIONS_FILE, JSON.stringify(normalized, null, 2));
+
+  if (!options.skipDbSync) {
+    const pool = getPool();
+    if (pool) {
+      Promise.all(normalized.slice(0, 50).map((n) => upsertNotificationInDb(pool, n))).catch(
+        (err) => console.error('[Notifications DB Sync Error]:', err.message)
+      );
+    }
+  }
 }
 
 export function getAllMobileNotifications() {
@@ -137,6 +345,11 @@ export function isUserRecipient(n, userId, userRole = 'employee') {
   const normUserId = String(userId || '').trim();
   const normRole = String(userRole || '').trim().toLowerCase();
 
+  // Inactivity alerts are strictly Admin-only
+  if (n?.type === 'ticket_inactivity_alert') {
+    return normRole === 'admin';
+  }
+
   // Senders must never receive notifications or unread counts for actions they triggered
   if (
     normUserId &&
@@ -155,6 +368,7 @@ export function isUserRecipient(n, userId, userRole = 'employee') {
   ) {
     const targetLower = String(n.recipientId).trim().toLowerCase();
     if (targetLower === 'all') return true;
+    if (targetLower === 'admin' || targetLower === 'admins') return normRole === 'admin';
     if (targetLower === 'employees') return normRole === 'employee';
     if (targetLower === 'clients') return normRole === 'client';
     return String(n.recipientId) === normUserId;
@@ -163,6 +377,10 @@ export function isUserRecipient(n, userId, userRole = 'employee') {
   // If specific targetId is set
   if (n.targetId !== undefined && n.targetId !== null && String(n.targetId).trim() !== '') {
     return String(n.targetId) === normUserId;
+  }
+
+  if (n.recipientRole && String(n.recipientRole).trim().toLowerCase() === 'admin') {
+    return normRole === 'admin';
   }
 
   // Broadcast mobile notifications
@@ -389,6 +607,70 @@ export function addNotification({
 }
 
 /**
+ * Create an Admin-only 24-hour employee inactivity alert notification.
+ */
+export async function addInactivityAlertNotification({
+  ticketId,
+  ticketNumber = null,
+  ticketSubject = 'Support Ticket',
+  employeeId = null,
+  employeeName = 'Assigned Employee',
+  employeeMobile = '',
+  assignedAt = null,
+  lastEmployeeActionAt = null,
+  lastEmployeeActionType = null,
+  inactivityMs = 0,
+  inactivityDuration = '24h',
+  cycleStartAt = null,
+  cycleNumber = 1,
+  nowIso = new Date().toISOString(),
+}) {
+  const all = getAllNotifications();
+  const safeNum = ticketNumber || ticketId;
+  const cleanSubject = String(ticketSubject || 'Support Ticket').trim().slice(0, 300);
+  const cleanEmpName = String(employeeName || 'Assigned Employee').trim().slice(0, 150);
+  const cleanEmpMobile = String(employeeMobile || '').trim().slice(0, 32);
+
+  const newNotif = {
+    id: `notif_inactivity_${ticketId}_c${cycleNumber}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    type: 'ticket_inactivity_alert',
+    channel: 'app',
+    recipientRole: 'admin',
+    recipientId: 'admins',
+    recipientName: 'Admin',
+    senderId: null,
+    senderName: 'Inactivity Monitor',
+    senderRole: 'system',
+    ticketId: String(ticketId),
+    ticketNumber: String(safeNum),
+    ticketSubject: cleanSubject,
+    employeeId: employeeId !== null && employeeId !== undefined ? Number(employeeId) : null,
+    employeeName: cleanEmpName,
+    employeeMobile: cleanEmpMobile,
+    assignedAt: assignedAt || null,
+    lastEmployeeActionAt: lastEmployeeActionAt || null,
+    lastEmployeeActionType: lastEmployeeActionType || null,
+    inactivityMs: Number.isFinite(Number(inactivityMs)) ? Number(inactivityMs) : 0,
+    inactivityDuration: String(inactivityDuration || '24h'),
+    cycleStartAt: cycleStartAt || assignedAt || null,
+    cycleNumber: Number(cycleNumber) || 1,
+    title: `Inactivity Alert: #${safeNum} (${inactivityDuration} idle)`,
+    message: `Assigned employee ${cleanEmpName}${cleanEmpMobile ? ` (${cleanEmpMobile})` : ''} has not acted on ticket #${safeNum} for ${inactivityDuration}.`,
+    read: false,
+    readBy: [],
+    createdAt: nowIso,
+  };
+
+  const next = [newNotif, ...all];
+  saveAllNotifications(next, { skipDbSync: true });
+  const pool = getPool();
+  if (pool) {
+    await upsertNotificationInDb(pool, newNotif);
+  }
+  return newNotif;
+}
+
+/**
  * Dispatch Mobile Push Notification to Clients, Employees, All Users, or specific individual.
  */
 export function sendMobileNotification({
@@ -519,14 +801,21 @@ export function markNotificationRead(notificationId, userId) {
     readBy.push(String(userId));
   }
 
-  all[index] = {
+  const updatedItem = {
     ...item,
     read: true,
     readBy,
     readAt: new Date().toISOString(),
   };
+  all[index] = updatedItem;
 
-  saveAllNotifications(all);
+  saveAllNotifications(all, { skipDbSync: true });
+  const pool = getPool();
+  if (pool) {
+    upsertNotificationInDb(pool, updatedItem).catch((err) =>
+      console.error('[Notifications DB MarkRead Error]:', err.message)
+    );
+  }
   return all[index];
 }
 
@@ -536,6 +825,7 @@ export function markAllNotificationsRead(userId, userRole = 'employee', channel 
   const normChannel = channel ? String(channel).trim().toLowerCase() : null;
   let updatedCount = 0;
 
+  const changedItems = [];
   const updated = all.map((n) => {
     const itemChannel = getNotificationChannel(n);
     const channelMatches =
@@ -555,19 +845,33 @@ export function markAllNotificationsRead(userId, userRole = 'employee', channel 
       if (!readBy.map(String).includes(String(userId))) {
         readBy.push(String(userId));
         updatedCount += 1;
+        const nextItem = {
+          ...n,
+          read: true,
+          readBy,
+          readAt: new Date().toISOString(),
+        };
+        changedItems.push(nextItem);
+        return nextItem;
       }
       return {
         ...n,
         read: true,
         readBy,
-        readAt: new Date().toISOString(),
+        readAt: n.readAt || new Date().toISOString(),
       };
     }
     return n;
   });
 
   if (updatedCount > 0) {
-    saveAllNotifications(updated);
+    saveAllNotifications(updated, { skipDbSync: true });
+    const pool = getPool();
+    if (pool) {
+      Promise.all(changedItems.map((n) => upsertNotificationInDb(pool, n))).catch((err) =>
+        console.error('[Notifications DB MarkAllRead Error]:', err.message)
+      );
+    }
   }
 
   return updatedCount;
@@ -596,6 +900,12 @@ export function deleteNotification(notificationId, userId, userRole = 'employee'
   }
 
   all.splice(index, 1);
-  saveAllNotifications(all);
+  saveAllNotifications(all, { skipDbSync: true });
+  const pool = getPool();
+  if (pool) {
+    pool.execute('DELETE FROM notifications WHERE id = ?', [String(notificationId)]).catch((err) =>
+      console.error('[Notifications DB Delete Error]:', err.message)
+    );
+  }
   return { deleted: true };
 }

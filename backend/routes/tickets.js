@@ -23,6 +23,14 @@ import {
   isTicketAssignedToUser,
 } from '../modules/tickets/ticketAccess.js';
 import {
+  buildAssignmentResetFields,
+  buildEmployeeActionFields,
+  buildUnassignedResetFields,
+  clearTicketInactivityAlertHistory,
+  isTicketClosedOrResolved,
+  recordEmployeeTicketAction,
+} from '../modules/tickets/inactivityMonitorService.js';
+import {
   isValidEntityStatusValue,
   getEntityStatusLabel,
   getStatusesByEntity,
@@ -810,12 +818,20 @@ router.patch(
       });
 
       const currentLogs = getOrSynthesizeLogs(existing);
+      const nowIso = new Date().toISOString();
+      const assigneeChanged = String(existing.assignedToId || '') !== String(employee.id);
 
       const updated = await updateTicket(req.params.id, {
         assignedTo: employee.name,
         assignedToId: employee.id,
+        assignedEmployeeId: employee.id,
+        ...(assigneeChanged
+          ? buildAssignmentResetFields(nowIso)
+          : !existing.assignedAt
+          ? { assignedAt: nowIso }
+          : {}),
         logs: [...currentLogs, assignLog],
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       });
 
       if (!updated) {
@@ -969,15 +985,18 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
     });
 
     const currentLogs = getOrSynthesizeLogs(existing);
+    const nowIso = new Date().toISOString();
 
     const updated = await updateTicket(req.params.id, {
       assignedTo: newEmployeeName,
       assignedToId: targetEmployee.id,
+      assignedEmployeeId: targetEmployee.id,
+      ...buildAssignmentResetFields(nowIso),
       transferNotes: trimmedNotes,
-      lastTransferredAt: new Date().toISOString(),
+      lastTransferredAt: nowIso,
       lastTransferredBy: performerName,
       logs: [...currentLogs, transferLog],
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     });
 
     if (!updated) {
@@ -1347,9 +1366,45 @@ router.patch('/:id', authenticate, async (req, res) => {
       updates.logs = [...currentLogs, logEntry];
     }
 
-    updates.updatedAt = new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    let monitoringUpdates = {};
+    if (updates.assignedToId !== undefined) {
+      if (!updates.assignedToId) {
+        monitoringUpdates = buildUnassignedResetFields();
+      } else if (String(updates.assignedToId) !== String(existing.assignedToId || '')) {
+        monitoringUpdates = {
+          assignedEmployeeId: updates.assignedToId,
+          ...buildAssignmentResetFields(nowIso),
+        };
+      }
+    } else if (
+      isTicketClosedOrResolved(existing.status) &&
+      updates.status &&
+      !isTicketClosedOrResolved(updates.status) &&
+      (existing.assignedToId || existing.assignedEmployeeId)
+    ) {
+      monitoringUpdates = buildAssignmentResetFields(nowIso);
+    } else if (req.user.role === 'employee' && isTicketAssignedToUser(existing, req.user)) {
+      const actionLabel =
+        updates.status !== undefined && updates.status !== existing.status
+          ? `Changed status to ${formatStatus(updates.status)}`
+          : changes.length > 0
+          ? `Updated ${changes.map((c) => String(c.field || '').toLowerCase()).slice(0, 2).join(', ')}`
+          : 'Updated ticket';
+      monitoringUpdates = {
+        ...(!existing.assignedAt
+          ? { assignedAt: existing.lastTransferredAt || existing.createdAt || nowIso }
+          : {}),
+        ...buildEmployeeActionFields(actionLabel, nowIso),
+      };
+    }
 
-    const updated = await updateTicket(req.params.id, updates);
+    updates.updatedAt = nowIso;
+
+    const updated = await updateTicket(req.params.id, {
+      ...updates,
+      ...monitoringUpdates,
+    });
 
     let createdNotification = null;
     if (
@@ -1610,6 +1665,33 @@ router.put('/:id', authenticate, async (req, res) => {
       resolvedById = null;
     }
 
+    const nowIso = new Date().toISOString();
+    let putMonitoringUpdates = {};
+    if (!employee) {
+      putMonitoringUpdates = buildUnassignedResetFields();
+    } else if (String(employee.id) !== String(existing.assignedToId || '')) {
+      putMonitoringUpdates = {
+        assignedEmployeeId: employee.id,
+        ...buildAssignmentResetFields(nowIso),
+      };
+    } else if (
+      isTicketClosedOrResolved(existing.status) &&
+      !isTicketClosedOrResolved(normalizedPutStatus)
+    ) {
+      putMonitoringUpdates = buildAssignmentResetFields(nowIso);
+    } else if (req.user.role === 'employee' && isTicketAssignedToUser(existing, req.user)) {
+      const actionLabel =
+        existing.status !== normalizedPutStatus
+          ? `Changed status to ${formatStatus(normalizedPutStatus)}`
+          : 'Updated ticket information';
+      putMonitoringUpdates = {
+        ...(!existing.assignedAt
+          ? { assignedAt: existing.lastTransferredAt || existing.createdAt || nowIso }
+          : {}),
+        ...buildEmployeeActionFields(actionLabel, nowIso),
+      };
+    }
+
     const updated = await updateTicket(req.params.id, {
       subject: typeof subject === 'string' ? subject.trim() : (existing.subject || ''),
       userType,
@@ -1631,8 +1713,9 @@ router.put('/:id', authenticate, async (req, res) => {
       resolutionTime: resolution,
       resolvedBy,
       resolvedById,
+      ...putMonitoringUpdates,
       logs: updatedLogs,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     });
 
     if (!updated) {
@@ -1681,8 +1764,13 @@ router.get('/:id', authenticate, async (req, res) => {
     if (!isSafeStringId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
-    const ticket = await findTicketById(req.params.id);
+    let ticket = await findTicketById(req.params.id);
     if (!requireTicketView(ticket, req.user, res)) return;
+
+    const isBackgroundPoll = String(req.query?.background || '') === '1';
+    if (!isBackgroundPoll) {
+      ticket = await recordEmployeeTicketAction(ticket, req.user, 'Opened ticket details');
+    }
 
     const [logs, comments, tracking] = await Promise.all([
       Promise.resolve(getVisibleTicketLogs(ticket, req.user)),
@@ -1708,8 +1796,13 @@ router.get('/:id/logs', authenticate, async (req, res) => {
     if (!isSafeStringId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid ticket ID.' });
     }
-    const ticket = await findTicketById(req.params.id);
+    let ticket = await findTicketById(req.params.id);
     if (!requireTicketView(ticket, req.user, res)) return;
+
+    const isBackgroundPoll = String(req.query?.background || '') === '1';
+    if (!isBackgroundPoll) {
+      ticket = await recordEmployeeTicketAction(ticket, req.user, 'Viewed ticket details & logs');
+    }
 
     const allLogs = getOrSynthesizeLogs(ticket);
 
@@ -1821,7 +1914,18 @@ router.post('/:id/comments', authenticate, async (req, res) => {
       }),
     ];
 
+    const employeeCommentMonitoring =
+      req.user?.role === 'employee' && isTicketAssignedToUser(ticket, req.user)
+        ? {
+            ...(!ticket.assignedAt
+              ? { assignedAt: ticket.lastTransferredAt || ticket.createdAt || comment.createdAt }
+              : {}),
+            ...buildEmployeeActionFields('Added comment', comment.createdAt),
+          }
+        : {};
+
     await updateTicket(ticket.id, {
+      ...employeeCommentMonitoring,
       logs: nextLogs,
       updatedAt: comment.createdAt,
     });
@@ -1876,6 +1980,9 @@ router.post('/:id/tracking/revoke', authenticate, async (req, res) => {
       revokedBy: req.user?.name || 'Admin',
       reason,
     });
+    if (req.user?.role === 'employee' && isTicketAssignedToUser(ticket, req.user)) {
+      await recordEmployeeTicketAction(ticket, req.user, 'Revoked tracking link');
+    }
     const tracking = await getTicketTrackingStatus(ticket.id);
     return res.json({
       message: 'Tracking link revoked successfully.',
@@ -1904,6 +2011,9 @@ router.post('/:id/tracking/regenerate', authenticate, async (req, res) => {
       createdBy: req.user?.name || 'Admin',
       revokeExisting: true,
     });
+    if (req.user?.role === 'employee' && isTicketAssignedToUser(ticket, req.user)) {
+      await recordEmployeeTicketAction(ticket, req.user, 'Regenerated tracking link');
+    }
     const tracking = await getTicketTrackingStatus(ticket.id);
 
     const originHeader = String(req.headers?.origin || '').trim().replace(/\/+$/, '');
@@ -1991,6 +2101,7 @@ router.delete('/:id', authenticate, async (req, res) => {
       revokedBy: req.user?.name || 'Staff',
       reason: 'Ticket deleted.',
     });
+    await clearTicketInactivityAlertHistory(req.params.id);
 
     return res.json({
       message: 'Ticket deleted successfully.',

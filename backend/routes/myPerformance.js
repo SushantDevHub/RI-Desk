@@ -21,9 +21,6 @@ router.get('/', authenticate, async (req, res) => {
     }
 
     const range = parseEmployeeAnalyticsPeriod(req.query || {});
-    if (range.period === 'weekly') {
-      return res.status(400).json({ error: 'Period must be monthly or yearly.' });
-    }
     const trendMonth = Number(req.query.month ?? new Date().getUTCMonth() + 1);
     if (!Number.isInteger(trendMonth) || trendMonth < 1 || trendMonth > 12) {
       return res.status(400).json({ error: 'Month must be between 1 and 12.' });
@@ -37,9 +34,9 @@ router.get('/', authenticate, async (req, res) => {
     }
 
     const trendRange = getMyPerformanceYearRange(range.year);
-    const ticketRange = range.period === 'monthly'
-      ? { startAt: range.startAt, endAt: range.endAt }
-      : { startAt: trendRange.startAt, endAt: trendRange.endAt };
+    const ticketRange = range.period === 'yearly'
+      ? { startAt: trendRange.startAt, endAt: trendRange.endAt }
+      : { startAt: range.startAt, endAt: range.endAt };
     const [ticketResult, trendResult, yearResult] = await Promise.all([
       pool.execute(
         `SELECT id, subject, status, priority, createdAt, updatedAt,
@@ -48,19 +45,24 @@ router.get('/', authenticate, async (req, res) => {
          WHERE (
            ((assignedToId = ? OR assignedEmployeeId = ?)
              AND createdAt >= ? AND createdAt < ?)
+           OR ((assignedToId = ? OR assignedEmployeeId = ?)
+             AND status = 'resolved' AND resolvedAt >= ? AND resolvedAt < ?)
            OR (resolvedById = ? AND resolvedAt >= ? AND resolvedAt < ?)
          )
          ORDER BY updatedAt DESC, id DESC`,
         [
           employeeId, employeeId, ticketRange.startAt, ticketRange.endAt,
+          employeeId, employeeId, ticketRange.startAt, ticketRange.endAt,
           employeeId, ticketRange.startAt, ticketRange.endAt,
         ]
       ),
       pool.execute(
-        `SELECT resolvedAt, resolvedById
+        `SELECT resolvedAt, status, assignedToId, assignedEmployeeId
          FROM tickets
-         WHERE resolvedById = ? AND resolvedAt >= ? AND resolvedAt < ?`,
-        [employeeId, trendRange.startAt, trendRange.endAt]
+         WHERE (assignedToId = ? OR assignedEmployeeId = ?)
+           AND status = 'resolved'
+           AND resolvedAt >= ? AND resolvedAt < ?`,
+        [employeeId, employeeId, trendRange.startAt, trendRange.endAt]
       ),
       pool.execute(
         `SELECT ticketYear FROM (
@@ -90,7 +92,7 @@ router.get('/', authenticate, async (req, res) => {
       ...new Set([
         currentYear,
         ...yearResult[0]
-          .map((row) => Number(row.year))
+          .map((row) => Number(row.ticketYear))
           .filter((year) => Number.isInteger(year) && year >= 1900 && year <= currentYear),
       ]),
     ].sort((a, b) => b - a);

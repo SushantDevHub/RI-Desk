@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPool } from '../config/db.js';
+import { hydrateNotificationsFromDB } from './notificationStore.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -82,10 +83,11 @@ export async function migrateFromJSON() {
               (id, subject, category, description, priority, status, userType,
                client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
                createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
-               operator, providerName, transactionId, amount, screenshot, source, isUnassigned,
-               createdAt, updatedAt, resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
+               operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
+               createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
+               resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
                lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               String(t.id),
               String(t.subject || ''),
@@ -113,8 +115,13 @@ export async function migrateFromJSON() {
               t.screenshot ?? null,
               String(t.source || 'self_service_portal'),
               unassigned ? 1 : 0,
+              toIsoString(t.assignedAt, null),
               toIsoString(t.createdAt, new Date().toISOString()),
               toIsoString(t.updatedAt, new Date().toISOString()),
+              toIsoString(t.last_employee_action_at, null),
+              t.last_employee_action_type ?? null,
+              Number.isFinite(Number(t.inactivity_alert_count)) ? Number(t.inactivity_alert_count) : 0,
+              toIsoString(t.last_inactivity_alert_at, null),
               toIsoString(t.resolvedAt, null),
               t.resolution ?? null,
               t.resolutionTime !== undefined && t.resolutionTime !== null
@@ -206,6 +213,12 @@ export async function migrateFromJSON() {
     } catch {
       // Ignore if table doesn't exist yet
     }
+  }
+
+  try {
+    await hydrateNotificationsFromDB();
+  } catch (err) {
+    console.warn('[MySQL Migration] Warning hydrating notifications:', err.message);
   }
 
   return { usersMigrated, ticketsMigrated, clientsMigrated };

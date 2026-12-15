@@ -373,11 +373,14 @@ export default function TicketLogsDialog({ ticket, onClose }) {
         if (!isBackground && logs.length === 0) {
           setLoading(true);
         }
-        const res = await fetch(`${API}/tickets/${ticket.id}/logs`, {
-          headers: {
-            Authorization: `Bearer ${getToken()}`,
-          },
-        });
+        const res = await fetch(
+          `${API}/tickets/${encodeURIComponent(ticket.id)}/logs${isBackground ? '?background=1' : ''}`,
+          {
+            headers: {
+              Authorization: `Bearer ${getToken()}`,
+            },
+          }
+        );
         if (!res.ok) throw new Error(`Failed to load logs (${res.status})`);
         const text = await res.text();
         if (isBackground && text && text === lastPayloadText) {

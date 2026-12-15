@@ -2,20 +2,17 @@
  * Validation rules for the Public/Standalone Raise Ticket module.
  */
 
-// Categories that typically involve financial or operator transactions
-export const TRANSACTION_CATEGORIES = [
-  'recharge',
-  'payment',
-  'wallet',
-  'dth',
-  'electricity',
-  'fastag',
-  'bill payment',
-];
+export function findActiveCategoryByName(categories, requestedName = '') {
+  const normalizedName = String(requestedName || '').trim().toLowerCase();
+  if (!normalizedName || !Array.isArray(categories)) return null;
 
-export function isTransactionCategory(category = '') {
-  const norm = String(category || '').trim().toLowerCase();
-  return TRANSACTION_CATEGORIES.some((cat) => norm.includes(cat));
+  return (
+    categories.find(
+      (category) =>
+        category?.status === 'active' &&
+        String(category.name || '').trim().toLowerCase() === normalizedName
+    ) || null
+  );
 }
 
 export const SAFE_SCREENSHOT_DATA_URL_REGEX =
@@ -33,7 +30,7 @@ export function isSafeScreenshotDataUrl(value) {
  * @param {object} body - Request body
  * @returns {{ isValid: boolean, errors: Record<string, string>, data: object }}
  */
-export function validateRaiseTicket(body = {}) {
+export function validateRaiseTicket(body = {}, categoryMaster = null) {
   const errors = {};
   const safeBody = body && typeof body === 'object' ? body : {};
 
@@ -47,7 +44,9 @@ export function validateRaiseTicket(body = {}) {
   // Tickets are exclusively for Clients (no retailer, no generic users)
   const userType = 'client';
 
-  const category = typeof safeBody.category === 'string' ? safeBody.category.trim() : '';
+  const category =
+    categoryMaster?.name ||
+    (typeof safeBody.category === 'string' ? safeBody.category.trim() : '');
   const subject = typeof safeBody.subject === 'string' ? safeBody.subject.trim() : '';
   const description = typeof safeBody.description === 'string' ? safeBody.description.trim() : '';
   const email = typeof safeBody.email === 'string' ? safeBody.email.trim() : '';
@@ -113,7 +112,7 @@ export function validateRaiseTicket(body = {}) {
   }
 
   // Conditional transaction fields validation
-  const requiresTxn = isTransactionCategory(category);
+  const requiresTxn = Boolean(categoryMaster?.isTransaction);
   if (requiresTxn) {
     if (!transactionId) {
       errors.transactionId = 'Transaction ID / UTR is required for transaction issues.';
@@ -123,21 +122,6 @@ export function validateRaiseTicket(body = {}) {
     }
   } else if (amount !== null && (!Number.isFinite(amount) || amount < 0 || amount > 100000000)) {
     errors.amount = 'Please enter a valid transaction amount.';
-  }
-
-  // Category-dependent provider validation (Mobile, DTH, Payment, Electricity)
-  const normCat = category.toLowerCase();
-  const requiresProvider =
-    normCat.includes('mobile') ||
-    normCat === 'recharge' ||
-    normCat.includes('dth') ||
-    normCat.includes('gateway') ||
-    normCat.includes('payment') ||
-    normCat.includes('electric') ||
-    normCat.includes('bijli');
-
-  if (requiresProvider && !providerName) {
-    errors.provider = 'Provider / operator name is required.';
   }
 
   // Screenshot validation (only safe image data URIs up to 5MB / ~7MB base64)
