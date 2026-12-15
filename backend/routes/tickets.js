@@ -707,28 +707,10 @@ router.post('/', requireAdmin, async (req, res) => {
       console.warn('Ticket client sync error:', syncErr.message);
     }
 
-    let createdNotification = null;
-    if (employee) {
-      try {
-        createdNotification = addNotification({
-          recipientId: employee.id,
-          recipientName: employee.name,
-          senderId: req.user.id,
-          senderName: req.user.name || 'Admin User',
-          ticketId: ticket.id,
-          ticketNumber: ticket.ticketNumber || ticket.id,
-          ticketSubject: ticket.subject || ticket.category || 'Ticket',
-          type: 'ticket_assigned',
-        });
-      } catch (notifErr) {
-        console.error('Failed to create assignment notification on create:', notifErr);
-      }
-    }
-
     return res.status(201).json({
       message: 'Ticket created successfully.',
       ticket,
-      notification: createdNotification,
+      notification: null,
     });
   } catch (error) {
     console.error('Create ticket error:', error);

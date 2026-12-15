@@ -73,7 +73,7 @@ function WeeklyChartTooltip({ active, payload, label }) {
   return (
     <div className="client-analytics-weekly-tooltip">
       <span>{label}</span>
-      <strong>{payload[0].value} tickets solved</strong>
+      <strong>{payload[0].value} resolved tickets</strong>
     </div>
   );
 }
@@ -101,7 +101,7 @@ function getEmployeeStatusClass(status) {
   return String(status || 'active').toLowerCase() === 'inactive' ? 'is-inactive' : 'is-active';
 }
 
-export default function EmployeeAnalyticsPage() {
+export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
   const [period, setPeriod] = useState('monthly');
   const [month, setMonth] = useState(getCurrentMonth);
   const [week, setWeek] = useState(getCurrentWeek);
@@ -177,7 +177,7 @@ export default function EmployeeAnalyticsPage() {
       : report?.period === 'weekly' && report.week
         ? formatWeekLabel(`${report.year}-W${String(report.week).padStart(2, '0')}`)
         : String(report?.year || year);
-  const weeklySolvedTotal =
+  const weeklyResolvedTotal =
     report?.weeklyWaveChart?.reduce((total, day) => total + day.totalTickets, 0) || 0;
   const leaderboard = report?.leaderboard || [];
   const employees = report?.employees || [];
@@ -204,7 +204,9 @@ export default function EmployeeAnalyticsPage() {
     <div className="client-analytics-page" aria-busy={loading}>
       <header className="client-analytics-header">
         <div>
-          <h1>Employee Analytics</h1>
+          {showPageTitle ? (
+            <h1>Employee Analytics</h1>
+          ) : null}
           <p>Ticket workload and resolutions by employee</p>
         </div>
         <div className="client-analytics-filters">
@@ -285,12 +287,12 @@ export default function EmployeeAnalyticsPage() {
               >
                 <div className="client-analytics-card-heading">
                   <div>
-                    <h2 id="employee-analytics-weekly-title">Weekly Tickets Solved</h2>
-                    <p>Resolved by employees · {displayedPeriodLabel}</p>
+                    <h2 id="employee-analytics-weekly-title">Weekly Resolved Tickets</h2>
+                    <p>Resolved tickets · {displayedPeriodLabel}</p>
                   </div>
                   <div className="client-analytics-weekly-total">
-                    <strong>{weeklySolvedTotal.toLocaleString()}</strong>
-                    <span>tickets solved</span>
+                    <strong>{weeklyResolvedTotal.toLocaleString()}</strong>
+                    <span>resolved tickets</span>
                   </div>
                 </div>
                 {report.weeklyWaveChart?.length ? (
@@ -321,7 +323,7 @@ export default function EmployeeAnalyticsPage() {
                         <Area
                           type="monotone"
                           dataKey="totalTickets"
-                          name="Tickets solved"
+                          name="Resolved tickets"
                           stroke="#16a34a"
                           strokeWidth={2.5}
                           fill="url(#weeklyTicketsFill)"
@@ -345,8 +347,8 @@ export default function EmployeeAnalyticsPage() {
               >
                 <div className="client-analytics-card-heading">
                   <div>
-                    <h2 id="employee-analytics-weekly-top">Employees</h2>
-                    <p>Tickets solved · {displayedPeriodLabel}</p>
+                    <h2 id="employee-analytics-weekly-top">Top 10 Employees</h2>
+                    <p>Top 10 by resolved tickets · {displayedPeriodLabel}</p>
                   </div>
                 </div>
                 {leaderboard.length ? (
@@ -359,11 +361,10 @@ export default function EmployeeAnalyticsPage() {
                         <span className="client-analytics-rank">{index + 1}</span>
                         <button
                           type="button"
-                          className="client-analytics-client-link employee-analytics-employee-link"
+                          className="client-analytics-client-link"
                           onClick={() => setHighlighted(employee)}
                         >
-                          <span>{employee.name}</span>
-                          <small>{employee.status}</small>
+                          {employee.name}
                         </button>
                         <strong>{employee.totalTickets}</strong>
                       </li>
@@ -382,8 +383,8 @@ export default function EmployeeAnalyticsPage() {
               >
                 <div className="client-analytics-card-heading">
                   <div>
-                    <h2 id="employee-analytics-leaderboard-title">Top Employees</h2>
-                    <p>Tickets solved · {displayedPeriodLabel}</p>
+                    <h2 id="employee-analytics-leaderboard-title">Top 10 Employees</h2>
+                    <p>Top 10 by resolved tickets · {displayedPeriodLabel}</p>
                   </div>
                 </div>
                 {leaderboard.length ? (
@@ -396,11 +397,10 @@ export default function EmployeeAnalyticsPage() {
                         <span className="client-analytics-rank">{index + 1}</span>
                         <button
                           type="button"
-                          className="client-analytics-client-link employee-analytics-employee-link"
+                          className="client-analytics-client-link"
                           onClick={() => setHighlighted(employee)}
                         >
-                          <span>{employee.name}</span>
-                          <small>{employee.status}</small>
+                          {employee.name}
                         </button>
                         <strong>{employee.totalTickets}</strong>
                       </li>
@@ -418,8 +418,8 @@ export default function EmployeeAnalyticsPage() {
                 >
                   <div className="client-analytics-card-heading">
                     <div>
-                      <h2 id="employee-analytics-chart-title">Tickets Solved</h2>
-                      <p>Resolution totals by employee</p>
+                      <h2 id="employee-analytics-chart-title">Resolved Tickets</h2>
+                      <p>Resolved ticket totals by employee</p>
                     </div>
                   </div>
                   {report.monthlyBarChart?.length ? (
@@ -433,7 +433,7 @@ export default function EmployeeAnalyticsPage() {
                             innerRadius={62}
                             outerRadius={108}
                             paddingAngle={2}
-                            activeShape={(props) => (
+                            shape={(props) => (
                               <SelectablePieSector
                                 {...props}
                                 highlightedEmployeeKey={highlightedEmployeeKey}
@@ -464,8 +464,8 @@ export default function EmployeeAnalyticsPage() {
                 >
                   <div className="client-analytics-card-heading">
                     <div>
-                      <h2 id="employee-analytics-yearly-chart-title">Yearly Tickets Solved</h2>
-                      <p>Monthly resolutions by employee · {displayedPeriodLabel}</p>
+                      <h2 id="employee-analytics-yearly-chart-title">Yearly Resolved Tickets</h2>
+                      <p>Monthly resolved tickets by employee · {displayedPeriodLabel}</p>
                     </div>
                   </div>
                   {yearlyChartData.length && report.yearlyLineChart?.series?.length ? (
@@ -505,10 +505,6 @@ export default function EmployeeAnalyticsPage() {
               <div className="client-analytics-card-heading">
                 <div>
                   <h2>Employee Ticket Performance</h2>
-                  <p>
-                    Assigned workload uses ticket creation date and current assignment. Solved counts
-                    use resolution date and the employee recorded as resolver.
-                  </p>
                 </div>
                 <span className="client-analytics-record-count">
                   {employees.length} employees · {displayedPeriodLabel}
@@ -526,7 +522,6 @@ export default function EmployeeAnalyticsPage() {
                         <th>Open</th>
                         <th>In Progress</th>
                         <th>Resolved</th>
-                        <th>Solved by Employee</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -548,7 +543,6 @@ export default function EmployeeAnalyticsPage() {
                           <td>{employee.openTickets}</td>
                           <td>{employee.inProgressTickets}</td>
                           <td>{employee.resolvedAssignedTickets}</td>
-                          <td><strong>{employee.solvedTickets}</strong></td>
                         </tr>
                       ))}
                     </tbody>

@@ -109,8 +109,6 @@ function normalizeEmployee(employee) {
     openTickets: 0,
     inProgressTickets: 0,
     resolvedAssignedTickets: 0,
-    solvedTickets: 0,
-    monthlySolvedCounts: Array(12).fill(0),
   };
 }
 
@@ -121,7 +119,10 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
       return [normalized.employeeKey, normalized];
     })
   );
-  const weeklySolvedCounts = Array.from({ length: 7 }, (_, index) => ({
+  const monthlyResolvedByEmployee = new Map(
+    [...employeeMap.keys()].map((key) => [key, Array(12).fill(0)])
+  );
+  const weeklyResolvedCounts = Array.from({ length: 7 }, (_, index) => ({
     day: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][index],
     totalTickets: 0,
   }));
@@ -130,33 +131,32 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
     const createdInPeriod = isDateInRange(ticket.createdAt, range);
     const assignedToId = String(ticket.assignedToId || ticket.assignedEmployeeId || '');
     const assignedEmployee = employeeMap.get(assignedToId);
-    const status = String(ticket.status || '').toLowerCase();
+    const status = String(ticket.status || '').trim().toLowerCase();
 
-    if (createdInPeriod && assignedEmployee) {
-      assignedEmployee.totalAssignedTickets += 1;
-      if (status === 'open') assignedEmployee.openTickets += 1;
-      if (status === 'in-progress') assignedEmployee.inProgressTickets += 1;
-      if (status === 'resolved') assignedEmployee.resolvedAssignedTickets += 1;
-    }
-
-    const resolvedAt = ticket.resolvedAt || ticket.updatedAt;
-    const resolvedBy = employeeMap.get(String(ticket.resolvedById || ''));
-    if (status !== 'resolved' || !resolvedBy || !isDateInRange(resolvedAt, range)) {
+    if (!createdInPeriod || !assignedEmployee) {
       continue;
     }
 
-    resolvedBy.solvedTickets += 1;
-    const resolvedDate = new Date(resolvedAt);
-    resolvedBy.monthlySolvedCounts[resolvedDate.getUTCMonth()] += 1;
-    if (range.period === 'weekly') {
-      const dayIndex = (resolvedDate.getUTCDay() + 6) % 7;
-      weeklySolvedCounts[dayIndex].totalTickets += 1;
+    assignedEmployee.totalAssignedTickets += 1;
+    if (status === 'open') assignedEmployee.openTickets += 1;
+    if (status === 'in-progress') assignedEmployee.inProgressTickets += 1;
+    if (status === 'resolved') {
+      assignedEmployee.resolvedAssignedTickets += 1;
+      const createdDate = new Date(ticket.createdAt);
+      const monthlyBuckets = monthlyResolvedByEmployee.get(assignedEmployee.employeeKey);
+      if (monthlyBuckets) {
+        monthlyBuckets[createdDate.getUTCMonth()] += 1;
+      }
+      if (range.period === 'weekly') {
+        const dayIndex = (createdDate.getUTCDay() + 6) % 7;
+        weeklyResolvedCounts[dayIndex].totalTickets += 1;
+      }
     }
   }
 
   const employees = [...employeeMap.values()].sort(
     (a, b) =>
-      b.solvedTickets - a.solvedTickets ||
+      b.resolvedAssignedTickets - a.resolvedAssignedTickets ||
       b.totalAssignedTickets - a.totalAssignedTickets ||
       a.name.localeCompare(b.name)
   );
@@ -165,10 +165,10 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
     name: employee.name,
     designation: employee.designation,
     status: employee.status,
-    totalTickets: employee.solvedTickets,
+    totalTickets: employee.resolvedAssignedTickets,
     totalAssignedTickets: employee.totalAssignedTickets,
   }));
-  const solvedEmployees = employees.filter((employee) => employee.solvedTickets > 0);
+  const resolvedEmployees = employees.filter((employee) => employee.resolvedAssignedTickets > 0);
 
   return {
     period: range.period,
@@ -179,19 +179,19 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
     endAt: range.endAt,
     employees,
     leaderboard,
-    monthlyBarChart: solvedEmployees.slice(0, 10).map((employee) => ({
+    monthlyBarChart: resolvedEmployees.slice(0, 30).map((employee) => ({
       employeeKey: employee.employeeKey,
       name: employee.name,
-      totalTickets: employee.solvedTickets,
+      totalTickets: employee.resolvedAssignedTickets,
     })),
     yearlyLineChart: {
       labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-      series: solvedEmployees.slice(0, 10).map((employee) => ({
+      series: resolvedEmployees.slice(0, 30).map((employee) => ({
         employeeKey: employee.employeeKey,
         name: employee.name,
-        data: employee.monthlySolvedCounts,
+        data: monthlyResolvedByEmployee.get(employee.employeeKey) || Array(12).fill(0),
       })),
     },
-    weeklyWaveChart: weeklySolvedCounts,
+    weeklyWaveChart: weeklyResolvedCounts,
   };
 }

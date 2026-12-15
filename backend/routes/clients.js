@@ -190,9 +190,9 @@ router.post('/bulk', authenticate, async (req, res) => {
 });
 
 // --------------------------------------------------
-// POST /api/clients - create a new client
+// POST /api/clients - create a new client (Admin only)
 // --------------------------------------------------
-router.post('/', authenticate, async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   try {
     const {
       name,
