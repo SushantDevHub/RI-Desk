@@ -10,6 +10,7 @@ import {
 import authRoutes from './routes/auth.js';
 import ticketsRoutes from './routes/tickets.js';
 import employeeAnalyticsRoutes from './routes/employeeAnalytics.js';
+import myPerformanceRoutes from './routes/myPerformance.js';
 import clientAnalyticsRoutes from './routes/clientAnalytics.js';
 import usersRoutes from './routes/users.js';
 import designationsRoutes from './routes/designations.js';
@@ -79,6 +80,7 @@ app.use(defaultJson);
 
 app.use('/api/tickets', raiseTicketRoutes);
 app.use('/api/employee-analytics', employeeAnalyticsRoutes);
+app.use('/api/my-performance', myPerformanceRoutes);
 app.use('/api/client-analytics', clientAnalyticsRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/tickets', ticketsRoutes);

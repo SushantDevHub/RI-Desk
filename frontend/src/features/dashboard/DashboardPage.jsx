@@ -45,6 +45,7 @@ const loadMastersPage = () => import('../masters/MastersPage.jsx');
 const loadExtrasPage = () => import('../extras/ExtrasPage.jsx');
 const loadNotificationSettingsPage = () => import('../notifications/NotificationSettingsPage.jsx');
 const loadAdminProfilePage = () => import('./AdminProfilePage.jsx');
+const loadMyPerformancePage = () => import('./MyPerformancePage.jsx');
 
 const EmployeeListPage = lazy(loadEmployeeListPage);
 const CreateEmployeePage = lazy(loadCreateEmployeePage);
@@ -54,6 +55,7 @@ const MastersPage = lazy(loadMastersPage);
 const ExtrasPage = lazy(loadExtrasPage);
 const NotificationSettingsPage = lazy(loadNotificationSettingsPage);
 const AdminProfilePage = lazy(loadAdminProfilePage);
+const MyPerformancePage = lazy(loadMyPerformancePage);
 
 const TAB_CHUNK_LOADERS = {
   employees: loadEmployeeListPage,
@@ -65,6 +67,7 @@ const TAB_CHUNK_LOADERS = {
   profile: loadAdminProfilePage,
   'employee-analytics': loadAnalyticsPage,
   'client-analytics': loadAnalyticsPage,
+  'my-performance': loadMyPerformancePage,
 };
 
 function prefetchTabChunk(tabKey) {
@@ -425,6 +428,7 @@ const NAV = [
 function getActiveTabFromPath(pathname = '') {
   const p = pathname.toLowerCase();
   if (p.includes('/employees/create')) return 'create-employee';
+  if (p.includes('/my-performance')) return 'my-performance';
   if (p.includes('/employees')) return 'employees';
   if (p.includes('/client-analytics')) return 'client-analytics';
   if (p.includes('/employee-analytics') || p === '/analytics' || p.startsWith('/analytics/')) return 'employee-analytics';
@@ -513,6 +517,7 @@ export default function DashboardPage({
     else if (targetTab === 'client-analytics') targetPath = '/client-analytics';
     else if (targetTab === 'clients') targetPath = '/clients';
     else if (targetTab === 'tickets') targetPath = '/tickets';
+    else if (targetTab === 'my-performance') targetPath = '/my-performance';
     else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;
     else if (targetTab === 'notification-settings') targetPath = '/notification-settings';
     else if (targetTab === 'extras') targetPath = `/extras/${subTab || 'whatsapp'}`;
@@ -537,7 +542,9 @@ export default function DashboardPage({
 
   // Prevent non-admin access to admin tabs
   useEffect(() => {
-    if (user && user.role !== 'admin') {
+    if (user && user.role !== 'employee' && active === 'my-performance') {
+      navigate('/dashboard', { replace: true });
+    } else if (user && user.role !== 'admin') {
       if (
         active === 'employees' ||
         active === 'create-employee' ||
@@ -2979,6 +2986,35 @@ export default function DashboardPage({
             <span>Tickets</span>
           </button>
 
+          {isEmployee && (
+            <button
+              type="button"
+              className={`db-nav-item ${active === 'my-performance' ? 'active' : ''}`}
+              onMouseEnter={() => prefetchTabChunk('my-performance')}
+              onFocus={() => prefetchTabChunk('my-performance')}
+              onClick={() => {
+                setActive('my-performance');
+                setMobileMenuOpen(false);
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 3v18h18" />
+                <path d="M7 14l4-4 3 3 6-7" />
+              </svg>
+              <span>Analytics</span>
+            </button>
+          )}
+
           {/* Admin-only Masters menu */}
           {isAdmin && (
             <button
@@ -3115,7 +3151,11 @@ export default function DashboardPage({
         <div className="db-main" ref={mainRef}>
           <PageRenderBoundary resetKey={`${active}:${location.pathname}`}>
           <div key={active} className="ri-page-enter">
-          {active === 'tickets' ? (
+          {active === 'my-performance' && isEmployee ? (
+            <Suspense fallback={<AppLoader compact message="Loading My Performance" />}>
+              <MyPerformancePage user={user} />
+            </Suspense>
+          ) : active === 'tickets' ? (
             <TicketManagementPage />
           ) : (active === 'employee-analytics' || active === 'client-analytics') && isAdmin ? (
             <Suspense fallback={<AppLoader compact message="Loading Analytics" />}>
