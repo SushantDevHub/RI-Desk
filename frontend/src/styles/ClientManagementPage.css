@@ -419,6 +419,14 @@
 .client-table-scroll {
   overflow-x: auto;
   width: 100%;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.client-table tbody tr {
+  transition: background-color 0.14s ease;
 }
 
 .client-table {
@@ -480,6 +488,40 @@
   white-space: nowrap;
   display: block;
   max-width: 100%;
+}
+
+.client-company-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #1d4ed8;
+  text-decoration: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 0.14s ease, text-decoration-color 0.14s ease;
+}
+
+.client-company-link-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.client-company-link svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.client-company-link:hover {
+  color: #1e40af;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.client-company-link:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+  text-decoration: underline;
 }
 
 .client-contact-person {
@@ -1771,12 +1813,25 @@
 }
 
 .client-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: #1d4ed8;
   font-weight: 600;
   text-decoration: none;
+  border-radius: 4px;
+  transition: color 0.14s ease;
 }
 
 .client-link:hover {
+  color: #1e40af;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.client-link:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
   text-decoration: underline;
 }
 

@@ -27,27 +27,17 @@ router.get('/', requireAdmin, async (req, res) => {
          ORDER BY name ASC, id ASC`
       ),
       pool.execute(
-        `SELECT t.id, t.status, t.createdAt, t.updatedAt, t.resolvedAt,
-                t.assignedToId, t.assignedEmployeeId, t.resolvedById
+        `SELECT t.id, t.status, t.createdAt,
+                t.assignedToId, t.assignedEmployeeId
          FROM tickets AS t
-         WHERE (t.createdAt >= ? AND t.createdAt < ?)
-            OR (t.status = 'resolved'
-                AND COALESCE(NULLIF(t.resolvedAt, ''), t.updatedAt) >= ?
-                AND COALESCE(NULLIF(t.resolvedAt, ''), t.updatedAt) < ?)
+         WHERE t.createdAt >= ? AND t.createdAt < ?
          ORDER BY t.createdAt ASC, t.id ASC`,
-        [range.startAt, range.endAt, range.startAt, range.endAt]
+        [range.startAt, range.endAt]
       ),
       pool.execute(
-        `SELECT DISTINCT LEFT(ticket_activity.activityAt, 4) AS year
-         FROM (
-           SELECT t.createdAt AS activityAt
-           FROM tickets AS t
-           UNION ALL
-           SELECT COALESCE(NULLIF(t.resolvedAt, ''), t.updatedAt) AS activityAt
-           FROM tickets AS t
-           WHERE t.status = 'resolved'
-         ) AS ticket_activity
-         WHERE ticket_activity.activityAt >= ? AND ticket_activity.activityAt < ?
+        `SELECT DISTINCT LEFT(t.createdAt, 4) AS year
+         FROM tickets AS t
+         WHERE t.createdAt >= ? AND t.createdAt < ?
          ORDER BY year DESC`,
         [
           '1900-01-01T00:00:00.000Z',

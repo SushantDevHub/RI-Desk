@@ -23,15 +23,37 @@ export default function MultiSelectDropdown({
   const containerRef = useRef(null);
   const menuRef = useRef(null);
 
-  const selected = useMemo(
-    () => (Array.isArray(selectedValues) ? selectedValues.filter(Boolean) : []),
-    [selectedValues]
+  const selected = useMemo(() => {
+    if (!Array.isArray(selectedValues)) return [];
+    const seen = new Set();
+    const list = [];
+    for (const raw of selectedValues) {
+      const val = String(raw || '').trim();
+      const lower = val.toLowerCase();
+      if (!val || seen.has(lower)) continue;
+      seen.add(lower);
+      list.push(val);
+    }
+    return list;
+  }, [selectedValues]);
+
+  const selectedLowerSet = useMemo(
+    () => new Set(selected.map((item) => item.toLowerCase())),
+    [selected]
   );
 
-  const mergedOptions = useMemo(
-    () => Array.from(new Set([...options, ...selected])),
-    [options, selected]
-  );
+  const mergedOptions = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const raw of [...options, ...selected]) {
+      const val = String(raw || '').trim();
+      const lower = val.toLowerCase();
+      if (!val || seen.has(lower)) continue;
+      seen.add(lower);
+      list.push(val);
+    }
+    return list;
+  }, [options, selected]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -108,7 +130,9 @@ export default function MultiSelectDropdown({
             </div>
           ) : (
             mergedOptions.map((option) => {
-              const isSelected = selected.includes(option);
+              const isSelected = selectedLowerSet.has(option.toLowerCase());
+              const matchedSelected =
+                selected.find((s) => s.toLowerCase() === option.toLowerCase()) || option;
               return (
                 <button
                   key={option}
@@ -116,7 +140,7 @@ export default function MultiSelectDropdown({
                   role="option"
                   aria-selected={isSelected}
                   className={`client-multi-option${isSelected ? ' is-selected' : ''}`}
-                  onClick={() => onToggle?.(option)}
+                  onClick={() => onToggle?.(matchedSelected)}
                 >
                   <input
                     type="checkbox"

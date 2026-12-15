@@ -58,7 +58,7 @@ test('monthly, yearly, and weekly periods produce bounded ISO ranges', () => {
   );
 });
 
-test('employee report separates assigned workload from tickets solved by resolver', () => {
+test('employee report tracks assigned workload and resolved tickets without solvedTickets metric', () => {
   const range = parseEmployeeAnalyticsPeriod(
     { period: 'monthly', year: '2024', month: '2' },
     new Date('2024-06-15T12:00:00.000Z')
@@ -85,22 +85,18 @@ test('employee report separates assigned workload from tickets solved by resolve
         id: 'T-3',
         status: 'resolved',
         createdAt: '2024-02-04T10:00:00.000Z',
-        resolvedAt: '2024-02-05T10:00:00.000Z',
         assignedToId: 10,
-        resolvedById: 20,
       },
       {
         id: 'T-4',
         status: 'resolved',
         createdAt: '2024-01-30T10:00:00.000Z',
-        resolvedAt: '2024-02-06T10:00:00.000Z',
-        resolvedById: 10,
+        assignedToId: 10,
       },
       {
         id: 'T-5',
         status: 'resolved',
         createdAt: '2024-02-07T10:00:00.000Z',
-        resolvedAt: '2024-02-08T10:00:00.000Z',
         assignedToId: 20,
       },
     ],
@@ -116,7 +112,6 @@ test('employee report separates assigned workload from tickets solved by resolve
       open: avery.openTickets,
       inProgress: avery.inProgressTickets,
       resolvedAssigned: avery.resolvedAssignedTickets,
-      solved: avery.solvedTickets,
     },
     {
       status: 'active',
@@ -124,11 +119,12 @@ test('employee report separates assigned workload from tickets solved by resolve
       open: 1,
       inProgress: 1,
       resolvedAssigned: 1,
-      solved: 1,
     }
   );
+  assert.equal('solvedTickets' in avery, false);
+  assert.equal('monthlySolvedCounts' in avery, false);
   assert.equal(blair.status, 'inactive');
-  assert.equal(blair.solvedTickets, 1);
+  assert.equal(blair.resolvedAssignedTickets, 1);
   assert.deepEqual(report.monthlyBarChart, [
     { employeeKey: '10', name: 'Avery', totalTickets: 1 },
     { employeeKey: '20', name: 'Blair', totalTickets: 1 },
@@ -136,7 +132,7 @@ test('employee report separates assigned workload from tickets solved by resolve
   assert.equal(report.yearlyLineChart.series[0].data[1], 1);
 });
 
-test('weekly chart counts tickets resolved by employees on UTC weekdays', () => {
+test('weekly chart counts assigned resolved tickets on UTC weekdays', () => {
   const range = parseEmployeeAnalyticsPeriod(
     { period: 'weekly', year: '2024', week: '1' },
     new Date('2024-06-15T12:00:00.000Z')
@@ -147,20 +143,20 @@ test('weekly chart counts tickets resolved by employees on UTC weekdays', () => 
       {
         id: 'T-1',
         status: 'resolved',
-        resolvedAt: '2024-01-01T10:00:00.000Z',
-        resolvedById: '7',
+        createdAt: '2024-01-01T10:00:00.000Z',
+        assignedToId: '7',
       },
       {
         id: 'T-2',
         status: 'resolved',
-        resolvedAt: '2024-01-07T10:00:00.000Z',
-        resolvedById: '7',
+        createdAt: '2024-01-07T10:00:00.000Z',
+        assignedToId: '7',
       },
       {
         id: 'T-3',
         status: 'resolved',
-        resolvedAt: '2024-01-08T00:00:00.000Z',
-        resolvedById: '7',
+        createdAt: '2024-01-08T00:00:00.000Z',
+        assignedToId: '7',
       },
     ],
     range
@@ -178,7 +174,7 @@ test('weekly chart counts tickets resolved by employees on UTC weekdays', () => 
       ['Sun', 1],
     ]
   );
-  assert.equal(report.employees[0].solvedTickets, 2);
+  assert.equal(report.employees[0].resolvedAssignedTickets, 2);
 });
 
 test('period validation rejects malformed or unsupported filters', () => {

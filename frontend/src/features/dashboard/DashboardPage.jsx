@@ -37,14 +37,42 @@ import {
 import { useMasterStatuses } from '../masters/useMasterStatuses.js';
 import { useMasterCategories } from '../masters/useMasterCategories.js';
 
-const EmployeeListPage = lazy(() => import('../employees/EmployeeListPage.jsx'));
-const CreateEmployeePage = lazy(() => import('../employees/CreateEmployeePage.jsx'));
-const ClientManagementPage = lazy(() => import('../clients/ClientManagementPage.jsx'));
-const EmployeeAnalyticsPage = lazy(() => import('./EmployeeAnalyticsPage.jsx'));
-const MastersPage = lazy(() => import('../masters/MastersPage.jsx'));
-const ExtrasPage = lazy(() => import('../extras/ExtrasPage.jsx'));
-const NotificationSettingsPage = lazy(() => import('../notifications/NotificationSettingsPage.jsx'));
-const AdminProfilePage = lazy(() => import('./AdminProfilePage.jsx'));
+const loadEmployeeListPage = () => import('../employees/EmployeeListPage.jsx');
+const loadCreateEmployeePage = () => import('../employees/CreateEmployeePage.jsx');
+const loadClientManagementPage = () => import('../clients/ClientManagementPage.jsx');
+const loadAnalyticsPage = () => import('./AnalyticsPage.jsx');
+const loadMastersPage = () => import('../masters/MastersPage.jsx');
+const loadExtrasPage = () => import('../extras/ExtrasPage.jsx');
+const loadNotificationSettingsPage = () => import('../notifications/NotificationSettingsPage.jsx');
+const loadAdminProfilePage = () => import('./AdminProfilePage.jsx');
+
+const EmployeeListPage = lazy(loadEmployeeListPage);
+const CreateEmployeePage = lazy(loadCreateEmployeePage);
+const ClientManagementPage = lazy(loadClientManagementPage);
+const AnalyticsPage = lazy(loadAnalyticsPage);
+const MastersPage = lazy(loadMastersPage);
+const ExtrasPage = lazy(loadExtrasPage);
+const NotificationSettingsPage = lazy(loadNotificationSettingsPage);
+const AdminProfilePage = lazy(loadAdminProfilePage);
+
+const TAB_CHUNK_LOADERS = {
+  employees: loadEmployeeListPage,
+  'create-employee': loadCreateEmployeePage,
+  clients: loadClientManagementPage,
+  masters: loadMastersPage,
+  extras: loadExtrasPage,
+  'notification-settings': loadNotificationSettingsPage,
+  profile: loadAdminProfilePage,
+  'employee-analytics': loadAnalyticsPage,
+  'client-analytics': loadAnalyticsPage,
+};
+
+function prefetchTabChunk(tabKey) {
+  const loader = TAB_CHUNK_LOADERS[tabKey];
+  if (loader) {
+    loader().catch(() => {});
+  }
+}
 import '../../styles/TicketManagementPage.css';
 import '../../styles/DashboardPage.css';
 
@@ -398,7 +426,8 @@ function getActiveTabFromPath(pathname = '') {
   const p = pathname.toLowerCase();
   if (p.includes('/employees/create')) return 'create-employee';
   if (p.includes('/employees')) return 'employees';
-  if (p.includes('/employee-analytics') || p.includes('/client-analytics')) return 'employee-analytics';
+  if (p.includes('/client-analytics')) return 'client-analytics';
+  if (p.includes('/employee-analytics') || p === '/analytics' || p.startsWith('/analytics/')) return 'employee-analytics';
   if (p.includes('/clients')) return 'clients';
   if (p.includes('/tickets')) return 'tickets';
   if (p.includes('/masters')) return 'masters';
@@ -481,6 +510,7 @@ export default function DashboardPage({
     if (targetTab === 'employees') targetPath = '/employees';
     else if (targetTab === 'create-employee') targetPath = '/employees/create';
     else if (targetTab === 'employee-analytics') targetPath = '/employee-analytics';
+    else if (targetTab === 'client-analytics') targetPath = '/client-analytics';
     else if (targetTab === 'clients') targetPath = '/clients';
     else if (targetTab === 'tickets') targetPath = '/tickets';
     else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;
@@ -512,6 +542,7 @@ export default function DashboardPage({
         active === 'employees' ||
         active === 'create-employee' ||
         active === 'employee-analytics' ||
+        active === 'client-analytics' ||
         active === 'masters' ||
         active === 'notification-settings' ||
         active === 'extras'
@@ -525,6 +556,37 @@ export default function DashboardPage({
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [contactDialog, setContactDialog] = useState(null);
+  const mainRef = useRef(null);
+
+  useEffect(() => {
+    if (mainRef.current && mainRef.current.scrollTop > 0) {
+      mainRef.current.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [active, location.pathname]);
+
+  useEffect(() => {
+    if (navigator?.connection?.saveData) return undefined;
+    const warmKeys = isAdmin
+      ? [
+          'clients',
+          'employees',
+          'masters',
+          'extras',
+          'notification-settings',
+          'employee-analytics',
+          'profile',
+        ]
+      : ['clients'];
+    const warmChunks = () => {
+      warmKeys.forEach((key) => prefetchTabChunk(key));
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(warmChunks, { timeout: 2000 });
+      return () => window.cancelIdleCallback(idleId);
+    }
+    const timer = window.setTimeout(warmChunks, 800);
+    return () => window.clearTimeout(timer);
+  }, [isAdmin]);
 
   /* ── Dashboard ticket pagination ── */
   const [ticketPageSize, setTicketPageSize] = useState(10);
@@ -2595,6 +2657,8 @@ export default function DashboardPage({
                     <button
                       type="button"
                       className="db-dropdown-item"
+                      onMouseEnter={() => prefetchTabChunk('profile')}
+                      onFocus={() => prefetchTabChunk('profile')}
                       onClick={() => {
                         setUserMenuOpen(false);
                         setActive('profile');
@@ -2831,6 +2895,11 @@ export default function DashboardPage({
                   ? 'active'
                   : ''
               }`}
+              onMouseEnter={() => {
+                prefetchTabChunk('employees');
+                prefetchTabChunk('create-employee');
+              }}
+              onFocus={() => prefetchTabChunk('employees')}
               onClick={() => {
                 setActive('employees');
                 setEmployeesOpen((prev) => !prev);
@@ -2859,6 +2928,8 @@ export default function DashboardPage({
             className={`db-nav-item ${
               active === 'clients' ? 'active' : ''
             }`}
+            onMouseEnter={() => prefetchTabChunk('clients')}
+            onFocus={() => prefetchTabChunk('clients')}
             onClick={() => {
               setActive('clients');
               setMobileMenuOpen(false);
@@ -2915,6 +2986,8 @@ export default function DashboardPage({
               className={`db-nav-item ${
                 active === 'masters' ? 'active' : ''
               }`}
+              onMouseEnter={() => prefetchTabChunk('masters')}
+              onFocus={() => prefetchTabChunk('masters')}
               onClick={() => {
                 setActive('masters', mastersSubTab);
                 setMobileMenuOpen(false);
@@ -2945,6 +3018,8 @@ export default function DashboardPage({
               className={`db-nav-item ${
                 active === 'extras' ? 'active' : ''
               }`}
+              onMouseEnter={() => prefetchTabChunk('extras')}
+              onFocus={() => prefetchTabChunk('extras')}
               onClick={() => {
                 setActive('extras', extrasSubTab);
                 setMobileMenuOpen(false);
@@ -2977,6 +3052,8 @@ export default function DashboardPage({
                 className={`db-nav-item ${
                   active === 'notification-settings' ? 'active' : ''
                 }`}
+                onMouseEnter={() => prefetchTabChunk('notification-settings')}
+                onFocus={() => prefetchTabChunk('notification-settings')}
                 onClick={() => {
                   setActive('notification-settings');
                   setMobileMenuOpen(false);
@@ -3003,8 +3080,10 @@ export default function DashboardPage({
           {isAdmin && (
             <button
               className={`db-nav-item ${
-                active === 'employee-analytics' ? 'active' : ''
+                active === 'employee-analytics' || active === 'client-analytics' ? 'active' : ''
               }`}
+              onMouseEnter={() => prefetchTabChunk('employee-analytics')}
+              onFocus={() => prefetchTabChunk('employee-analytics')}
               onClick={() => {
                 setActive('employee-analytics');
                 setMobileMenuOpen(false);
@@ -3024,7 +3103,7 @@ export default function DashboardPage({
                 <path d="M3 3v18h18" />
                 <path d="m19 9-5 5-4-4-5 5" />
               </svg>
-              <span>Employee Analytics</span>
+              <span>Analytics</span>
             </button>
           )}
         </div>
@@ -3033,13 +3112,19 @@ export default function DashboardPage({
             MAIN CONTENT
         ───────────────────────────────────── */}
 
-        <div className="db-main">
+        <div className="db-main" ref={mainRef}>
           <PageRenderBoundary resetKey={`${active}:${location.pathname}`}>
+          <div key={active} className="ri-page-enter">
           {active === 'tickets' ? (
             <TicketManagementPage />
-          ) : active === 'employee-analytics' && isAdmin ? (
-            <Suspense fallback={<AppLoader compact message="Loading Employee Analytics" />}>
-              <EmployeeAnalyticsPage />
+          ) : (active === 'employee-analytics' || active === 'client-analytics') && isAdmin ? (
+            <Suspense fallback={<AppLoader compact message="Loading Analytics" />}>
+              <AnalyticsPage
+                activeMode={active === 'client-analytics' ? 'clients' : 'employees'}
+                onModeChange={(nextMode) =>
+                  setActive(nextMode === 'clients' ? 'client-analytics' : 'employee-analytics')
+                }
+              />
             </Suspense>
           ) : active === 'clients' ? (
             <Suspense fallback={<AppLoader compact message="Loading Clients" />}>
@@ -3363,6 +3448,7 @@ export default function DashboardPage({
               )}
             </>
           )}
+          </div>
           </PageRenderBoundary>
 
         </div>

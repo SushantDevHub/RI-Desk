@@ -101,6 +101,28 @@ function formatCurrency(amount) {
   }).format(num);
 }
 
+function getSafeWebsiteHref(rawSite) {
+  const s = String(rawSite || '').trim();
+  if (!s) return null;
+  const lower = s.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('vbscript:')
+  ) {
+    return null;
+  }
+  const candidate = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 function getTodayDateInput() {
   const now = new Date();
   const y = now.getFullYear();
@@ -170,8 +192,8 @@ function sortClientsDescending(a, b) {
 export default function ClientManagementPage({ isAdmin = true }) {
   const [clients, setClients] = useState([]);
   const { clientStatuses, getStatusLabel: getMasterClientStatusLabel, getStatusColor } = useMasterStatuses();
-  const { serviceNames, loadedFromApi: servicesLoaded } = useMasterServices();
-  const { featureNames, loadedFromApi: featuresLoaded } = useMasterFeatures();
+  const { serviceNames } = useMasterServices();
+  const { featureNames } = useMasterFeatures();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -315,22 +337,31 @@ export default function ClientManagementPage({ isAdmin = true }) {
   function openEditDialog(client) {
     if (!isAdmin) return;
     setEditingClient(client);
-    const clientServices = (
-      Array.isArray(client.services)
-        ? [...client.services]
-        : Array.isArray(client.servicesFeatures)
-        ? [...client.servicesFeatures]
-        : []
-    ).filter((s) => {
-      const norm = String(s || '').trim().toLowerCase();
-      return norm && (!servicesLoaded || activeMasterServiceSet.has(norm));
-    });
-    const clientFeatures = (Array.isArray(client.features) ? [...client.features] : []).filter(
-      (f) => {
-        const norm = String(f || '').trim().toLowerCase();
-        return norm && norm !== 'sms' && (!featuresLoaded || activeMasterFeatureSet.has(norm));
-      }
-    );
+    const rawServices = Array.isArray(client.services)
+      ? [...client.services]
+      : Array.isArray(client.servicesFeatures)
+      ? [...client.servicesFeatures]
+      : [];
+    const clientServices = [];
+    const seenServices = new Set();
+    for (const raw of rawServices) {
+      const val = String(raw || '').trim();
+      const norm = val.toLowerCase();
+      if (!val || seenServices.has(norm)) continue;
+      seenServices.add(norm);
+      clientServices.push(masterServiceByLower.get(norm) || val);
+    }
+
+    const rawFeatures = Array.isArray(client.features) ? [...client.features] : [];
+    const clientFeatures = [];
+    const seenFeatures = new Set();
+    for (const raw of rawFeatures) {
+      const val = String(raw || '').trim();
+      const norm = val.toLowerCase();
+      if (!val || norm === 'sms' || seenFeatures.has(norm)) continue;
+      seenFeatures.add(norm);
+      clientFeatures.push(masterFeatureByLower.get(norm) || val);
+    }
 
     const digitsMobile = String(client.mobileNumber || '').replace(/\D/g, '');
     const extractedState = extractClientState(client.cityState);
@@ -348,7 +379,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
       whatsappNumber:
         client.whatsappNumber || (digitsMobile.length === 10 ? digitsMobile : ''),
       state: canonicalState,
-      monthlyRental: client.monthlyRental !== undefined ? String(client.monthlyRental) : '',
+      monthlyRental:
+        client.monthlyRental !== undefined && client.monthlyRental !== null
+          ? String(client.monthlyRental)
+          : '',
       registrationDate: toDateInputValue(client.registrationDate || client.createdAt),
       aadhaarNumber: client.aadhaarNumber || '',
       panNumber: client.panNumber || '',
@@ -542,10 +576,11 @@ export default function ClientManagementPage({ isAdmin = true }) {
       });
       await readResponse(res);
       setClients((prev) => prev.filter((c) => c.id !== clientToDelete.id));
-      showNotice(`✓ Client "${clientToDelete.companyName}" deleted.`);
+      setViewingClient((prev) => (prev && prev.id === clientToDelete.id ? null : prev));
+      showNotice(`✓ Client "${clientToDelete.companyName || clientToDelete.name}" deleted.`);
       setClientToDelete(null);
     } catch (err) {
-      alert(err.message || 'Failed to delete client.');
+      setError(err.message || 'Failed to delete client.');
     } finally {
       setDeleting(false);
     }
@@ -805,32 +840,53 @@ export default function ClientManagementPage({ isAdmin = true }) {
     }
   }
 
-  // Active Master sets so deleted/preloaded non-Master tags never skew counts or filters
-  const activeMasterServiceSet = useMemo(
-    () => new Set(serviceNames.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)),
+  const masterServiceByLower = useMemo(
+    () =>
+      new Map(
+        serviceNames
+          .map((s) => String(s || '').trim())
+          .filter(Boolean)
+          .map((s) => [s.toLowerCase(), s])
+      ),
     [serviceNames]
   );
-  const activeMasterFeatureSet = useMemo(
-    () => new Set(featureNames.map((f) => String(f || '').trim().toLowerCase()).filter(Boolean)),
+  const masterFeatureByLower = useMemo(
+    () =>
+      new Map(
+        featureNames
+          .map((f) => String(f || '').trim())
+          .filter(Boolean)
+          .map((f) => [f.toLowerCase(), f])
+      ),
     [featureNames]
   );
 
   function getClientMasterServices(client) {
     if (!Array.isArray(client?.services)) return [];
-    return client.services.filter((s) => {
+    const seen = new Set();
+    const list = [];
+    for (const s of client.services) {
       const val = String(s || '').trim();
-      if (!val) return false;
-      return !servicesLoaded || activeMasterServiceSet.has(val.toLowerCase());
-    });
+      const norm = val.toLowerCase();
+      if (!val || seen.has(norm)) continue;
+      seen.add(norm);
+      list.push(masterServiceByLower.get(norm) || val);
+    }
+    return list;
   }
 
   function getClientMasterFeatures(client) {
     if (!Array.isArray(client?.features)) return [];
-    return client.features.filter((f) => {
+    const seen = new Set();
+    const list = [];
+    for (const f of client.features) {
       const val = String(f || '').trim();
-      if (!val || val.toUpperCase() === 'SMS') return false;
-      return !featuresLoaded || activeMasterFeatureSet.has(val.toLowerCase());
-    });
+      const norm = val.toLowerCase();
+      if (!val || norm === 'sms' || seen.has(norm)) continue;
+      seen.add(norm);
+      list.push(masterFeatureByLower.get(norm) || val);
+    }
+    return list;
   }
 
   // Distinct active Master services and features actually assigned to registered clients (for stat cards)
@@ -840,7 +896,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       getClientMasterServices(c).forEach((s) => set.add(String(s).trim()));
     });
     return Array.from(set).sort();
-  }, [clients, servicesLoaded, activeMasterServiceSet]);
+  }, [clients, masterServiceByLower]);
 
   const activeClientFeatures = useMemo(() => {
     const set = new Set();
@@ -848,7 +904,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       getClientMasterFeatures(c).forEach((f) => set.add(String(f).trim()));
     });
     return Array.from(set).sort();
-  }, [clients, featuresLoaded, activeMasterFeatureSet]);
+  }, [clients, masterFeatureByLower]);
 
   // Masters catalog lists for filter dropdowns (single source of truth)
   const allUsedServices = useMemo(() => [...serviceNames].sort(), [serviceNames]);
@@ -928,10 +984,8 @@ export default function ClientManagementPage({ isAdmin = true }) {
     serviceFilter,
     featureFilter,
     cardFilter,
-    servicesLoaded,
-    featuresLoaded,
-    activeMasterServiceSet,
-    activeMasterFeatureSet,
+    masterServiceByLower,
+    masterFeatureByLower,
   ]);
 
   const effectivePageSize = pageSize;
@@ -1500,12 +1554,49 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       {/* Company & Client */}
                       <td>
                         <div className="client-company-cell">
-                          <span
-                            className="client-company-name"
-                            title={client.companyName}
-                          >
-                            {client.companyName}
-                          </span>
+                          {(() => {
+                            const companyHref = getSafeWebsiteHref(client.website);
+                            if (companyHref) {
+                              return (
+                                <a
+                                  href={companyHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="client-company-name client-company-link"
+                                  title={`${client.companyName} — ${client.website} (opens in new tab)`}
+                                  aria-label={`Visit ${client.companyName || 'client'} website (${client.website}), opens in a new tab`}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <span className="client-company-link-label">
+                                    {client.companyName}
+                                  </span>
+                                  <svg
+                                    width="12"
+                                    height="12"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.3"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                                    <polyline points="15 3 21 3 21 9" />
+                                    <line x1="10" y1="14" x2="21" y2="3" />
+                                  </svg>
+                                </a>
+                              );
+                            }
+                            return (
+                              <span
+                                className="client-company-name"
+                                title={client.companyName}
+                              >
+                                {client.companyName}
+                              </span>
+                            );
+                          })()}
                           <div className="client-contact-person">
                             <span>{client.name}</span>
                             {client.ticketCount !== undefined && client.ticketCount > 0 && (
@@ -1895,12 +1986,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     <label htmlFor="client-whatsapp">
                       WhatsApp Number <span className="req-star">*</span>
                     </label>
-                    <button
-                      type="button"
-                      className="client-same-mobile-btn"
-                      onClick={handleSameAsMobile}
-                    >
-                    </button>
                   </div>
                   <input
                     id="client-whatsapp"
@@ -2351,33 +2436,34 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       {(() => {
                         const rawSite = String(viewingClient.website || '').trim();
                         if (!rawSite) return '—';
-                        const lower = rawSite.toLowerCase();
-                        if (
-                          lower.startsWith('javascript:') ||
-                          lower.startsWith('data:') ||
-                          lower.startsWith('vbscript:')
-                        ) {
-                          return rawSite;
-                        }
-                        const candidate = /^https?:\/\//i.test(rawSite) ? rawSite : `https://${rawSite}`;
-                        try {
-                          const parsed = new URL(candidate);
-                          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-                            return rawSite;
-                          }
-                          return (
-                            <a
-                              href={parsed.toString()}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="client-link"
+                        const safeHref = getSafeWebsiteHref(rawSite);
+                        if (!safeHref) return rawSite;
+                        return (
+                          <a
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="client-link"
+                            aria-label={`Visit ${viewingClient.companyName || 'client'} website (${rawSite}), opens in a new tab`}
+                          >
+                            <span>{rawSite}</span>
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.3"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
                             >
-                              {rawSite} ↗
-                            </a>
-                          );
-                        } catch {
-                          return rawSite;
-                        }
+                              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                              <polyline points="15 3 21 3 21 9" />
+                              <line x1="10" y1="14" x2="21" y2="3" />
+                            </svg>
+                          </a>
+                        );
                       })()}
                     </span>
                   </div>

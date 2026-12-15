@@ -9,9 +9,13 @@ import {
 import LoginPage from './features/auth/LoginPage.jsx';
 import AppLoader from './components/AppLoader.jsx';
 
-const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage.jsx'));
-const RaiseTicketPage = lazy(() => import('./features/raise-ticket/RaiseTicketPage.jsx'));
-const TrackTicketPage = lazy(() => import('./features/raise-ticket/TrackTicketPage.jsx'));
+const loadDashboardPage = () => import('./features/dashboard/DashboardPage.jsx');
+const loadRaiseTicketPage = () => import('./features/raise-ticket/RaiseTicketPage.jsx');
+const loadTrackTicketPage = () => import('./features/raise-ticket/TrackTicketPage.jsx');
+
+const DashboardPage = lazy(loadDashboardPage);
+const RaiseTicketPage = lazy(loadRaiseTicketPage);
+const TrackTicketPage = lazy(loadTrackTicketPage);
 
 import {
   loginUser,
@@ -111,7 +115,6 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const locationRequestedRef = useRef(false);
-const [minimumLoaderTime, setMinimumLoaderTime] = useState(false);
 
   useEffect(() => {
     if (locationRequestedRef.current) return;
@@ -183,22 +186,29 @@ const [minimumLoaderTime, setMinimumLoaderTime] = useState(false);
 
     restoreSession();
   }, []);
-  useEffect(() => {
-  const timer = setTimeout(() => {
-    setMinimumLoaderTime(true);
-  }, 1500);
 
-  return () => clearTimeout(timer);
-}, []);
+  useEffect(() => {
+    if (checkingSession || user) return undefined;
+    if (navigator?.connection?.saveData) return undefined;
+    const warmDashboard = () => {
+      loadDashboardPage().catch(() => {});
+    };
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(warmDashboard, { timeout: 1500 });
+      return () => window.cancelIdleCallback(idleId);
+    }
+    const timer = window.setTimeout(warmDashboard, 350);
+    return () => window.clearTimeout(timer);
+  }, [checkingSession, user]);
 
   function handleLogout() {
     clearToken();
     setUser(null);
   }
 
-  if (checkingSession || !minimumLoaderTime) {
-  return <AppLoader message="Loading RI-Desk" />;
-}
+  if (checkingSession) {
+    return <AppLoader message="Loading RI-Desk" />;
+  }
 
   return (
     <Suspense fallback={<AppLoader message="Loading RI-Desk" />}>

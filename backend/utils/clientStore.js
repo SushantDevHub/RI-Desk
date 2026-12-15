@@ -8,9 +8,134 @@ import { isSafeStringId } from './inputValidation.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const CLIENTS_FILE = path.join(DATA_DIR, 'clients.json');
+const DELETED_SYNC_FILE = path.join(DATA_DIR, 'deleted_client_sync_keys.json');
 
 let cachedClients = [];
 let lastWrittenClientsJson = null;
+let deletedSyncTableEnsured = false;
+
+function normalizeSyncIdentityParts({
+  mobileNumber = '',
+  name = '',
+  companyName = '',
+  tickets = [],
+} = {}) {
+  const keys = [];
+  const mob = String(mobileNumber || '').replace(/\D/g, '');
+  if (mob) keys.push(`mobile:${mob}`);
+  const cleanName = String(name || '').trim().toLowerCase();
+  if (cleanName) keys.push(`name:${cleanName}`);
+  const cleanComp = String(companyName || '').trim().toLowerCase();
+  if (cleanComp) keys.push(`comp:${cleanComp}`);
+  if (Array.isArray(tickets)) {
+    for (const t of tickets) {
+      if (t?.id) keys.push(`ticket:${String(t.id)}`);
+    }
+  }
+  return Array.from(new Set(keys));
+}
+
+function readDeletedSyncKeysJson() {
+  try {
+    ensureFile();
+    if (!fs.existsSync(DELETED_SYNC_FILE)) return {};
+    const raw = fs.readFileSync(DELETED_SYNC_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDeletedSyncKeysJson(mapObj) {
+  try {
+    ensureFile();
+    fs.writeFileSync(DELETED_SYNC_FILE, JSON.stringify(mapObj || {}, null, 2));
+  } catch {
+    // Non-critical backup sync
+  }
+}
+
+async function ensureDeletedSyncTable(pool) {
+  if (!pool || deletedSyncTableEnsured) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS deleted_client_sync_keys (
+      syncKey VARCHAR(255) PRIMARY KEY,
+      deletedAt VARCHAR(64) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  deletedSyncTableEnsured = true;
+}
+
+export async function loadDeletedSyncKeysMap(pool = getPool()) {
+  const localMap = readDeletedSyncKeysJson();
+  if (!pool) return localMap;
+  try {
+    await ensureDeletedSyncTable(pool);
+    const [rows] = await pool.query('SELECT syncKey, deletedAt FROM deleted_client_sync_keys');
+    const dbMap = {};
+    for (const row of rows) {
+      if (row.syncKey) dbMap[String(row.syncKey)] = String(row.deletedAt || '');
+    }
+    const merged = { ...localMap, ...dbMap };
+    writeDeletedSyncKeysJson(merged);
+    return merged;
+  } catch {
+    return localMap;
+  }
+}
+
+async function recordDeletedClientSyncKeys(client, pool = getPool()) {
+  const keys = normalizeSyncIdentityParts(client);
+  if (keys.length === 0) return;
+  const now = new Date().toISOString();
+  const mapObj = readDeletedSyncKeysJson();
+  for (const key of keys) {
+    mapObj[key] = now;
+  }
+  writeDeletedSyncKeysJson(mapObj);
+
+  if (pool) {
+    try {
+      await ensureDeletedSyncTable(pool);
+      for (const key of keys) {
+        await pool.execute(
+          `INSERT INTO deleted_client_sync_keys (syncKey, deletedAt)
+           VALUES (?, ?)
+           ON DUPLICATE KEY UPDATE deletedAt = VALUES(deletedAt)`,
+          [key, now]
+        );
+      }
+    } catch {
+      // Fallback already persisted to JSON
+    }
+  }
+}
+
+async function clearDeletedClientSyncKeys(client, pool = getPool()) {
+  const keys = normalizeSyncIdentityParts(client);
+  if (keys.length === 0) return;
+  const mapObj = readDeletedSyncKeysJson();
+  let changed = false;
+  for (const key of keys) {
+    if (key in mapObj) {
+      delete mapObj[key];
+      changed = true;
+    }
+  }
+  if (changed) writeDeletedSyncKeysJson(mapObj);
+
+  if (pool) {
+    try {
+      await ensureDeletedSyncTable(pool);
+      for (const key of keys) {
+        await pool.execute('DELETE FROM deleted_client_sync_keys WHERE syncKey = ?', [key]);
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+}
 
 function ensureFile() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -191,7 +316,7 @@ function cleanStringArray(arr) {
  * Synchronizes client data with ticket customers, removing mock/dummy data.
  * Optionally merges onto a provided base client list and base ticket list (from MySQL).
  */
-export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
+export function syncClientsWithTickets(baseClients = null, baseTickets = null, deletedSyncMap = null) {
   ensureFile();
   let existingClients = [];
 
@@ -282,6 +407,7 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
   const mergedClients = [...existingClients];
   const indexByMobile = new Map();
   const indexByName = new Map();
+  const indexByTicketId = new Map();
 
   mergedClients.forEach((c, idx) => {
     const m = String(c.id || '').match(/^CLI-(\d+)$/i);
@@ -300,12 +426,26 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
     if (cComp && !indexByName.has(cComp)) {
       indexByName.set(cComp, idx);
     }
+    if (Array.isArray(c.tickets)) {
+      for (const t of c.tickets) {
+        if (t?.id && !indexByTicketId.has(String(t.id))) {
+          indexByTicketId.set(String(t.id), idx);
+        }
+      }
+    }
   });
 
   const findExistingIndex = (group) => {
     const normMob = (group.mobileNumber || '').replace(/\D/g, '');
     if (normMob && indexByMobile.has(normMob)) {
       return indexByMobile.get(normMob);
+    }
+    if (Array.isArray(group.tickets)) {
+      for (const t of group.tickets) {
+        if (t?.id && indexByTicketId.has(String(t.id))) {
+          return indexByTicketId.get(String(t.id));
+        }
+      }
     }
     const normName = (group.name || '').trim().toLowerCase();
     if (normName && indexByName.has(normName)) {
@@ -314,13 +454,48 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
     return -1;
   };
 
+  const tombstoneMap =
+    deletedSyncMap && typeof deletedSyncMap === 'object'
+      ? deletedSyncMap
+      : readDeletedSyncKeysJson();
+
+  const findDeletedAt = (group) => {
+    const candidateKeys = [];
+    const normMob = (group.mobileNumber || '').replace(/\D/g, '');
+    if (normMob) candidateKeys.push(`mobile:${normMob}`);
+    const normName = (group.name || '').trim().toLowerCase();
+    if (normName) {
+      candidateKeys.push(`name:${normName}`);
+      candidateKeys.push(`comp:${normName}`);
+    }
+    if (Array.isArray(group.tickets)) {
+      for (const t of group.tickets) {
+        if (t?.id) candidateKeys.push(`ticket:${String(t.id)}`);
+      }
+    }
+    let latestDeletedMs = 0;
+    for (const key of candidateKeys) {
+      if (tombstoneMap[key]) {
+        const ts = Date.parse(tombstoneMap[key]);
+        if (Number.isFinite(ts) && ts > latestDeletedMs) {
+          latestDeletedMs = ts;
+        }
+      }
+    }
+    return latestDeletedMs;
+  };
+
   customerMap.forEach((group) => {
     const existingIndex = findExistingIndex(group);
     const servicesFromTickets = Array.from(group.categories);
 
     if (existingIndex !== -1) {
       const existing = mergedClients[existingIndex];
-      const mergedServices = Array.from(new Set([...(existing.services || []), ...servicesFromTickets]));
+      const existingServices = Array.isArray(existing.services) ? existing.services : [];
+      const mergedServices =
+        existing.createdBy === 'Ticket Sync'
+          ? Array.from(new Set([...existingServices, ...servicesFromTickets]))
+          : existingServices;
       const features = (Array.isArray(existing.features)
         ? existing.features
         : []
@@ -338,9 +513,15 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null) {
         servicesFeatures: Array.from(new Set([...mergedServices, ...features])),
         ticketCount: group.tickets.length,
         tickets: group.tickets,
-        updatedAt: group.latestUpdatedAt || existing.updatedAt,
+        updatedAt: existing.updatedAt || group.latestUpdatedAt,
       };
     } else {
+      const deletedAtMs = findDeletedAt(group);
+      const latestActivityMs = Date.parse(group.latestUpdatedAt || group.earliestCreatedAt || '');
+      if (deletedAtMs > 0 && (!Number.isFinite(latestActivityMs) || latestActivityMs <= deletedAtMs)) {
+        return;
+      }
+
       const features = [];
       const newClient = {
         id: `CLI-${nextCliNumber++}`,
@@ -431,12 +612,13 @@ const CLIENT_UPSERT_SQL = `
 
 async function refreshClientsBackup(pool) {
   try {
-    const [[rows], allTickets] = await Promise.all([
+    const [[rows], allTickets, deletedMap] = await Promise.all([
       pool.query('SELECT * FROM clients'),
       getAllTickets(),
+      loadDeletedSyncKeysMap(pool),
     ]);
     const mapped = rows.map(mapClientRow);
-    return syncClientsWithTickets(mapped, allTickets);
+    return syncClientsWithTickets(mapped, allTickets, deletedMap);
   } catch {
     return cachedClients;
   }
@@ -445,17 +627,21 @@ async function refreshClientsBackup(pool) {
 export async function getAllClients() {
   const pool = getPool();
   if (pool) {
-    const [[rows], allTickets] = await Promise.all([
+    const [[rows], allTickets, deletedMap] = await Promise.all([
       pool.query('SELECT * FROM clients'),
       getAllTickets(),
+      loadDeletedSyncKeysMap(pool),
     ]);
     const mapped = rows.map(mapClientRow);
-    const synced = syncClientsWithTickets(mapped, allTickets);
+    const synced = syncClientsWithTickets(mapped, allTickets, deletedMap);
     return sortClientsList(synced);
   }
 
-  const allTickets = await getAllTickets();
-  const clients = syncClientsWithTickets(null, allTickets);
+  const [allTickets, deletedMap] = await Promise.all([
+    getAllTickets(),
+    loadDeletedSyncKeysMap(null),
+  ]);
+  const clients = syncClientsWithTickets(null, allTickets, deletedMap);
   return sortClientsList(clients);
 }
 
@@ -489,13 +675,41 @@ export async function findClientById(id) {
   return items.find((item) => String(item.id).toLowerCase() === cleanId.toLowerCase()) || null;
 }
 
+const CLIENT_INSERT_SQL = `
+  INSERT INTO clients
+    (id, name, companyName, address, website, mobileNumber, email, whatsappNumber,
+     cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
+     services, features, servicesFeatures, status,
+     createdBy, ticketCount, tickets, createdAt, updatedAt)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
 export async function addClient(item) {
   const pool = getPool();
+  await clearDeletedClientSyncKeys(item, pool);
+
   if (pool) {
-    await pool.execute(CLIENT_UPSERT_SQL, buildClientDbParams(item));
-    const created = await findClientById(item.id);
+    let candidate = { ...item };
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        await pool.execute(CLIENT_INSERT_SQL, buildClientDbParams(candidate));
+        break;
+      } catch (err) {
+        if (err?.code !== 'ER_DUP_ENTRY' || attempt === 4) {
+          throw err;
+        }
+        const [idRows] = await pool.query('SELECT id FROM clients');
+        const nextNum =
+          idRows.reduce((max, row) => {
+            const m = String(row.id || '').match(/^CLI-(\d+)$/i);
+            return m ? Math.max(max, Number(m[1])) : max;
+          }, 1000) + 1;
+        candidate = { ...candidate, id: `CLI-${nextNum}` };
+      }
+    }
+    const created = await findClientById(candidate.id);
     await refreshClientsBackup(pool);
-    return created || item;
+    return created || candidate;
   }
 
   const items = await getAllClients();
@@ -579,6 +793,8 @@ export async function updateClient(id, updates) {
         ...existing,
         ...stampedUpdates,
         id: existing.id,
+        createdBy:
+          existing.createdBy === 'Ticket Sync' ? 'Admin User' : existing.createdBy || 'Admin User',
         status: normalizeClientStatus(
           stampedUpdates.status !== undefined ? stampedUpdates.status : existing.status
         ),
@@ -598,9 +814,14 @@ export async function updateClient(id, updates) {
   );
   if (index === -1) return null;
 
+  const currentItem = items[index];
   items[index] = {
-    ...items[index],
+    ...currentItem,
     ...stampedUpdates,
+    createdBy:
+      currentItem.createdBy === 'Ticket Sync' && stampedUpdates.createdBy === undefined
+        ? 'Admin User'
+        : stampedUpdates.createdBy ?? currentItem.createdBy,
   };
   syncJsonBackup(items);
   return items[index];
@@ -614,6 +835,7 @@ export async function deleteClient(id) {
   if (pool) {
     const existing = await findClientById(cleanId);
     if (existing) {
+      await recordDeletedClientSyncKeys(existing, pool);
       await pool.execute('DELETE FROM clients WHERE LOWER(id) = LOWER(?)', [cleanId]);
       await refreshClientsBackup(pool);
       return existing;
@@ -628,6 +850,7 @@ export async function deleteClient(id) {
   if (index === -1) return null;
 
   const [removed] = items.splice(index, 1);
+  await recordDeletedClientSyncKeys(removed, null);
   syncJsonBackup(items);
   return removed;
 }
@@ -779,6 +1002,9 @@ export async function bulkUpsertClients(
   });
 
   const pool = getPool();
+  for (const doc of [...toInsert, ...toUpdate]) {
+    await clearDeletedClientSyncKeys(doc, pool);
+  }
   if (pool) {
     const conn = await pool.getConnection();
     try {

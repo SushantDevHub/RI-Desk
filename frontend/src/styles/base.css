@@ -24,6 +24,10 @@
 }
 
 * { box-sizing: border-box; }
+html {
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
 html, body { height: 100%; margin: 0; }
 body {
   font-family: var(--font);
@@ -358,13 +362,39 @@ img, svg { max-width: 100%; }
   .ri-loader-core,
   .ri-loader-progress-bar,
   .ri-loader-dots span,
-  .ri-loader-card {
+  .ri-loader-card,
+  .ri-page-enter {
     animation: none !important;
+  }
+  html,
+  .db-main {
+    scroll-behavior: auto !important;
+  }
+  input,
+  select,
+  textarea {
+    transition-duration: 0.01ms !important;
   }
   .ri-loader-progress-bar {
     left: 0;
     width: 100%;
   }
+}
+
+/* Smooth page/tab cross-fade (opacity-only so fixed overlays stay viewport-relative) */
+@keyframes riPageEnter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ri-page-enter {
+  animation: riPageEnter 160ms ease-out both;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+select,
+textarea {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
 /* Light, normal-weight placeholder styling for unselected form dropdowns */
@@ -378,4 +408,66 @@ select:has(option[value=""][disabled]:checked),
 select option {
   color: #0f172a;
   font-weight: 500;
+}
+
+/* Unified switching tab bar & buttons across RI-Desk */
+.ri-tab-bar,
+.notif-tab-bar,
+.analytics-tab-bar,
+.extras-tab-bar,
+.extras-top-bar,
+.masters-subnav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f1f5f9;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.ri-tab-btn,
+.notif-tab-btn,
+.analytics-tab-btn,
+.extras-tab-btn,
+.extras-tab-toggle-pill,
+.masters-subnav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.ri-tab-btn:hover,
+.notif-tab-btn:hover,
+.analytics-tab-btn:hover,
+.extras-tab-btn:hover,
+.extras-tab-toggle-pill:hover,
+.masters-subnav-tab:hover {
+  background: rgba(255, 255, 255, 0.75);
+  color: #0f172a;
+}
+
+.ri-tab-btn.active,
+.notif-tab-btn.active,
+.analytics-tab-btn.active,
+.extras-tab-btn.active,
+.extras-tab-toggle-pill.active,
+.masters-subnav-tab.active {
+  background: #ffffff;
+  color: #4338ca;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }

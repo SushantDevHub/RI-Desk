@@ -23,6 +23,18 @@
   flex-wrap: wrap;
 }
 
+.analytics-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.analytics-shell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .client-analytics-header h1 {
   margin: 0;
   color: #1d4ed8;
