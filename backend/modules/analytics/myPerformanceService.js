@@ -1,0 +1,123 @@
+const PRIORITIES = ['high', 'medium', 'low'];
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function isInRange(value, range) {
+  const timestamp = Date.parse(value || '');
+  return Number.isFinite(timestamp) &&
+    timestamp >= Date.parse(range.startAt) &&
+    timestamp < Date.parse(range.endAt);
+}
+
+function isAssignedTo(ticket, employeeId) {
+  const id = String(employeeId);
+  return String(ticket.assignedToId ?? '') === id ||
+    String(ticket.assignedEmployeeId ?? '') === id;
+}
+
+function durationInHours(ticket) {
+  const start = Date.parse(ticket.createdAt || '');
+  const end = Date.parse(ticket.resolvedAt || '');
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start
+    ? (end - start) / (60 * 60 * 1000)
+    : null;
+}
+
+export function buildMyPerformanceReport(
+  employeeId,
+  ticketRows = [],
+  trendRows = [],
+  range,
+  trendMonth = range.month
+) {
+  const assignedTickets = ticketRows.filter(
+    (ticket) => isAssignedTo(ticket, employeeId) && isInRange(ticket.createdAt, range)
+  );
+  const resolvedByMe = ticketRows.filter(
+    (ticket) => String(ticket.resolvedById ?? '') === String(employeeId) &&
+      isInRange(ticket.resolvedAt, range)
+  );
+  const durations = resolvedByMe
+    .map(durationInHours)
+    .filter((hours) => hours !== null);
+  const slaMet = durations.filter((hours) => hours <= 24).length;
+  const dailyCounts = Array.from({ length: new Date(Date.UTC(range.year, trendMonth, 0)).getUTCDate() }, (_, index) => ({
+    day: index + 1,
+    totalTickets: 0,
+  }));
+  const monthlyCounts = MONTH_LABELS.map((month, index) => ({
+    month,
+    totalTickets: 0,
+    monthIndex: index + 1,
+  }));
+
+  for (const ticket of trendRows) {
+    if (String(ticket.resolvedById ?? '') !== String(employeeId)) continue;
+    const resolvedAt = new Date(ticket.resolvedAt || '');
+    if (Number.isNaN(resolvedAt.getTime()) || resolvedAt.getUTCFullYear() !== range.year) continue;
+
+    monthlyCounts[resolvedAt.getUTCMonth()].totalTickets += 1;
+    if (resolvedAt.getUTCMonth() + 1 === trendMonth) {
+      dailyCounts[resolvedAt.getUTCDate() - 1].totalTickets += 1;
+    }
+  }
+
+  const priorityDistribution = PRIORITIES.map((priority) => ({
+    priority,
+    totalTickets: assignedTickets.filter(
+      (ticket) => String(ticket.priority || '').toLowerCase() === priority
+    ).length,
+  }));
+
+  return {
+    period: range.period,
+    year: range.year,
+    month: range.month,
+    trendMonth,
+    startAt: range.startAt,
+    endAt: range.endAt,
+    slaTargetHours: 24,
+    summary: {
+      totalAssigned: assignedTickets.length,
+      open: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'open').length,
+      inProgress: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'in-progress').length,
+      resolved: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'resolved').length,
+      resolvedByMe: resolvedByMe.length,
+      resolutionRate: assignedTickets.length
+        ? (assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'resolved').length /
+          assignedTickets.length) * 100
+        : 0,
+      averageResolutionHours: durations.length
+        ? durations.reduce((total, hours) => total + hours, 0) / durations.length
+        : null,
+      slaAchievement: durations.length ? (slaMet / durations.length) * 100 : 0,
+      slaMet,
+      slaEligible: durations.length,
+    },
+    priorityDistribution,
+    dailyResolutionTrend: dailyCounts,
+    monthlyResolutionTrend: monthlyCounts,
+    recentActivity: [...ticketRows]
+      .filter((ticket) =>
+        (isAssignedTo(ticket, employeeId) && isInRange(ticket.createdAt, range)) ||
+        (String(ticket.resolvedById ?? '') === String(employeeId) && isInRange(ticket.resolvedAt, range))
+      )
+      .sort((a, b) => Date.parse(b.updatedAt || b.resolvedAt || b.createdAt || 0) -
+        Date.parse(a.updatedAt || a.resolvedAt || a.createdAt || 0))
+      .slice(0, 8)
+      .map((ticket) => ({
+        id: String(ticket.id),
+        subject: String(ticket.subject || 'Untitled ticket'),
+        status: String(ticket.status || 'open'),
+        priority: String(ticket.priority || 'medium'),
+        updatedAt: ticket.updatedAt || ticket.resolvedAt || ticket.createdAt || null,
+      })),
+  };
+}
+
+export function getMyPerformanceYearRange(year) {
+  return {
+    startAt: new Date(Date.UTC(year, 0, 1)).toISOString(),
+    endAt: new Date(Date.UTC(year + 1, 0, 1)).toISOString(),
+  };
+}
+
