@@ -355,6 +355,7 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
   const customerMap = new Map();
 
   tickets.forEach((ticket) => {
+    const companyName = String(ticket.companyName || '').trim();
     const customer = String(ticket.customer || ticket.client || '').trim();
     const mobile = String(ticket.customerMobile || ticket.clientMobile || '').trim();
     const email = String(ticket.email || ticket.clientEmail || ticket.customerEmail || '').trim();
@@ -365,6 +366,7 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
     if (!customerMap.has(key)) {
       customerMap.set(key, {
         name: customer,
+        companyName,
         mobileNumber: mobile,
         email: email,
         tickets: [],
@@ -376,6 +378,7 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
 
     const group = customerMap.get(key);
     if (customer && !group.name) group.name = customer;
+    if (companyName && !group.companyName) group.companyName = companyName;
     if (mobile && !group.mobileNumber) group.mobileNumber = mobile;
     if (email && !group.email) group.email = email;
 
@@ -504,7 +507,7 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
       mergedClients[existingIndex] = {
         ...existing,
         name: existing.name || group.name,
-        companyName: existing.companyName || group.name,
+        companyName: existing.companyName || group.companyName || group.name,
         mobileNumber: existing.mobileNumber || group.mobileNumber,
         email: existing.email || group.email || '',
         whatsappNumber: existing.whatsappNumber || existing.mobileNumber || group.mobileNumber,
@@ -526,7 +529,7 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
       const newClient = {
         id: `CLI-${nextCliNumber++}`,
         name: group.name || 'Client',
-        companyName: group.name || 'Client Company',
+        companyName: group.companyName || group.name || 'Client Company',
         address: '',
         website: '',
         mobileNumber: group.mobileNumber || '',

@@ -181,6 +181,15 @@
   padding: 16px 18px;
 }
 
+.my-performance-metric.is-interactive:hover {
+  border-color: #34d399;
+}
+
+.my-performance-metric.is-interactive .my-performance-metric-note {
+  color: #059669;
+  font-weight: 600;
+}
+
 .my-performance-metric.is-blue { --accent: #4f46e5; }
 .my-performance-metric.is-amber { --accent: #d97706; }
 .my-performance-metric.is-violet { --accent: #7c3aed; }
@@ -262,6 +271,25 @@
   padding: 0 9px 10px 4px;
 }
 
+.my-performance-chart .recharts-wrapper,
+.my-performance-chart .recharts-surface,
+.my-performance-donut .recharts-wrapper,
+.my-performance-donut .recharts-surface {
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.my-performance-chart .recharts-wrapper:focus,
+.my-performance-chart .recharts-wrapper:focus-visible,
+.my-performance-chart .recharts-wrapper:focus-within,
+.my-performance-chart .recharts-surface:focus,
+.my-performance-chart .recharts-surface:focus-visible,
+.my-performance-chart :focus,
+.my-performance-chart :focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .my-performance-tooltip {
   display: grid;
   gap: 4px;
@@ -303,10 +331,14 @@
   height: 155px;
 }
 
-.my-performance-donut .recharts-wrapper:focus:not(:focus-visible),
-.my-performance-donut .recharts-surface:focus:not(:focus-visible),
-.my-performance-donut .recharts-pie-sector:focus:not(:focus-visible),
-.my-performance-donut :focus:not(:focus-visible) {
+.my-performance-donut .recharts-wrapper:focus,
+.my-performance-donut .recharts-wrapper:focus-visible,
+.my-performance-donut .recharts-wrapper:focus-within,
+.my-performance-donut .recharts-surface:focus,
+.my-performance-donut .recharts-surface:focus-visible,
+.my-performance-donut .recharts-pie-sector:focus,
+.my-performance-donut :focus,
+.my-performance-donut :focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }

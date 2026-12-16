@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useId } from 'react';
 import { getToken } from '../auth/authApi.js';
 import { API_BASE } from '../../config/api.js';
+import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 
 function formatShortDate(iso) {
   if (!iso) return '—';
@@ -31,9 +32,12 @@ export default function TicketCommentsAndTrackingPanel({
   const [posting, setPosting] = useState(false);
 
   const [revoking, setRevoking] = useState(false);
+  const [showRevokeDialog, setShowRevokeDialog] = useState(false);
+  const [revokeError, setRevokeError] = useState('');
   const [regenerating, setRegenerating] = useState(false);
   const [freshLinkInfo, setFreshLinkInfo] = useState(null);
   const [copiedKey, setCopiedKey] = useState('');
+  const revokeTitleId = useId();
 
   const loadData = useCallback(
     async (isBackground = false) => {
@@ -74,6 +78,8 @@ export default function TicketCommentsAndTrackingPanel({
 
   useEffect(() => {
     setFreshLinkInfo(null);
+    setShowRevokeDialog(false);
+    setRevokeError('');
     loadData(false);
   }, [loadData]);
 
@@ -131,6 +137,7 @@ export default function TicketCommentsAndTrackingPanel({
     try {
       setRevoking(true);
       setError('');
+      setRevokeError('');
       const res = await fetch(
         `${API_BASE}/tickets/${encodeURIComponent(ticketId)}/tracking/revoke`,
         {
@@ -148,8 +155,11 @@ export default function TicketCommentsAndTrackingPanel({
       }
       setTracking(data.tracking || null);
       setFreshLinkInfo(null);
+      setShowRevokeDialog(false);
     } catch (err) {
-      setError(err.message || 'Failed to revoke tracking link.');
+      const msg = err.message || 'Failed to revoke tracking link.';
+      setError(msg);
+      setRevokeError(msg);
     } finally {
       setRevoking(false);
     }
@@ -286,7 +296,10 @@ export default function TicketCommentsAndTrackingPanel({
               {tracking?.status === 'active' && (
                 <button
                   type="button"
-                  onClick={handleRevokeLink}
+                  onClick={() => {
+                    setRevokeError('');
+                    setShowRevokeDialog(true);
+                  }}
                   disabled={revoking || regenerating}
                   style={{
                     padding: '4px 10px',
@@ -342,7 +355,7 @@ export default function TicketCommentsAndTrackingPanel({
             }}
           >
             <div style={{ fontWeight: 700, color: '#047857' }}>
-              New 48-character secret code &amp; tracking URL (copy now — stored hashed only):
+              New public tracking URL (copy now — stored hashed only):
             </div>
             {freshLinkInfo.emailDelivery && (
               <div
@@ -384,22 +397,6 @@ export default function TicketCommentsAndTrackingPanel({
                 }}
               >
                 {copiedKey === 'url' ? 'Copied!' : 'Copy URL'}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCopy('code', freshLinkInfo.secretCode)}
-                style={{
-                  padding: '3px 8px',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                  borderRadius: '5px',
-                  border: '1px solid #6ee7b7',
-                  background: '#ffffff',
-                  color: '#047857',
-                  cursor: 'pointer',
-                }}
-              >
-                {copiedKey === 'code' ? 'Copied!' : 'Copy Code'}
               </button>
             </div>
           </div>
@@ -565,6 +562,48 @@ export default function TicketCommentsAndTrackingPanel({
           </form>
         )}
       </div>
+
+      <DeleteConfirmDialog
+        open={showRevokeDialog}
+        usePortal
+        titleId={revokeTitleId}
+        title="Revoke Tracking Link?"
+        finalTitle="Confirm Revoke Link"
+        requiredWord="yes"
+        confirmLabel="Yes, Revoke"
+        finalConfirmLabel="Revoke Link"
+        loadingLabel="Revoking..."
+        error={revokeError}
+        loading={revoking}
+        onCancel={() => {
+          if (!revoking) {
+            setShowRevokeDialog(false);
+            setRevokeError('');
+          }
+        }}
+        onConfirm={handleRevokeLink}
+        icon={(
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        )}
+      >
+        <p>
+          Are you sure? The previous tracking link will become invalid immediately. If yes, continue and type <strong>yes</strong>.
+        </p>
+      </DeleteConfirmDialog>
     </div>
   );
 }

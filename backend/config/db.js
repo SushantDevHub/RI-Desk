@@ -187,6 +187,7 @@ export async function ensureTables(activePool = pool) {
       priority ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'medium',
       status ENUM('open', 'in-progress', 'resolved') NOT NULL DEFAULT 'open',
       userType VARCHAR(64) NOT NULL DEFAULT 'client',
+      companyName VARCHAR(255) NOT NULL DEFAULT '',
       client VARCHAR(255) NOT NULL DEFAULT '',
       customer VARCHAR(255) NOT NULL DEFAULT '',
       clientMobile VARCHAR(64) NOT NULL DEFAULT '',
@@ -588,6 +589,7 @@ for (const col of clientExtraCols) {
   }
 
   const ticketInactivityCols = [
+    { name: 'companyName', def: "VARCHAR(255) NOT NULL DEFAULT '' AFTER userType" },
     { name: 'assignedAt', def: 'VARCHAR(64) DEFAULT NULL AFTER isUnassigned' },
     { name: 'last_employee_action_at', def: 'VARCHAR(64) DEFAULT NULL AFTER updatedAt' },
     { name: 'last_employee_action_type', def: 'VARCHAR(64) DEFAULT NULL AFTER last_employee_action_at' },

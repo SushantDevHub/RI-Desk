@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { API_BASE } from '../../config/api.js';
 import { getToken } from '../auth/authApi.js';
+import '../../styles/ClientAnalyticsPage.css';
 import '../../styles/MyPerformancePage.css';
 
 const PRIORITY_COLORS = {
@@ -21,6 +22,7 @@ const PRIORITY_COLORS = {
   medium: '#f5ad45',
   low: '#5bc6a5',
 };
+const HISTORY_PAGE_SIZE = 50;
 
 function getCurrentMonth() {
   const now = new Date();
@@ -39,8 +41,56 @@ function getIsoWeek(value) {
 }
 
 function formatWeekLabel(value) {
-  const match = /^(\d{4})-W(\d{2})$/.exec(value);
-  return match ? `Week ${Number(match[2])}, ${match[1]}` : value;
+  const match = /^(\d{4})-W(\d{2})$/.exec(String(value || ''));
+  if (!match) return String(value || '');
+
+  const year = Number(match[1]);
+  const weekNumber = Number(match[2]);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const mondayOffset = (jan4.getUTCDay() + 6) % 7;
+  const start = new Date(Date.UTC(year, 0, 4 - mondayOffset + (weekNumber - 1) * 7));
+  const end = new Date(start.getTime() + 6 * 86400000);
+  const options = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+  return `${start.toLocaleDateString('en-IN', options)} – ${end.toLocaleDateString('en-IN', options)}`;
+}
+
+function buildMyPerformanceQuery({ period, month, week, year, currentMonth, currentWeek }) {
+  const query = new URLSearchParams({ period });
+  if (period === 'monthly') {
+    const validMonth = /^\d{4}-\d{2}$/.test(month) ? month : currentMonth;
+    const [monthYear, monthNumber] = validMonth.split('-');
+    query.set('year', monthYear);
+    query.set('month', String(Number(monthNumber)));
+  } else if (period === 'weekly') {
+    const validWeek = /^(\d{4})-W(\d{2})$/.test(week) ? week : currentWeek;
+    const match = /^(\d{4})-W(\d{2})$/.exec(validWeek);
+    if (!match) throw new Error('Choose a valid week.');
+    query.set('year', match[1]);
+    query.set('week', String(Number(match[2])));
+  } else {
+    query.set('year', year);
+  }
+  return query;
+}
+
+function formatMyPerformancePeriodLabel({ period, year, month, week }) {
+  if (period === 'monthly' && month) {
+    const normalizedMonth = String(month).includes('-')
+      ? `${month}-01T00:00:00.000Z`
+      : new Date(Date.UTC(Number(year), Number(month) - 1, 1)).toISOString();
+    return new Date(normalizedMonth).toLocaleDateString('en-IN', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  }
+  if (period === 'weekly' && week) {
+    const weekString = String(week).includes('-W')
+      ? String(week)
+      : `${year}-W${String(week).padStart(2, '0')}`;
+    return formatWeekLabel(weekString);
+  }
+  return String(year);
 }
 
 function formatActivityDate(value) {
@@ -84,9 +134,27 @@ function SelectablePrioritySector({ highlightedPriority, midAngle, payload, ...s
   );
 }
 
-function MetricCard({ label, value, note, tone }) {
+function MetricCard({ label, value, note, tone, onClick }) {
+  const interactive = typeof onClick === 'function';
   return (
-    <div className={`db-stat-card my-performance-metric is-${tone}`}>
+    <div
+      className={`db-stat-card my-performance-metric is-${tone}${
+        interactive ? ' db-stat-card-clickable is-interactive' : ''
+      }`}
+      role={interactive ? 'button' : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      onClick={interactive ? onClick : undefined}
+      onKeyDown={
+        interactive
+          ? (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+    >
       <dt className="db-stat-label">{label}</dt>
       <dd className="db-stat-num">
         <span>{value}</span>
@@ -109,6 +177,14 @@ export default function MyPerformancePage({ user }) {
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [highlightedPriority, setHighlightedPriority] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [historySummary, setHistorySummary] = useState(null);
+  const [historyPeriodMeta, setHistoryPeriodMeta] = useState(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -118,19 +194,14 @@ export default function MyPerformancePage({ user }) {
       setLoading(true);
       setError('');
       try {
-        const query = new URLSearchParams({ period });
-        if (period === 'monthly') {
-          const [monthYear, monthNumber] = month.split('-');
-          query.set('year', monthYear);
-          query.set('month', String(Number(monthNumber)));
-        } else if (period === 'weekly') {
-          const match = /^(\d{4})-W(\d{2})$/.exec(week);
-          if (!match) throw new Error('Choose a valid week.');
-          query.set('year', match[1]);
-          query.set('week', String(Number(match[2])));
-        } else {
-          query.set('year', year);
-        }
+        const query = buildMyPerformanceQuery({
+          period,
+          month,
+          week,
+          year,
+          currentMonth,
+          currentWeek,
+        });
         const response = await fetch(`${API_BASE}/my-performance?${query}`, {
           headers: { Authorization: `Bearer ${getToken()}` },
           signal: controller.signal,
@@ -154,6 +225,61 @@ export default function MyPerformancePage({ user }) {
     };
   }, [period, month, week, year, refreshKey]);
 
+  useEffect(() => {
+    if (!historyOpen) return undefined;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadResolvedHistory() {
+      setHistoryLoading(true);
+      setHistoryError('');
+      try {
+        const query = buildMyPerformanceQuery({
+          period,
+          month,
+          week,
+          year,
+          currentMonth,
+          currentWeek,
+        });
+        query.set('page', String(historyPage));
+
+        const response = await fetch(`${API_BASE}/my-performance/tickets?${query.toString()}`, {
+          headers: { Authorization: `Bearer ${getToken()}` },
+          signal: controller.signal,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Failed to load resolved ticket history.');
+        if (active) {
+          setHistory((previous) =>
+            historyPage === 1 ? data.tickets || [] : [...previous, ...(data.tickets || [])]
+          );
+          setHistorySummary(data.summary || null);
+          setHistoryPeriodMeta({
+            period: data.period || period,
+            year: data.year,
+            month: data.month,
+            week: data.week,
+          });
+          setHistoryHasMore(Boolean(data.hasMore));
+        }
+      } catch (loadError) {
+        if (active && loadError.name !== 'AbortError') {
+          setHistoryError(loadError.message || 'Failed to load resolved ticket history.');
+        }
+      } finally {
+        if (active) setHistoryLoading(false);
+      }
+    }
+
+    loadResolvedHistory();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [historyOpen, historyPage, period, month, week, year, refreshKey]);
+
   const summary = report?.summary || {};
   const yearOptions = Array.from(
     new Set([
@@ -166,6 +292,15 @@ export default function MyPerformancePage({ user }) {
     : period === 'weekly'
       ? week.slice(0, 4)
       : year;
+  const activePeriodLabel = formatMyPerformancePeriodLabel({
+    period,
+    year: selectedYear,
+    month,
+    week,
+  });
+  const historyPeriodLabel = historyPeriodMeta
+    ? formatMyPerformancePeriodLabel(historyPeriodMeta)
+    : activePeriodLabel;
 
   function togglePriorityHighlight(entry) {
     const priority = entry?.priority || entry?.payload?.priority;
@@ -174,11 +309,46 @@ export default function MyPerformancePage({ user }) {
     }
   }
 
+  function resetHistoryState() {
+    setHistory([]);
+    setHistorySummary(null);
+    setHistoryPeriodMeta(null);
+    setHistoryPage(1);
+    setHistoryHasMore(false);
+    setHistoryError('');
+  }
+
+  function openResolvedHistory() {
+    resetHistoryState();
+    setHistoryOpen(true);
+  }
+
   function resetAnalyticsFilters() {
+    resetHistoryState();
     setPeriod('monthly');
     setMonth(currentMonth);
     setWeek(currentWeek);
     setYear(currentYear);
+  }
+
+  function handlePeriodChange(nextPeriod) {
+    resetHistoryState();
+    setPeriod(nextPeriod);
+  }
+
+  function handleMonthChange(nextMonth) {
+    resetHistoryState();
+    setMonth(nextMonth || currentMonth);
+  }
+
+  function handleWeekChange(nextWeek) {
+    resetHistoryState();
+    setWeek(nextWeek || currentWeek);
+  }
+
+  function handleYearChange(nextYear) {
+    resetHistoryState();
+    setYear(nextYear);
   }
 
   return (
@@ -194,7 +364,7 @@ export default function MyPerformancePage({ user }) {
             <select
               className="analytics-filter-period"
               value={period}
-              onChange={(event) => setPeriod(event.target.value)}
+              onChange={(event) => handlePeriodChange(event.target.value)}
               aria-label="Performance period"
             >
               <option value="weekly">Weekly</option>
@@ -210,7 +380,7 @@ export default function MyPerformancePage({ user }) {
                 className="analytics-filter-range"
                 value={month}
                 max={currentMonth}
-                onChange={(event) => setMonth(event.target.value || currentMonth)}
+                onChange={(event) => handleMonthChange(event.target.value)}
                 aria-label="Performance month"
               />
             </label>
@@ -222,7 +392,7 @@ export default function MyPerformancePage({ user }) {
                 className="analytics-filter-range"
                 value={week}
                 max={currentWeek}
-                onChange={(event) => setWeek(event.target.value || currentWeek)}
+                onChange={(event) => handleWeekChange(event.target.value)}
                 aria-label="Performance week"
               />
             </label>
@@ -232,7 +402,7 @@ export default function MyPerformancePage({ user }) {
               <select
                 className="analytics-filter-range"
                 value={year}
-                onChange={(event) => setYear(event.target.value)}
+                onChange={(event) => handleYearChange(event.target.value)}
                 aria-label="Performance year"
               >
                 {yearOptions.map((option) => (
@@ -257,12 +427,7 @@ export default function MyPerformancePage({ user }) {
       <section className="my-performance-period" aria-live="polite">
         <span className="my-performance-period-mark" aria-hidden="true">↗</span>
         <div>
-          <strong>{period === 'monthly'
-            ? new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-            : period === 'weekly'
-              ? formatWeekLabel(week)
-            : selectedYear}
-          </strong>
+          <strong>{activePeriodLabel}</strong>
           <span>Your personal performance snapshot</span>
         </div>
         {loading ? <span className="my-performance-sync">Updating</span> : null}
@@ -280,7 +445,13 @@ export default function MyPerformancePage({ user }) {
             <MetricCard label="Assigned tickets" value={summary.totalAssigned ?? '—'} note="In this period" tone="blue" />
             <MetricCard label="Open" value={summary.open ?? '—'} note="Awaiting action" tone="amber" />
             <MetricCard label="In progress" value={summary.inProgress ?? '—'} note="Being worked on" tone="violet" />
-            <MetricCard label="Resolved" value={summary.resolved ?? '—'} note="Closed during this period" tone="green" />
+            <MetricCard
+              label="Resolved"
+              value={summary.resolved ?? '—'}
+              note="Click to view period history"
+              tone="green"
+              onClick={openResolvedHistory}
+            />
             </dl>
           </section>
 
@@ -292,7 +463,7 @@ export default function MyPerformancePage({ user }) {
               </div>
               <div className="my-performance-chart">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={report?.monthlyResolutionTrend || []} margin={{ top: 12, right: 10, left: -18, bottom: 0 }}>
+                  <BarChart accessibilityLayer={false} data={report?.monthlyResolutionTrend || []} margin={{ top: 12, right: 10, left: -18, bottom: 0 }}>
                     <CartesianGrid vertical={false} stroke="#edf0f5" />
                     <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
                     <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
@@ -313,7 +484,7 @@ export default function MyPerformancePage({ user }) {
               <div className="my-performance-priority-content">
                 <div className="my-performance-donut">
                   <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
+                    <PieChart accessibilityLayer={false}>
                       <Pie
                         data={report?.priorityDistribution || []}
                         dataKey="totalTickets"
@@ -387,6 +558,131 @@ export default function MyPerformancePage({ user }) {
           </section>
           <p className="my-performance-footnote">SLA achievement is measured against a 24-hour resolution target.</p>
         </>
+      )}
+
+      {historyOpen && (
+        <div
+          className="client-analytics-modal-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setHistoryOpen(false);
+          }}
+        >
+          <section
+            className="client-analytics-history-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="my-performance-history-title"
+          >
+            <header className="client-analytics-history-header">
+              <div>
+                <h2 id="my-performance-history-title">{user?.name || 'My Resolved Tickets'}</h2>
+                <p>{historyPeriodLabel} · Resolved ticket history</p>
+              </div>
+              <button
+                type="button"
+                className="client-analytics-modal-close"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="Close my resolved ticket history"
+              >
+                ×
+              </button>
+            </header>
+
+            {historySummary && (
+              <div className="client-analytics-history-overview">
+                <div className="client-analytics-history-stats">
+                  <div className="client-analytics-history-stat">
+                    <span>Resolved ({historyPeriodLabel})</span>
+                    <strong>{historySummary.totalResolvedTickets}</strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Assigned ({historyPeriodLabel})</span>
+                    <strong>{historySummary.totalAssignedTickets}</strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Avg Resolution</span>
+                    <strong>
+                      {historySummary.avgResolutionHours !== null
+                        ? `${historySummary.avgResolutionHours}h`
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Priority (H / M / L)</span>
+                    <strong>
+                      {historySummary.priorityBreakdown?.high || 0} /{' '}
+                      {historySummary.priorityBreakdown?.medium || 0} /{' '}
+                      {historySummary.priorityBreakdown?.low || 0}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {historyError && (
+              <div className="client-analytics-alert" role="alert">
+                {historyError}
+              </div>
+            )}
+
+            {history.length ? (
+              <div className="client-analytics-history-list">
+                {history.map((ticket) => {
+                  const clientDisplay = ticket.clientName || 'Unknown Client';
+                  const companyLabel =
+                    ticket.companyName &&
+                    ticket.companyName.toLowerCase() !== clientDisplay.toLowerCase()
+                      ? ` (${ticket.companyName})`
+                      : '';
+                  return (
+                    <article className="client-analytics-history-item" key={ticket.id}>
+                      <div className="client-analytics-history-main">
+                        <strong>#{ticket.id}</strong>
+                        <span>
+                          {clientDisplay}
+                          {companyLabel}
+                        </span>
+                      </div>
+                      <div className="client-analytics-history-meta">
+                        <span className="client-analytics-status is-resolved">
+                          {ticket.status || 'resolved'}
+                        </span>
+                        <span>Resolved {formatActivityDate(ticket.resolvedAt)}</span>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : historyLoading ? (
+              <div className="client-analytics-state" role="status">
+                Loading resolved ticket history…
+              </div>
+            ) : (
+              <div className="client-analytics-empty">
+                No resolved ticket history found for {historyPeriodLabel}.
+              </div>
+            )}
+
+            {(historyHasMore || historyError) && (
+              <div className="client-analytics-history-footer">
+                <button
+                  type="button"
+                  className="client-analytics-secondary-button"
+                  onClick={() =>
+                    setHistoryPage((current) => current + (historyError ? 0 : 1))
+                  }
+                  disabled={historyLoading}
+                >
+                  {historyLoading
+                    ? 'Loading…'
+                    : historyError
+                      ? 'Retry loading tickets'
+                      : `Load older tickets (${HISTORY_PAGE_SIZE})`}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </main>
   );

@@ -1,8 +1,13 @@
 const PRIORITIES = ['high', 'medium', 'low'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+function toTimestampMs(value) {
+  if (!value) return Number.NaN;
+  return value instanceof Date ? value.getTime() : Date.parse(value);
+}
+
 function isInRange(value, range) {
-  const timestamp = Date.parse(value || '');
+  const timestamp = toTimestampMs(value);
   return Number.isFinite(timestamp) &&
     timestamp >= Date.parse(range.startAt) &&
     timestamp < Date.parse(range.endAt);
@@ -15,11 +20,15 @@ function isAssignedTo(ticket, employeeId) {
 }
 
 function durationInHours(ticket) {
-  const start = Date.parse(ticket.createdAt || '');
-  const end = Date.parse(ticket.resolvedAt || '');
+  const start = toTimestampMs(ticket.createdAt);
+  const end = toTimestampMs(ticket.resolvedAt);
   return Number.isFinite(start) && Number.isFinite(end) && end >= start
     ? (end - start) / (60 * 60 * 1000)
     : null;
+}
+
+function isResolvedStatus(status) {
+  return String(status || '').trim().toLowerCase() === 'resolved';
 }
 
 export function buildMyPerformanceReport(
@@ -35,7 +44,7 @@ export function buildMyPerformanceReport(
   const resolvedAssignedTickets = ticketRows.filter(
     (ticket) =>
       isAssignedTo(ticket, employeeId) &&
-      String(ticket.status || '').toLowerCase() === 'resolved' &&
+      isResolvedStatus(ticket.status) &&
       isInRange(ticket.resolvedAt, range)
   );
   const resolvedByMe = ticketRows.filter(
@@ -59,9 +68,9 @@ export function buildMyPerformanceReport(
   for (const ticket of trendRows) {
     if (
       !isAssignedTo(ticket, employeeId) ||
-      String(ticket.status || '').toLowerCase() !== 'resolved'
+      !isResolvedStatus(ticket.status)
     ) continue;
-    const resolvedAt = new Date(ticket.resolvedAt || '');
+    const resolvedAt = new Date(toTimestampMs(ticket.resolvedAt));
     if (Number.isNaN(resolvedAt.getTime()) || resolvedAt.getUTCFullYear() !== range.year) continue;
 
     monthlyCounts[resolvedAt.getUTCMonth()].totalTickets += 1;
@@ -92,7 +101,7 @@ export function buildMyPerformanceReport(
       resolved: resolvedAssignedTickets.length,
       resolvedByMe: resolvedByMe.length,
       resolutionRate: assignedTickets.length
-        ? (assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'resolved').length /
+        ? (assignedTickets.filter((ticket) => isResolvedStatus(ticket.status)).length /
           assignedTickets.length) * 100
         : 0,
       averageResolutionHours: durations.length
@@ -109,7 +118,7 @@ export function buildMyPerformanceReport(
       .filter((ticket) =>
         (isAssignedTo(ticket, employeeId) && isInRange(ticket.createdAt, range)) ||
         (isAssignedTo(ticket, employeeId) &&
-          String(ticket.status || '').toLowerCase() === 'resolved' &&
+          isResolvedStatus(ticket.status) &&
           isInRange(ticket.resolvedAt, range)) ||
         (String(ticket.resolvedById ?? '') === String(employeeId) && isInRange(ticket.resolvedAt, range))
       )

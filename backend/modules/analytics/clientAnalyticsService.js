@@ -387,6 +387,92 @@ export function buildClientAnalytics(
   };
 }
 
+function toTimestampMs(value) {
+  if (!value) return Number.NaN;
+  return value instanceof Date ? value.getTime() : Date.parse(value);
+}
+
+function isDateInRange(value, range) {
+  if (!range?.startAt || !range?.endAt) return true;
+  const timestamp = toTimestampMs(value);
+  return (
+    Number.isFinite(timestamp) &&
+    timestamp >= Date.parse(range.startAt) &&
+    timestamp < Date.parse(range.endAt)
+  );
+}
+
+function normalizeHistoryTicket(ticket) {
+  return {
+    id: String(ticket.id),
+    subject: ticket.subject || '',
+    status: ticket.status || 'open',
+    priority: ticket.priority || 'medium',
+    createdAt: ticket.createdAt,
+    resolvedAt: ticket.resolvedAt || null,
+    updatedAt: ticket.updatedAt,
+  };
+}
+
 export function getClientHistoryIdentity(record, isClientRecord = false) {
   return getIdentity(record, isClientRecord);
+}
+
+export function buildClientHistoryReport(
+  periodTicketRows = [],
+  pagedTicketRows = [],
+  range,
+  { page = 1, pageSize = 50 } = {}
+) {
+  const priorityBreakdown = { high: 0, medium: 0, low: 0 };
+  let totalTickets = 0;
+  let openTickets = 0;
+  let inProgressTickets = 0;
+  let resolvedTickets = 0;
+
+  for (const ticket of periodTicketRows) {
+    if (!isDateInRange(ticket.createdAt, range)) {
+      continue;
+    }
+
+    totalTickets += 1;
+    const status = String(ticket.status || '').trim().toLowerCase();
+    if (status === 'resolved') {
+      resolvedTickets += 1;
+    } else {
+      openTickets += 1;
+      if (status === 'in-progress') {
+        inProgressTickets += 1;
+      }
+    }
+
+    const priority = String(ticket.priority || 'medium').trim().toLowerCase();
+    if (Object.hasOwn(priorityBreakdown, priority)) {
+      priorityBreakdown[priority] += 1;
+    }
+  }
+
+  const validPagedRows = pagedTicketRows.filter((ticket) => isDateInRange(ticket.createdAt, range));
+  const hasMore = validPagedRows.length > pageSize;
+  const tickets = validPagedRows.slice(0, pageSize).map(normalizeHistoryTicket);
+
+  return {
+    period: range.period,
+    month: range.month || null,
+    week: range.week || null,
+    year: range.year,
+    startAt: range.startAt,
+    endAt: range.endAt,
+    summary: {
+      totalTickets,
+      openTickets,
+      inProgressTickets,
+      resolvedTickets,
+      priorityBreakdown,
+    },
+    tickets,
+    page,
+    pageSize,
+    hasMore,
+  };
 }

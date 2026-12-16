@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  Area,
-  AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
   Legend,
@@ -117,11 +117,37 @@ function SelectablePieSector({ highlightedClientKey, midAngle, payload, ...secto
   );
 }
 
+function buildClientAnalyticsQuery({ period, month, week, year, currentMonth, currentWeek }) {
+  const query = new URLSearchParams({ period });
+  if (period === 'monthly') {
+    query.set('month', /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : currentMonth);
+  } else if (period === 'weekly') {
+    query.set('week', /^(\d{4})-W(\d{2})$/.test(week) ? week : currentWeek);
+  } else {
+    query.set('year', year);
+  }
+  return query;
+}
+
+function formatClientPeriodLabel({ period, year, month, week, fallback = '' }) {
+  if (period === 'monthly' && month) {
+    return new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString('en-IN', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  }
+  if (period === 'weekly' && week) {
+    return formatWeekLabel(week);
+  }
+  return String(year || fallback || '');
+}
+
 export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
   const currentMonth = getCurrentMonth();
   const currentWeek = getCurrentWeek();
   const currentYear = String(new Date().getUTCFullYear());
-  const [period, setPeriod] = useState('monthly');
+  const [period, setPeriod] = useState('weekly');
   const [month, setMonth] = useState(currentMonth);
   const [week, setWeek] = useState(currentWeek);
   const [year, setYear] = useState(currentYear);
@@ -131,6 +157,8 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
   const [highlightedClientKey, setHighlightedClientKey] = useState('');
   const [selectedClient, setSelectedClient] = useState(null);
   const [history, setHistory] = useState([]);
+  const [historySummary, setHistorySummary] = useState(null);
+  const [historyPeriodMeta, setHistoryPeriodMeta] = useState(null);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyHasMore, setHistoryHasMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -147,10 +175,14 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
       setLoading(true);
       setError('');
       try {
-        const query = new URLSearchParams({ period });
-        if (period === 'monthly') query.set('month', month);
-        else if (period === 'weekly') query.set('week', week);
-        else query.set('year', year);
+        const query = buildClientAnalyticsQuery({
+          period,
+          month,
+          week,
+          year,
+          currentMonth,
+          currentWeek,
+        });
 
         const response = await fetch(
           `${API_BASE}/client-analytics/clients?${query.toString()}`,
@@ -191,7 +223,16 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
       setHistoryLoading(true);
       setHistoryError('');
       try {
-        const query = new URLSearchParams({ page: String(historyPage) });
+        const query = buildClientAnalyticsQuery({
+          period,
+          month,
+          week,
+          year,
+          currentMonth,
+          currentWeek,
+        });
+        query.set('page', String(historyPage));
+
         const response = await fetch(
           `${API_BASE}/client-analytics/clients/${encodeURIComponent(selectedClientKey)}/tickets?${query.toString()}`,
           {
@@ -207,6 +248,13 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
           setHistory((previous) =>
             historyPage === 1 ? data.tickets || [] : [...previous, ...(data.tickets || [])]
           );
+          setHistorySummary(data.summary || null);
+          setHistoryPeriodMeta({
+            period: data.period || period,
+            year: data.year,
+            month: data.month,
+            week: data.week,
+          });
           setHistoryHasMore(Boolean(data.hasMore));
         }
       } catch (loadError) {
@@ -223,7 +271,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
       active = false;
       controller.abort();
     };
-  }, [selectedClientKey, historyPage]);
+  }, [selectedClientKey, historyPage, period, month, week, year]);
 
   const availableYears = report?.availableYears?.length
     ? report.availableYears
@@ -231,33 +279,42 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
   const yearOptions = Array.from(
     new Set([currentYear, ...availableYears.map((availableYear) => String(availableYear))])
   ).sort((a, b) => Number(b) - Number(a));
-  const periodLabel =
-    period === 'monthly'
-      ? new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', {
-          month: 'long',
-          year: 'numeric',
-        })
-      : period === 'weekly'
-        ? formatWeekLabel(week)
-        : year;
+  const periodLabel = formatClientPeriodLabel({ period, year, month, week, fallback: year });
   const displayedPeriod = report?.period || period;
-  const displayedPeriodLabel =
-    report?.period === 'monthly' && report.month
-      ? new Date(`${report.month}-01T00:00:00`).toLocaleDateString('en-IN', {
-          month: 'long',
-          year: 'numeric',
-        })
-      : report?.period === 'weekly' && report.week
-        ? formatWeekLabel(report.week)
-        : String(report?.year || periodLabel);
+  const displayedPeriodLabel = report
+    ? formatClientPeriodLabel({
+        period: report.period,
+        year: report.year,
+        month: report.month,
+        week: report.week,
+        fallback: periodLabel,
+      })
+    : periodLabel;
+  const historyPeriodLabel = historyPeriodMeta
+    ? formatClientPeriodLabel({
+        period: historyPeriodMeta.period,
+        year: historyPeriodMeta.year,
+        month: historyPeriodMeta.month,
+        week: historyPeriodMeta.week,
+        fallback: displayedPeriodLabel,
+      })
+    : displayedPeriodLabel;
   const weeklyTicketTotal =
     report?.weeklyWaveChart?.reduce((total, day) => total + day.totalTickets, 0) || 0;
 
-  function openClientHistory(client) {
+  function resetHistoryState() {
     setHistory([]);
+    setHistorySummary(null);
+    setHistoryPeriodMeta(null);
     setHistoryPage(1);
     setHistoryHasMore(false);
     setHistoryError('');
+  }
+
+  function openClientHistory(client) {
+    if (!client?.clientKey) return;
+    setHighlightedClientKey(client.clientKey);
+    resetHistoryState();
     setSelectedClient(client);
   }
 
@@ -267,10 +324,31 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
   }
 
   function resetAnalyticsFilters() {
-    setPeriod('monthly');
+    resetHistoryState();
+    setPeriod('weekly');
     setMonth(currentMonth);
     setWeek(currentWeek);
     setYear(currentYear);
+  }
+
+  function handlePeriodChange(nextPeriod) {
+    resetHistoryState();
+    setPeriod(nextPeriod);
+  }
+
+  function handleWeekChange(nextWeek) {
+    resetHistoryState();
+    setWeek(nextWeek || currentWeek);
+  }
+
+  function handleMonthChange(nextMonth) {
+    resetHistoryState();
+    setMonth(nextMonth || currentMonth);
+  }
+
+  function handleYearChange(nextYear) {
+    resetHistoryState();
+    setYear(nextYear);
   }
 
   return (
@@ -288,7 +366,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
             <select
               className="analytics-filter-period"
               value={period}
-              onChange={(event) => setPeriod(event.target.value)}
+              onChange={(event) => handlePeriodChange(event.target.value)}
               aria-label="Analytics period"
             >
               <option value="weekly">Weekly</option>
@@ -303,7 +381,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 type="week"
                 className="analytics-filter-range"
                 value={week}
-                onChange={(event) => setWeek(event.target.value)}
+                onChange={(event) => handleWeekChange(event.target.value)}
                 aria-label="Analytics week"
               />
             </label>
@@ -314,7 +392,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 type="month"
                 className="analytics-filter-range"
                 value={month}
-                onChange={(event) => setMonth(event.target.value)}
+                onChange={(event) => handleMonthChange(event.target.value)}
                 aria-label="Analytics month"
               />
             </label>
@@ -324,7 +402,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
               <select
                 className="analytics-filter-range"
                 value={year}
-                onChange={(event) => setYear(event.target.value)}
+                onChange={(event) => handleYearChange(event.target.value)}
                 aria-label="Analytics year"
               >
                 {yearOptions.map((availableYear) => (
@@ -335,7 +413,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
               </select>
             </label>
           )}
-          {(period !== 'monthly' || month !== currentMonth) && (
+          {(period !== 'weekly' || week !== currentWeek) && (
             <button
               type="button"
               className="analytics-filter-clear"
@@ -385,16 +463,11 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 {report.weeklyWaveChart?.length ? (
                   <div className="client-analytics-chart client-analytics-weekly-chart">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart
+                      <BarChart
+                        accessibilityLayer={false}
                         data={report.weeklyWaveChart}
-                        margin={{ top: 12, right: 20, left: 0, bottom: 0 }}
+                        margin={{ top: 14, right: 16, left: -12, bottom: 4 }}
                       >
-                        <defs>
-                          <linearGradient id="weeklyTicketsFill" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#16a34a" stopOpacity={0.2} />
-                            <stop offset="100%" stopColor="#16a34a" stopOpacity={0.01} />
-                          </linearGradient>
-                        </defs>
                         <CartesianGrid
                           stroke="#edf1f4"
                           strokeDasharray="3 3"
@@ -402,34 +475,33 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                         />
                         <XAxis
                           dataKey="day"
+                          interval={0}
                           axisLine={false}
                           tickLine={false}
-                          tick={{ fill: '#8a929b', fontSize: 12 }}
+                          tick={{ fill: '#64748b', fontSize: 12, fontWeight: 500 }}
                         />
-                        <YAxis hide domain={[0, 'dataMax + 5']} />
+                        <YAxis
+                          allowDecimals={false}
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: '#8a929b', fontSize: 11.5 }}
+                        />
                         <Tooltip
                           content={<WeeklyChartTooltip />}
-                          cursor={{ stroke: '#94a3a8', strokeDasharray: '4 4' }}
+                          cursor={false}
                         />
-                        <Area
-                          type="monotone"
+                        <Bar
                           dataKey="totalTickets"
                           name="Tickets"
-                          stroke="#16a34a"
-                          strokeWidth={2.5}
-                          fill="url(#weeklyTicketsFill)"
-                          dot={false}
-                          activeDot={{
-                            r: 5,
-                            fill: '#16a34a',
-                            stroke: '#ffffff',
-                            strokeWidth: 2,
-                          }}
+                          fill="#16a34a"
+                          activeBar={{ fill: '#15803d' }}
+                          radius={[6, 6, 0, 0]}
+                          maxBarSize={44}
                           isAnimationActive={!prefersReducedMotion}
                           animationDuration={420}
                           animationEasing="ease-out"
                         />
-                      </AreaChart>
+                      </BarChart>
                     </ResponsiveContainer>
                   </div>
                 ) : (
@@ -713,7 +785,8 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
               <div>
                 <h2 id="client-analytics-history-title">{selectedClient.name}</h2>
                 <p>
-                  Ticket history{selectedClient.mobile ? ` · ${selectedClient.mobile}` : ''}
+                  {historyPeriodLabel} · Ticket history
+                  {selectedClient.mobile ? ` · ${selectedClient.mobile}` : ''}
                 </p>
               </div>
               <button
@@ -725,6 +798,33 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 ×
               </button>
             </header>
+
+            {historySummary && (
+              <div className="client-analytics-history-overview">
+                <div className="client-analytics-history-stats">
+                  <div className="client-analytics-history-stat">
+                    <span>Total ({historyPeriodLabel})</span>
+                    <strong>{historySummary.totalTickets}</strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Open ({historyPeriodLabel})</span>
+                    <strong>{historySummary.openTickets}</strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Resolved ({historyPeriodLabel})</span>
+                    <strong>{historySummary.resolvedTickets}</strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Priority (H / M / L)</span>
+                    <strong>
+                      {historySummary.priorityBreakdown?.high || 0} /{' '}
+                      {historySummary.priorityBreakdown?.medium || 0} /{' '}
+                      {historySummary.priorityBreakdown?.low || 0}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {historyError && (
               <div className="client-analytics-alert" role="alert">
@@ -756,7 +856,9 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 Loading ticket history…
               </div>
             ) : (
-              <div className="client-analytics-empty">No ticket history found.</div>
+              <div className="client-analytics-empty">
+                No ticket history found for {historyPeriodLabel}.
+              </div>
             )}
 
             {(historyHasMore || historyError) && (

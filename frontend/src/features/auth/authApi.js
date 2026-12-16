@@ -160,11 +160,19 @@ export const updateAdminProfile = async ({ name, email, mobileNumber, securityPi
 };
 
 // Step 5: Login with OTP request & verify
-export const requestLoginOtp = ({ mobileNumber }) =>
-  request('/request-login-otp', { mobileNumber });
+export const requestLoginOtp = ({ identifier, mobileNumber }) =>
+  request('/request-login-otp', {
+    identifier: identifier ?? mobileNumber ?? '',
+    mobileNumber,
+  });
 
-export const verifyLoginOtp = ({ mobileNumber, otp, remember = true }) =>
-  request('/verify-login-otp', { mobileNumber, otp, remember });
+export const verifyLoginOtp = ({ identifier, mobileNumber, otp, remember = true }) =>
+  request('/verify-login-otp', {
+    identifier: identifier ?? mobileNumber ?? '',
+    mobileNumber,
+    otp,
+    remember,
+  });
 
 // Token functions
 export const getToken = () =>

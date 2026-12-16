@@ -17,7 +17,7 @@ import '../../styles/TicketManagementPage.css';
 
 const API = API_BASE;
 
-const INITIAL_FORM = {
+export const INITIAL_FORM = {
   subject: '',
   userType: 'admin',
   client: '',
@@ -32,6 +32,92 @@ const INITIAL_FORM = {
   assignedToId: '',
   status: '',
 };
+
+export function CreateTicketDialog({
+  open,
+  creating,
+  ticketForm,
+  createFieldErrors,
+  formError,
+  categories,
+  onClose,
+  onSubmit,
+  onChangeField,
+}) {
+  if (!open) return null;
+
+  return (
+    <div
+      className="ticket-dialog-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="ticket-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-ticket-title"
+      >
+        <div className="ticket-dialog-header">
+          <div>
+            <h2 id="create-ticket-title">Add Ticket</h2>
+            <p>Enter the details of the support request.</p>
+          </div>
+
+          <button
+            type="button"
+            className="ticket-dialog-close"
+            onClick={onClose}
+            disabled={creating}
+            aria-label="Close dialog"
+          >
+            ×
+          </button>
+        </div>
+
+        {formError && (
+          <div className="ticket-dialog-error" role="alert">
+            {formError}
+          </div>
+        )}
+
+        <form onSubmit={onSubmit} onKeyDown={handleFormEnterKeyDown} noValidate>
+          <TicketFormFields
+            idPrefix="create"
+            values={ticketForm}
+            onChange={onChangeField}
+            errors={createFieldErrors}
+            categories={categories}
+          />
+
+          <p className="ticket-form-hint">
+            New tickets start unassigned. An administrator can assign them afterward.
+          </p>
+
+          <div className="ticket-dialog-actions">
+            <button
+              type="button"
+              className="ticket-cancel-button"
+              onClick={onClose}
+              disabled={creating}
+            >
+              Cancel
+            </button>
+
+            <button
+              type="submit"
+              className="ticket-create-button"
+              disabled={creating}
+            >
+              {creating ? 'Adding...' : 'Add Ticket'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
 
 const PRIORITY_ORDER = {
   high: 1,
@@ -1026,6 +1112,19 @@ export default function TicketManagementPage() {
     setError('');
     setMessage('');
 
+    const resolvedAssignedId =
+      ticket.assignedToId !== null &&
+      ticket.assignedToId !== undefined &&
+      ticket.assignedToId !== 0 &&
+      String(ticket.assignedToId) !== '0'
+        ? String(ticket.assignedToId)
+        : ticket.assignedEmployeeId !== null &&
+          ticket.assignedEmployeeId !== undefined &&
+          ticket.assignedEmployeeId !== 0 &&
+          String(ticket.assignedEmployeeId) !== '0'
+        ? String(ticket.assignedEmployeeId)
+        : '';
+
     setEditingTicket({
       id: ticket.id,
       subject: ticket.subject || '',
@@ -1039,10 +1138,13 @@ export default function TicketManagementPage() {
       category: ticket.category || 'recharge',
       priority: ticket.priority || 'medium',
       description: ticket.description || '',
-      assignedToId:
-        ticket.assignedToId !== null && ticket.assignedToId !== undefined
-          ? String(ticket.assignedToId)
-          : '',
+      assignedTo: ticket.assignedTo || null,
+      assignedToId: resolvedAssignedId,
+      assignedEmployeeId:
+        ticket.assignedEmployeeId !== null && ticket.assignedEmployeeId !== undefined
+          ? ticket.assignedEmployeeId
+          : null,
+      createdById: ticket.createdById ?? null,
       status: ticket.status || 'open',
       originalStatus: ticket.status || 'open',
     });
@@ -1069,7 +1171,7 @@ export default function TicketManagementPage() {
 
     setActionError('');
 
-    const fieldsOnly = !isAdmin && isTicketUnassigned(editingTicket);
+    const fieldsOnly = !isAdmin && !canManageTicket(editingTicket);
     if (!fieldsOnly) {
       const errs = validateTicketFields(editingTicket);
       if (Object.keys(errs).length > 0) {
@@ -1426,21 +1528,18 @@ export default function TicketManagementPage() {
           <h1 className="db-page-title">Manage Tickets</h1>
         </div>
 
-        {isAdmin && (
-          <div className="ticket-header-actions">
-            <button
-              type="button"
-              className="ticket-create-button"
-              onClick={openCreateDialog}
-            >
-              + Add Ticket
-            </button>
-          </div>
-        )}
+        <div className="ticket-header-actions">
+          <button
+            type="button"
+            className="ticket-create-button"
+            onClick={openCreateDialog}
+          >
+            + Add Ticket
+          </button>
+        </div>
       </div>
 
-      {isAdmin && (
-        <div className="ticket-controls">
+      <div className="ticket-controls">
           <input
             className="ticket-search"
             type="search"
@@ -1524,32 +1623,12 @@ export default function TicketManagementPage() {
             )}
           </div>
         </div>
-      )}
 
       {/* ── Rows Filter Bar (Just Below Search Nav) ── */}
       <div className="ticket-rows-bar">
         <div className="ticket-rows-summary" aria-hidden="true" />
 
         <div className="ticket-rows-controls">
-          {!isAdmin && (
-            <select
-              id="employee-staff-filter"
-              className="ticket-filter-select select-staff-filter ticket-rows-staff-select"
-              value={staffFilter}
-              onChange={(event) => setStaffFilter(event.target.value)}
-              aria-label="Filter by employee"
-            >
-              <option value="all">All Employees</option>
-              <option value="unassigned">Unassigned</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={String(emp.id)}>
-                  {emp.name}
-                  {String(emp.status || 'active').toLowerCase() === 'inactive' ? ' — Inactive' : ''}
-                </option>
-              ))}
-            </select>
-          )}
-
           <label className="ticket-pagesize-label">
             <span>Show:</span>
             <select
@@ -2150,77 +2229,17 @@ export default function TicketManagementPage() {
       </div>
 
       {/* CREATE TICKET DIALOG */}
-      {showCreateDialog && isAdmin && (
-        <div
-          className="ticket-dialog-overlay"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeCreateDialog();
-          }}
-        >
-          <section
-            className="ticket-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-ticket-title"
-          >
-            <div className="ticket-dialog-header">
-              <div>
-                <h2 id="create-ticket-title">Add Ticket</h2>
-                <p>Enter the details of the support request.</p>
-              </div>
-
-              <button
-                type="button"
-                className="ticket-dialog-close"
-                onClick={closeCreateDialog}
-                disabled={creatingTicket}
-                aria-label="Close dialog"
-              >
-                ×
-              </button>
-            </div>
-
-            {formError && (
-              <div className="ticket-dialog-error" role="alert">
-                {formError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateTicket} onKeyDown={handleFormEnterKeyDown} noValidate>
-              <TicketFormFields
-                idPrefix="create"
-                values={ticketForm}
-                onChange={updateTicketForm}
-                errors={createFieldErrors}
-                categories={masterCategoryNames}
-              />
-
-              <p className="ticket-form-hint">
-                New tickets start unassigned. An administrator can assign them afterward.
-              </p>
-
-              <div className="ticket-dialog-actions">
-                <button
-                  type="button"
-                  className="ticket-cancel-button"
-                  onClick={closeCreateDialog}
-                  disabled={creatingTicket}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  className="ticket-create-button"
-                  disabled={creatingTicket}
-                >
-                  {creatingTicket ? 'Adding...' : 'Add Ticket'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+      <CreateTicketDialog
+        open={showCreateDialog}
+        creating={creatingTicket}
+        ticketForm={ticketForm}
+        createFieldErrors={createFieldErrors}
+        formError={formError}
+        categories={masterCategoryNames}
+        onClose={closeCreateDialog}
+        onSubmit={handleCreateTicket}
+        onChangeField={updateTicketForm}
+      />
 
       {/* EDIT TICKET DIALOG */}
       {editingTicket && (
@@ -2261,7 +2280,7 @@ export default function TicketManagementPage() {
                 onChange={updateEditingTicket}
                 errors={editFieldErrors}
                 categories={masterCategoryNames}
-                fieldsOnly={!isAdmin && isTicketUnassigned(editingTicket)}
+                fieldsOnly={!isAdmin && !canManageTicket(editingTicket)}
                 isAdmin={isAdmin}
               />
 

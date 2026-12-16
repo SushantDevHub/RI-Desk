@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { isDeleteConfirmMatched } from '../utils/formValidation.js';
+import { createPortal } from 'react-dom';
+import { isConfirmKeywordMatched } from '../utils/formValidation.js';
 import '../styles/DeleteConfirmDialog.css';
 
 function DefaultTrashIcon({ size = 18 }) {
@@ -33,6 +34,8 @@ export default function DeleteConfirmDialog({
   variant = 'ticket',
   titleId,
   title,
+  finalTitle = 'Confirm Deletion',
+  requiredWord = 'delete',
   icon,
   error = '',
   loading = false,
@@ -40,6 +43,7 @@ export default function DeleteConfirmDialog({
   finalConfirmLabel = 'Confirm Delete',
   loadingLabel = 'Deleting...',
   closeOnOverlayClick = true,
+  usePortal = false,
   onCancel,
   onConfirm,
   children,
@@ -53,7 +57,8 @@ export default function DeleteConfirmDialog({
   const [validationError, setValidationError] = useState('');
   const inputRef = useRef(null);
 
-  const isMatched = isDeleteConfirmMatched(confirmText);
+  const normalizedWord = String(requiredWord || 'delete').trim().toLowerCase() || 'delete';
+  const isMatched = isConfirmKeywordMatched(confirmText, normalizedWord);
   const isEmployeeVariant = variant === 'employee';
 
   useEffect(() => {
@@ -92,8 +97,8 @@ export default function DeleteConfirmDialog({
   function handleFinalSubmit(event) {
     event.preventDefault();
     if (loading) return;
-    if (!isDeleteConfirmMatched(confirmText)) {
-      setValidationError('Please type "delete" first to confirm.');
+    if (!isConfirmKeywordMatched(confirmText, normalizedWord)) {
+      setValidationError(`Please type "${normalizedWord}" first to confirm.`);
       inputRef.current?.focus();
       return;
     }
@@ -102,6 +107,7 @@ export default function DeleteConfirmDialog({
   }
 
   function handleBackdropMouseDown(event) {
+    event.stopPropagation();
     if (
       closeOnOverlayClick &&
       event.target === event.currentTarget &&
@@ -136,10 +142,12 @@ export default function DeleteConfirmDialog({
     ? 'delete-confirm-btn'
     : 'ticket-confirm-delete';
 
-  return (
+  const dialogMarkup = (
     <div
       className={overlayClass}
+      style={usePortal ? { zIndex: 1450 } : undefined}
       onMouseDown={handleBackdropMouseDown}
+      onClick={(event) => event.stopPropagation()}
       onKeyDown={handleKeyDown}
     >
       {!showTypePopup ? (
@@ -192,10 +200,10 @@ export default function DeleteConfirmDialog({
           aria-labelledby={popupTitleId}
           onClick={(e) => e.stopPropagation()}
         >
-          <h2 id={popupTitleId}>Confirm Deletion</h2>
+          <h2 id={popupTitleId}>{finalTitle}</h2>
 
           <p>
-            Please type <strong>delete</strong> first to confirm.
+            Please type <strong>{normalizedWord}</strong> first to confirm.
           </p>
 
           {error && (
@@ -218,11 +226,11 @@ export default function DeleteConfirmDialog({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !isMatched && !loading) {
                   e.preventDefault();
-                  setValidationError('Please type "delete" first to confirm.');
+                  setValidationError(`Please type "${normalizedWord}" first to confirm.`);
                 }
               }}
-              placeholder="Type delete"
-              aria-label="Type delete to confirm"
+              placeholder={`Type ${normalizedWord}`}
+              aria-label={`Type ${normalizedWord} to confirm`}
               autoComplete="off"
               autoCapitalize="none"
               autoCorrect="off"
@@ -263,4 +271,10 @@ export default function DeleteConfirmDialog({
       )}
     </div>
   );
+
+  if (usePortal && typeof document !== 'undefined') {
+    return createPortal(dialogMarkup, document.body);
+  }
+
+  return dialogMarkup;
 }

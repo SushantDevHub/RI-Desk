@@ -30,51 +30,193 @@ export function getDefaultDeskLink(ticket) {
 }
 
 /**
- * Builds common plain-text detail lines shared by WhatsApp and Email messages.
+ * Formats slug/lowercase ticket metadata into clean display text while preserving
+ * existing custom mixed-case or uppercase names (e.g. "API").
+ */
+function formatDisplayValue(value = '', fallback = '—') {
+  const raw = String(value ?? '').trim();
+  if (!raw) return fallback;
+  if (/[A-Z]/.test(raw)) return raw;
+  return raw
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function normalizeAssigneeId(value) {
+  if (value === null || value === undefined || value === 0) return '';
+  const str = String(value).trim();
+  if (!str || str === '0' || str.toLowerCase() === 'unassigned') return '';
+  return str;
+}
+
+/**
+ * Resolves whether a ticket is already assigned and matches the assigned
+ * employee record by ID or name from the loaded employees list.
+ */
+export function resolveAssignedTicketEmployee(ticket, employees = []) {
+  if (!ticket) {
+    return {
+      isAssigned: false,
+      assignedId: '',
+      assignedName: '',
+      employee: null,
+    };
+  }
+
+  const assignedId =
+    normalizeAssigneeId(ticket.assignedToId) ||
+    normalizeAssigneeId(ticket.assignedEmployeeId);
+  const rawName = String(ticket.assignedTo || '').trim();
+  const assignedName =
+    rawName && rawName.toLowerCase() !== 'unassigned' ? rawName : '';
+
+  const isAssigned = Boolean(assignedId || assignedName);
+  if (!isAssigned) {
+    return {
+      isAssigned: false,
+      assignedId: '',
+      assignedName: '',
+      employee: null,
+    };
+  }
+
+  const list = Array.isArray(employees) ? employees : [];
+  const employee =
+    list.find(
+      (emp) =>
+        (assignedId && String(emp?.id ?? '').trim() === assignedId) ||
+        (assignedName &&
+          String(emp?.name || '').trim().toLowerCase() ===
+            assignedName.toLowerCase())
+    ) || null;
+
+  return {
+    isAssigned: true,
+    assignedId,
+    assignedName: employee?.name || assignedName,
+    employee,
+  };
+}
+
+/**
+ * Resolves message instruction/query and transfer Work Left notes after trimming,
+ * omitting Work Left when it duplicates the instruction/query text.
+ */
+export function resolveMessageAndWorkLeft(messageText, transferNotes) {
+  const trimmedMessage = String(messageText ?? '').trim();
+  const trimmedWorkLeft = String(transferNotes ?? '').trim();
+
+  return {
+    trimmedMessage,
+    trimmedWorkLeft,
+    showMessage: Boolean(trimmedMessage),
+    showWorkLeft: Boolean(trimmedWorkLeft) && trimmedWorkLeft !== trimmedMessage,
+  };
+}
+
+function formatDetailLine(label, value, boldLabels = false) {
+  return boldLabels ? `• *${label}:* ${value}` : `• ${label}: ${value}`;
+}
+
+function formatSectionHeading(heading, boldLabels = false) {
+  return boldLabels ? `*${heading}*` : heading;
+}
+
+/**
+ * Builds common detail lines shared by Email and WhatsApp ticket templates.
  */
 function buildTicketAndClientLines({
   ticket,
+  workLeft = '',
   clientName,
   clientMobile,
   clientEmail,
   deskLink,
+  boldLabels = false,
 }) {
+  const cleanClientName = String(clientName || '').trim() || 'Client';
+  const cleanClientMobile = String(clientMobile || '').trim();
+  const cleanClientEmail = String(clientEmail || '').trim();
+  const cleanDescription = String(ticket?.description || '').trim() || '—';
+  const cleanAssignedTo = String(ticket?.assignedTo || '').trim() || 'Unassigned';
+
   const lines = [
-    `Ticket Details:`,
-    `Ticket ID: #${ticket.id}`,
-    `Category: ${ticket.category ? String(ticket.category).toUpperCase() : 'RECHARGE'}`,
-    `Priority: ${ticket.priority ? String(ticket.priority).toUpperCase() : 'MEDIUM'}`,
-    `Status: ${ticket.status ? String(ticket.status).toUpperCase() : 'OPEN'}`,
-    `Assigned To: ${ticket.assignedTo || 'Unassigned'}`,
+    formatSectionHeading('Ticket Details', boldLabels),
+    formatDetailLine('Ticket ID', `#${ticket.id}`, boldLabels),
+    formatDetailLine('Category', formatDisplayValue(ticket?.category, 'Recharge'), boldLabels),
+    formatDetailLine('Priority', formatDisplayValue(ticket?.priority, 'Medium'), boldLabels),
+    formatDetailLine('Status', formatDisplayValue(ticket?.status, 'Open'), boldLabels),
+    formatDetailLine('Assigned To', cleanAssignedTo, boldLabels),
   ];
 
-  if (ticket.transferNotes) {
-    lines.push(`Work Left: ${ticket.transferNotes}`);
+  if (workLeft) {
+    lines.push(formatDetailLine('Work Left', workLeft, boldLabels));
   }
 
-  lines.push(`Description: ${ticket.description || '—'}`);
+  lines.push(formatDetailLine('Description', cleanDescription, boldLabels));
   lines.push(``);
-  lines.push(`Client Details:`);
-  lines.push(`Name: ${clientName}`);
+  lines.push(formatSectionHeading('Client Details', boldLabels));
+  lines.push(formatDetailLine('Name', cleanClientName, boldLabels));
 
-  if (clientMobile) {
-    lines.push(`Mobile: ${clientMobile}`);
+  if (cleanClientMobile) {
+    lines.push(formatDetailLine('Mobile', cleanClientMobile, boldLabels));
   }
-  if (clientEmail) {
-    lines.push(`Email: ${clientEmail}`);
+  if (cleanClientEmail) {
+    lines.push(formatDetailLine('Email', cleanClientEmail, boldLabels));
   }
 
   const trimmedLink = String(deskLink || '').trim();
   if (trimmedLink) {
     lines.push(``);
-    lines.push(`Open Desk: ${trimmedLink}`);
+    lines.push(formatSectionHeading('Open in RI-Desk:', boldLabels));
+    lines.push(trimmedLink);
   }
 
   return lines;
 }
 
 /**
- * Builds a clean, simple WhatsApp message without cluttered formatting characters.
+ * Assembles notification lines shared by Email and WhatsApp ticket templates.
+ */
+function buildNotificationMessage({
+  headerLines,
+  footerLines,
+  messageHeading,
+  messageText,
+  ticket,
+  clientName,
+  clientMobile,
+  clientEmail,
+  deskLink,
+  boldLabels = false,
+}) {
+  const { trimmedMessage, trimmedWorkLeft, showMessage, showWorkLeft } =
+    resolveMessageAndWorkLeft(messageText, ticket?.transferNotes);
+
+  const lines = [
+    ...headerLines,
+    ``,
+    ...(showMessage
+      ? [formatSectionHeading(`${messageHeading}:`, boldLabels), trimmedMessage, ``]
+      : []),
+    ...buildTicketAndClientLines({
+      ticket,
+      workLeft: showWorkLeft ? trimmedWorkLeft : '',
+      clientName,
+      clientMobile,
+      clientEmail,
+      deskLink,
+      boldLabels,
+    }),
+    ``,
+    ...footerLines,
+  ];
+
+  return lines.join('\n');
+}
+
+/**
+ * Builds a clean, scannable WhatsApp message for Ask Employee and Ask Admin dialogs.
  */
 export function buildAskWhatsAppMessage({
   recipientName,
@@ -87,29 +229,25 @@ export function buildAskWhatsAppMessage({
   clientEmail,
   deskLink,
 }) {
-  const lines = [
-    `RI-Desk Support - Ticket #${ticket.id}`,
-    `To: ${recipientName}`,
-    ``,
-    `${messageHeading}:`,
+  return buildNotificationMessage({
+    headerLines: [
+      `*RI-Desk Support — Ticket #${ticket.id}*`,
+      `To: ${recipientName}`,
+    ],
+    footerLines: [`_Sent by ${senderLabel} via RI-Desk_`],
+    messageHeading,
     messageText,
-    ``,
-    ...buildTicketAndClientLines({
-      ticket,
-      clientName,
-      clientMobile,
-      clientEmail,
-      deskLink,
-    }),
-    ``,
-    `Sent by ${senderLabel} via RI-Desk`,
-  ];
-
-  return lines.join('\n');
+    ticket,
+    clientName,
+    clientMobile,
+    clientEmail,
+    deskLink,
+    boldLabels: true,
+  });
 }
 
 /**
- * Builds a clean, simple Email body matching the WhatsApp structure and desk link.
+ * Builds a clean, scannable plain-text Email body for Ask Employee and Ask Admin dialogs.
  */
 export function buildAskEmailBody({
   recipientName,
@@ -123,26 +261,18 @@ export function buildAskEmailBody({
   clientEmail,
   deskLink,
 }) {
-  const lines = [
-    `Hi ${recipientName},`,
-    ``,
-    `${messageHeading}:`,
+  return buildNotificationMessage({
+    headerLines: [`Hello ${recipientName},`],
+    footerLines: [`Best regards,`, senderName, signatureLine],
+    messageHeading,
     messageText,
-    ``,
-    ...buildTicketAndClientLines({
-      ticket,
-      clientName,
-      clientMobile,
-      clientEmail,
-      deskLink,
-    }),
-    ``,
-    `Regards,`,
-    senderName,
-    signatureLine,
-  ];
-
-  return lines.join('\n');
+    ticket,
+    clientName,
+    clientMobile,
+    clientEmail,
+    deskLink,
+    boldLabels: false,
+  });
 }
 
 /**

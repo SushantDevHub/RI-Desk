@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   CATEGORY_PROVIDERS,
   DESCRIPTION_MAX_LENGTH,
@@ -33,8 +33,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
   const [loading, setLoading] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState(null);
   const [copiedField, setCopiedField] = useState('');
-
-  const fileInputRef = useRef(null);
 
   useEffect(() => {
     if (!categoriesLoaded || !formData.category) {
@@ -151,75 +149,21 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
     }
   }
 
-  // Screenshot upload handler
-  function handleScreenshotChange(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    // Validate file type
-    if (!file.type.startsWith('image/')) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        screenshot: 'Only image files (PNG, JPG, JPEG, WEBP) are allowed.',
-      }));
-      return;
-    }
-
-    // Validate size (max 5MB)
-    const MAX_SIZE = 5 * 1024 * 1024;
-    if (file.size > MAX_SIZE) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        screenshot: 'Image file size must be less than 5MB.',
-      }));
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = (uploadEvent) => {
-      setFormData((prev) => ({
-        ...prev,
-        screenshot: uploadEvent.target.result,
-        screenshotName: file.name,
-        screenshotSize: (file.size / 1024).toFixed(1) + ' KB',
-      }));
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next.screenshot;
-        return next;
-      });
-    };
-    reader.onerror = () => {
-      setFieldErrors((prev) => ({
-        ...prev,
-        screenshot: 'Failed to read image file. Please try another.',
-      }));
-    };
-    reader.readAsDataURL(file);
-  }
-
-  // Remove screenshot
-  function handleRemoveScreenshot() {
-    setFormData((prev) => ({
-      ...prev,
-      screenshot: null,
-      screenshotName: null,
-      screenshotSize: null,
-    }));
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
-  }
-
   // Client-side validation before hitting API
   function validateForm() {
     const errors = {};
+    const trimmedCompanyName = (formData.companyName || '').trim();
     const trimmedName = (formData.name || '').trim();
-    const trimmedSubject = (formData.subject || '').trim();
     const trimmedDesc = (formData.description || '').trim();
 
+    if (!trimmedCompanyName || trimmedCompanyName.length < 2) {
+      errors.companyName = 'Please enter your company name (minimum 2 characters).';
+    } else if (trimmedCompanyName.length > 150) {
+      errors.companyName = 'Company name cannot exceed 150 characters.';
+    }
+
     if (!trimmedName || trimmedName.length < 2) {
-      errors.name = 'Please enter your client or company name (minimum 2 characters).';
+      errors.name = 'Please enter client name (minimum 2 characters).';
     } else if (trimmedName.length > 100) {
       errors.name = 'Client name cannot exceed 100 characters.';
     }
@@ -242,12 +186,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       errors.category = 'Please select a category.';
     } else if (formData.category.trim().length > 75) {
       errors.category = 'Category cannot exceed 75 characters.';
-    }
-
-    if (!trimmedSubject || trimmedSubject.length < 3) {
-      errors.subject = 'Subject is required (minimum 3 characters).';
-    } else if (trimmedSubject.length > 150) {
-      errors.subject = 'Subject cannot exceed 150 characters.';
     }
 
     if (!trimmedDesc || trimmedDesc.length < 5) {
@@ -304,14 +242,13 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           : formData.provider.trim()
         : formData.operator.trim();
       const payload = {
+        companyName: (formData.companyName || '').trim(),
         name: formData.name.trim(),
         mobileNumber: formData.mobileNumber.replace(/\D/g, ''),
         email: (formData.email || '').trim(),
         userType: 'client',
         category: formData.category,
-        subject: formData.subject.trim(),
         description: formData.description.trim(),
-        screenshot: formData.screenshot || null,
         providerName: finalProvider || null,
         operator: finalProvider || null,
       };
@@ -382,7 +319,8 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
     if (!submittedTicket?.ticketId) return;
     const lines = [
       `Ticket ID: #${submittedTicket.ticketId}`,
-      `Subject: ${submittedTicket.subject || ''}`,
+      submittedTicket.subject ? `Subject: ${submittedTicket.subject}` : '',
+      submittedTicket.companyName ? `Company Name: ${submittedTicket.companyName}` : '',
       `Client: ${submittedTicket.name || ''}`,
       `Mobile: ${submittedTicket.mobileNumber || ''}`,
       submittedTicket.email ? `Email: ${submittedTicket.email}` : '',
@@ -410,9 +348,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
     setGeneralError('');
     setSubmittedTicket(null);
     setCopiedField('');
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -542,6 +477,12 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
 
         {/* Summary Details */}
         <div className="rt-summary-box">
+          {submittedTicket.companyName && (
+            <div className="rt-summary-row">
+              <span className="rt-summary-label">Company Name</span>
+              <span className="rt-summary-val">{submittedTicket.companyName}</span>
+            </div>
+          )}
           <div className="rt-summary-row">
             <span className="rt-summary-label">Client Name</span>
             <span className="rt-summary-val">{submittedTicket.name}</span>
@@ -559,10 +500,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           <div className="rt-summary-row">
             <span className="rt-summary-label">Category</span>
             <span className="rt-summary-val">{submittedTicket.category}</span>
-          </div>
-          <div className="rt-summary-row">
-            <span className="rt-summary-label">Subject</span>
-            <span className="rt-summary-val">{submittedTicket.subject}</span>
           </div>
 
           {isTxn && submittedTicket.transactionId && (
@@ -661,8 +598,30 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
       )}
 
       <form className="rt-form" onSubmit={handleSubmit} onKeyDown={handleFormEnterKeyDown} noValidate>
-        {/* Client Name and Mobile Number */}
+        {/* Company Name and Client Name */}
         <div className="rt-form-grid">
+          <div className="rt-field">
+            <label className="rt-label" htmlFor="rt-companyName">
+              <span>Company Name <span className="rt-req">*</span></span>
+            </label>
+            <input
+              id="rt-companyName"
+              name="companyName"
+              type="text"
+              maxLength={150}
+              className={`rt-input ${fieldErrors.companyName ? 'rt-input-error' : ''}`}
+              placeholder="e.g. Acme Infotech"
+              value={formData.companyName}
+              onChange={handleChange}
+              disabled={loading}
+              required
+              autoComplete="organization"
+            />
+            {fieldErrors.companyName && (
+              <span className="rt-field-err-text">{fieldErrors.companyName}</span>
+            )}
+          </div>
+
           <div className="rt-field">
             <label className="rt-label" htmlFor="rt-name">
               <span>Client Name <span className="rt-req">*</span></span>
@@ -672,7 +631,7 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
               name="name"
               type="text"
               className={`rt-input ${fieldErrors.name ? 'rt-input-error' : ''}`}
-              placeholder="e.g. Acme Infotech / Rahul Sharma"
+              placeholder="e.g. Rahul Sharma"
               value={formData.name}
               onChange={handleChange}
               disabled={loading}
@@ -682,10 +641,13 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
               <span className="rt-field-err-text">{fieldErrors.name}</span>
             )}
           </div>
+        </div>
 
+        {/* Client Mobile Number and Email Address */}
+        <div className="rt-form-grid">
           <div className="rt-field">
             <label className="rt-label" htmlFor="rt-mobile">
-              <span>Client Mobile Number <span className="rt-req">*</span></span>
+              <span>Mobile Number <span className="rt-req">*</span></span>
             </label>
             <input
               id="rt-mobile"
@@ -703,29 +665,28 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
               <span className="rt-field-err-text">{fieldErrors.mobileNumber}</span>
             )}
           </div>
-        </div>
 
-        {/* Client Email Address */}
-        <div className="rt-field">
-          <label className="rt-label" htmlFor="rt-email">
-            <span>Email Address <span className="rt-req">*</span></span>
-          </label>
-          <input
-            id="rt-email"
-            name="email"
-            type="email"
-            maxLength={150}
-            className={`rt-input ${fieldErrors.email ? 'rt-input-error' : ''}`}
-            placeholder="e.g. client@company.com (to receive tracking URL via email)"
-            value={formData.email}
-            onChange={handleChange}
-            disabled={loading}
-            required
-            autoComplete="email"
-          />
-          {fieldErrors.email && (
-            <span className="rt-field-err-text">{fieldErrors.email}</span>
-          )}
+          <div className="rt-field">
+            <label className="rt-label" htmlFor="rt-email">
+              <span>Email Address <span className="rt-req">*</span></span>
+            </label>
+            <input
+              id="rt-email"
+              name="email"
+              type="email"
+              maxLength={150}
+              className={`rt-input ${fieldErrors.email ? 'rt-input-error' : ''}`}
+              placeholder="e.g. client@company.com"
+              value={formData.email}
+              onChange={handleChange}
+              disabled={loading}
+              required
+              autoComplete="email"
+            />
+            {fieldErrors.email && (
+              <span className="rt-field-err-text">{fieldErrors.email}</span>
+            )}
+          </div>
         </div>
 
         {/* Issue Category */}
@@ -875,26 +836,6 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
           </div>
         )}
 
-        {/* Subject */}
-        <div className="rt-field">
-          <label className="rt-label" htmlFor="rt-subject">
-            <span>Subject <span className="rt-req">*</span></span>
-          </label>
-          <input
-            id="rt-subject"
-            name="subject"
-            type="text"
-            className={`rt-input ${fieldErrors.subject ? 'rt-input-error' : ''}`}
-            placeholder="Brief summary of your query"
-            value={formData.subject}
-            onChange={handleChange}
-            disabled={loading}
-          />
-          {fieldErrors.subject && (
-            <span className="rt-field-err-text">{fieldErrors.subject}</span>
-          )}
-        </div>
-
         {/* Description with 250 character limit and no resize drager */}
         <div className="rt-field">
           <div className="rt-label">
@@ -920,72 +861,11 @@ export default function RaiseTicketForm({ onSuccess, showHeader = true }) {
             onChange={handleDescriptionChange}
             maxLength={DESCRIPTION_MAX_LENGTH}
             disabled={loading}
-            rows={3}
+            rows={2}
             style={{ resize: 'none' }}
           />
           {fieldErrors.description && (
             <span className="rt-field-err-text">{fieldErrors.description}</span>
-          )}
-        </div>
-
-        {/* Screenshot Upload (Optional) */}
-        <div className="rt-field">
-          <label className="rt-label">
-            <span>Attach Screenshot (Optional)</span>
-            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 'normal' }}>Max 5MB</span>
-          </label>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            style={{ display: 'none' }}
-            onChange={handleScreenshotChange}
-            disabled={loading}
-          />
-
-          {!formData.screenshot ? (
-            <div className="rt-file-wrap">
-              <button
-                type="button"
-                className="rt-file-custom-btn"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={loading}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="17 8 12 3 7 8" />
-                  <line x1="12" y1="3" x2="12" y2="15" />
-                </svg>
-                Choose Screenshot
-              </button>
-              <span className="rt-file-hint">JPG, PNG, WEBP up to 5MB</span>
-            </div>
-          ) : (
-            <div className="rt-preview-container">
-              <img
-                src={formData.screenshot}
-                alt="Upload preview"
-                className="rt-preview-thumb"
-              />
-              <div className="rt-preview-info">
-                <div className="rt-preview-name">{formData.screenshotName || 'Screenshot attached'}</div>
-                <div className="rt-preview-size">{formData.screenshotSize || ''}</div>
-              </div>
-              <button
-                type="button"
-                className="rt-preview-remove"
-                onClick={handleRemoveScreenshot}
-                disabled={loading}
-                title="Remove attachment"
-              >
-                Remove
-              </button>
-            </div>
-          )}
-
-          {fieldErrors.screenshot && (
-            <span className="rt-field-err-text">{fieldErrors.screenshot}</span>
           )}
         </div>
 

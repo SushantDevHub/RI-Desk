@@ -73,7 +73,7 @@ function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
     }
   }
 
-  async function handleOtpLogin({ mobileNumber, otp, remember }) {
+  async function handleOtpLogin({ identifier, mobileNumber, otp, remember }) {
     if (submittingRef.current) return;
 
     submittingRef.current = true;
@@ -82,6 +82,7 @@ function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
 
     try {
       const data = await verifyLoginOtp({
+        identifier: identifier ?? mobileNumber,
         mobileNumber,
         otp,
         remember,

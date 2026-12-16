@@ -80,14 +80,14 @@ export async function migrateFromJSON() {
 
           const [res] = await pool.execute(
             `INSERT IGNORE INTO tickets
-              (id, subject, category, description, priority, status, userType,
+              (id, subject, category, description, priority, status, userType, companyName,
                client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
                createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
                operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
                createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
                resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
                lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               String(t.id),
               String(t.subject || ''),
@@ -96,6 +96,7 @@ export async function migrateFromJSON() {
               ['low', 'medium', 'high'].includes(String(t.priority)) ? String(t.priority) : 'medium',
               String(t.status || 'open').trim().toLowerCase().slice(0, 60) || 'open',
               String(t.userType || 'client'),
+              String(t.companyName || ''),
               String(t.client || ''),
               String(t.customer || ''),
               String(t.clientMobile || ''),

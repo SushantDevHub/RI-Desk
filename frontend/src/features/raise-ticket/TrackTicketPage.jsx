@@ -204,8 +204,8 @@ export default function TrackTicketPage() {
   const comments = Array.isArray(ticket?.comments) ? ticket.comments : [];
 
   return (
-    <div className="rt-page">
-      <div className="rt-container">
+    <div className="rt-page rt-track-page">
+      <div className="rt-container rt-track-container">
         <div className="rt-nav-top">
           <Link to="/raise-ticket" className="rt-back-link">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -217,8 +217,8 @@ export default function TrackTicketPage() {
           <span className="rt-portal-badge">Ticket Tracker</span>
         </div>
 
-        <div className="rt-card">
-          <div className="rt-header" style={{ marginBottom: '20px' }}>
+        <div className="rt-card rt-track-card">
+          <div className="rt-header">
             <img
               src="/rambhiya-logo.png"
               alt="Rambhiya Infotech Logo"
@@ -229,7 +229,7 @@ export default function TrackTicketPage() {
             />
             <h1 className="rt-title">Track Support Ticket</h1>
             <p className="rt-subtitle">
-              View live complaint updates and share comments directly with our support team.
+              View live complaint updates and share comments directly with our team.
             </p>
           </div>
 
@@ -304,7 +304,7 @@ export default function TrackTicketPage() {
                 </span>
               </div>
 
-              <div className="rt-summary-box" style={{ marginTop: '14px' }}>
+              <div className="rt-summary-box">
                 <div className="rt-summary-row">
                   <span className="rt-summary-label">Client</span>
                   <span className="rt-summary-val">{ticket.client || '—'}</span>
@@ -388,7 +388,7 @@ export default function TrackTicketPage() {
 
                 {comments.length === 0 ? (
                   <div className="rt-comments-empty">
-                    No comments yet. Add a comment below to update our support team.
+                    No comments yet. Add a comment below to update our team.
                   </div>
                 ) : (
                   <div className="rt-comments-list">
@@ -454,9 +454,9 @@ export default function TrackTicketPage() {
                     </label>
                     <textarea
                       id="rt-comment-body"
-                      rows={3}
+                      rows={2}
                       maxLength={1000}
-                      className="rt-input"
+                      className="rt-textarea"
                       placeholder="Write a reply or follow-up details..."
                       value={commentText}
                       onChange={(e) => {
@@ -483,7 +483,6 @@ export default function TrackTicketPage() {
 
         <footer className="rt-footer">
           <p>© {new Date().getFullYear()} Rambhiya Infotech. All rights reserved.</p>
-          <p>Keep your 48-character tracking link private. It grants access to this ticket without login.</p>
         </footer>
       </div>
     </div>
