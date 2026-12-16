@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { resetPassword, requestLoginOtp } from './authApi.js';
 import {
+  EMAIL_REGEX,
+  MOBILE_10_REGEX,
   sanitizeDigits,
   validateLoginForm,
   validateForgotPasswordForm,
@@ -45,6 +47,7 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
   const [forgotSuccess, setForgotSuccess] = useState('');
 
   // OTP login state
+  const [otpIdentifier, setOtpIdentifier] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpSending, setOtpSending] = useState(false);
@@ -126,6 +129,7 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
   function switchToOtp() {
     setLocalError('');
     setLoginFieldErrors({});
+    setOtpIdentifier(mobileNumber.trim());
     setOtpError('');
     setOtpStatusMsg('');
     setOtpCode('');
@@ -144,21 +148,29 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
     setView('login');
   }
 
+  function isValidOtpIdentifier(value) {
+    const clean = String(value || '').trim();
+    return (
+      MOBILE_10_REGEX.test(clean) ||
+      (clean.length > 0 && clean.length <= 150 && EMAIL_REGEX.test(clean))
+    );
+  }
+
   async function handleSendOtp() {
     setOtpError('');
     setOtpStatusMsg('');
-    const trimmedMobile = mobileNumber.trim();
-    if (!/^\d{10}$/.test(trimmedMobile)) {
-      setOtpError('Please enter a valid 10-digit mobile number.');
+    const trimmedIdentifier = otpIdentifier.trim();
+    if (!isValidOtpIdentifier(trimmedIdentifier)) {
+      setOtpError('Please enter a valid 10-digit mobile number or email address.');
       return;
     }
 
     setOtpSending(true);
     try {
-      const data = await requestLoginOtp({ mobileNumber: trimmedMobile });
+      const data = await requestLoginOtp({ identifier: trimmedIdentifier });
       setOtpSent(true);
       setOtpStatusMsg(
-        data.message || 'If an active account matches this number, an OTP has been sent.'
+        data.message || 'OTP sent to your registered mobile number or email.'
       );
     } catch (err) {
       setOtpError(err.message || 'Failed to dispatch OTP.');
@@ -170,17 +182,17 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
   function handleOtpVerifySubmit(e) {
     e.preventDefault();
     setOtpError('');
-    const trimmedMobile = mobileNumber.trim();
+    const trimmedIdentifier = otpIdentifier.trim();
     const cleanOtp = otpCode.trim();
-    if (!/^\d{10}$/.test(trimmedMobile)) {
-      setOtpError('Please enter a valid 10-digit mobile number.');
+    if (!isValidOtpIdentifier(trimmedIdentifier)) {
+      setOtpError('Please enter a valid 10-digit mobile number or email address.');
       return;
     }
     if (!/^\d{6}$/.test(cleanOtp)) {
       setOtpError('Please enter the 6-digit OTP code.');
       return;
     }
-    onOtpLogin?.({ mobileNumber: trimmedMobile, otp: cleanOtp, remember });
+    onOtpLogin?.({ identifier: trimmedIdentifier, otp: cleanOtp, remember });
   }
 
   const displayError = error || localError;
@@ -389,7 +401,7 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
           ) : view === 'otp' ? (
             <>
               <h2 className="ri-login-heading">Login with OTP</h2>
-              <p className="ri-login-subtext">Request a one-time 6-digit verification code on your enabled Email or WhatsApp.</p>
+              <p className="ri-login-subtext">Enter your registered mobile number or email to receive a 6-digit OTP.</p>
 
               {(otpError || displayError) && (
                 <div className="ri-login-alert ri-login-alert-error" role="alert">
@@ -415,15 +427,21 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
               <form onSubmit={handleOtpVerifySubmit} className="ri-login-form" noValidate>
                 <div className="ri-field-wrap">
                   <input
-                    id="otp-mobile"
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={10}
+                    id="otp-identifier"
+                    type="text"
+                    inputMode="email"
+                    maxLength={150}
                     className="ri-input"
-                    placeholder="10-digit Mobile No"
-                    value={mobileNumber}
+                    placeholder="Mobile No or Email Address"
+                    autoComplete="username"
+                    value={otpIdentifier}
                     onChange={(e) => {
-                      setMobileNumber(sanitizeDigits(e.target.value, 10));
+                      setOtpIdentifier(e.target.value);
+                      if (otpSent) {
+                        setOtpSent(false);
+                        setOtpCode('');
+                        setOtpStatusMsg('');
+                      }
                       if (otpError) setOtpError('');
                     }}
                   />

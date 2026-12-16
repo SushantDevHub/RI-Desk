@@ -12,6 +12,8 @@ import TicketManagementPage, {
   buildPayload,
   TicketIcon,
   TicketFormFields,
+  CreateTicketDialog,
+  INITIAL_FORM,
 } from '../tickets/TicketManagementPage.jsx';
 import ContactClientDialog from '../tickets/ContactClientDialog.jsx';
 import TicketLogsDialog from '../tickets/TicketLogsDialog.jsx';
@@ -776,6 +778,11 @@ export default function DashboardPage({
   const [ticketToDelete, setTicketToDelete] = useState(null);
   const [deletingTicket, setDeletingTicket] = useState(false);
   const [deleteActionError, setDeleteActionError] = useState('');
+  const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [creatingTicket, setCreatingTicket] = useState(false);
+  const [ticketForm, setTicketForm] = useState(INITIAL_FORM);
+  const [createFieldErrors, setCreateFieldErrors] = useState({});
+  const [createFormError, setCreateFormError] = useState('');
 
   /* ── Notifications state (topbar notification logos with counts) ── */
   const [notifications, setNotifications] = useState([]);
@@ -1500,10 +1507,110 @@ export default function DashboardPage({
     }
   }
 
+  /* ---------- Create Ticket Modal Handlers ---------- */
+  function updateTicketForm(field, value) {
+    setTicketForm((previous) => ({ ...previous, [field]: value }));
+    if (createFieldErrors[field]) {
+      setCreateFieldErrors((prev) => ({ ...prev, [field]: '' }));
+    }
+    if (createFormError) setCreateFormError('');
+  }
+
+  function openCreateDialog() {
+    setTicketForm({
+      ...INITIAL_FORM,
+      category: '',
+      status: '',
+    });
+    setCreateFieldErrors({});
+    setCreateFormError('');
+    setShowCreateDialog(true);
+  }
+
+  function closeCreateDialog() {
+    if (creatingTicket) return;
+    setShowCreateDialog(false);
+    setCreateFieldErrors({});
+    setCreateFormError('');
+  }
+
+  async function handleCreateTicket(event) {
+    event.preventDefault();
+    setCreateFormError('');
+
+    const errs = validateTicketFields(ticketForm);
+    if (Object.keys(errs).length > 0) {
+      setCreateFieldErrors(errs);
+      setCreateFormError(firstErrorMessage(errs));
+      return;
+    }
+    setCreateFieldErrors({});
+
+    try {
+      setCreatingTicket(true);
+      const token = getToken();
+      if (!token) {
+        throw new Error('Authentication required. Please log in again.');
+      }
+
+      const response = await fetch(`${API_BASE}/tickets`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(buildPayload(ticketForm)),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to create ticket.');
+      }
+
+      setShowCreateDialog(false);
+      setTicketForm(INITIAL_FORM);
+
+      if (data.ticket) {
+        setTickets((prev) => [
+          data.ticket,
+          ...prev.filter((t) => String(t.id) !== String(data.ticket.id)),
+        ]);
+      }
+
+      setNoticeMessage(
+        data.ticket?.id
+          ? `✓ Ticket #${data.ticket.id} created successfully.`
+          : '✓ Ticket created successfully.'
+      );
+      broadcastTicketsSync(data.ticket);
+      if (data.notification) {
+        window.dispatchEvent(
+          new CustomEvent('notifications-updated', { detail: data.notification })
+        );
+      }
+    } catch (err) {
+      setCreateFormError(err.message || 'Failed to create ticket.');
+    } finally {
+      setCreatingTicket(false);
+    }
+  }
+
   /* ---------- Edit Ticket Modal Handlers ---------- */
   function openEditTicket(ticket) {
     setEditActionError('');
     setEditFieldErrors({});
+    const resolvedAssignedId =
+      ticket.assignedToId !== null &&
+      ticket.assignedToId !== undefined &&
+      ticket.assignedToId !== 0 &&
+      String(ticket.assignedToId) !== '0'
+        ? String(ticket.assignedToId)
+        : ticket.assignedEmployeeId !== null &&
+          ticket.assignedEmployeeId !== undefined &&
+          ticket.assignedEmployeeId !== 0 &&
+          String(ticket.assignedEmployeeId) !== '0'
+        ? String(ticket.assignedEmployeeId)
+        : '';
+
     setEditingTicket({
       id: ticket.id,
       subject: ticket.subject || '',
@@ -1517,10 +1624,13 @@ export default function DashboardPage({
       category: ticket.category || 'recharge',
       priority: ticket.priority || 'medium',
       description: ticket.description || '',
-      assignedToId:
-        ticket.assignedToId !== null && ticket.assignedToId !== undefined
-          ? String(ticket.assignedToId)
-          : '',
+      assignedTo: ticket.assignedTo || null,
+      assignedToId: resolvedAssignedId,
+      assignedEmployeeId:
+        ticket.assignedEmployeeId !== null && ticket.assignedEmployeeId !== undefined
+          ? ticket.assignedEmployeeId
+          : null,
+      createdById: ticket.createdById ?? null,
       status: ticket.status || 'open',
       originalStatus: ticket.status || 'open',
     });
@@ -1547,7 +1657,7 @@ export default function DashboardPage({
 
     setEditActionError('');
 
-    const fieldsOnly = !isAdmin && isTicketUnassigned(editingTicket);
+    const fieldsOnly = !isAdmin && !canManageTicket(editingTicket, user);
     if (!fieldsOnly) {
       const errs = validateTicketFields(editingTicket);
       if (Object.keys(errs).length > 0) {
@@ -3352,13 +3462,24 @@ export default function DashboardPage({
                   marginBottom: 12,
                 }}
               >
-                <button
-                  type="button"
-                  className="db-view-all-tickets-btn"
-                  onClick={() => setActive('tickets')}
-                >
-                  View All in Tickets →
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {!isAdmin && (
+                    <button
+                      type="button"
+                      className="ticket-create-button"
+                      onClick={openCreateDialog}
+                    >
+                      + Add Ticket
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="db-view-all-tickets-btn"
+                    onClick={() => setActive('tickets')}
+                  >
+                    View All in Tickets →
+                  </button>
+                </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <label className="ticket-pagesize-label">
@@ -4082,7 +4203,7 @@ export default function DashboardPage({
                 values={editingTicket}
                 onChange={updateEditingTicket}
                 errors={editFieldErrors}
-                fieldsOnly={!isAdmin && isTicketUnassigned(editingTicket)}
+                fieldsOnly={!isAdmin && !canManageTicket(editingTicket, user)}
                 isAdmin={isAdmin}
               />
 
@@ -4557,6 +4678,18 @@ export default function DashboardPage({
           </section>
         </div>
       )}
+
+      <CreateTicketDialog
+        open={showCreateDialog}
+        creating={creatingTicket}
+        ticketForm={ticketForm}
+        createFieldErrors={createFieldErrors}
+        formError={createFormError}
+        categories={masterCategoryNames}
+        onClose={closeCreateDialog}
+        onSubmit={handleCreateTicket}
+        onChangeField={updateTicketForm}
+      />
 
       {/* ═══════════════════════════════════════
           CONTACT CLIENT POP-UP DIALOG

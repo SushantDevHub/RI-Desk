@@ -69,7 +69,7 @@ export default function AskAdminDialog({ ticket, currentUser, onClose }) {
   function buildMessageText() {
     return buildAskWhatsAppMessage({
       recipientName: admin.name || 'Admin',
-      senderLabel: employeeName,
+      senderLabel: `${employeeName} (Employee)`,
       messageHeading: 'Query',
       messageText:
         employeeDoubt.trim() ||

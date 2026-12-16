@@ -5,12 +5,12 @@ import { isSafeStringId } from '../utils/inputValidation.js';
 import { findClientById, loadDeletedSyncKeysMap } from '../utils/clientStore.js';
 import {
   buildClientAnalytics,
+  buildClientHistoryReport,
   buildTicketVisibilityFilter,
   getClientHistoryIdentity,
   parseClientAnalyticsPeriod,
 } from '../modules/analytics/clientAnalyticsService.js';
 
-const router = express.Router();
 const HISTORY_PAGE_SIZE = 50;
 
 function parseClientKey(value) {
@@ -61,10 +61,14 @@ function buildClientTicketMatch(identity) {
   return { clause: clauses.length ? clauses.join(' OR ') : '1 = 0', params };
 }
 
+export function createClientAnalyticsRouter({ getDbPool = getPool } = {}) {
+  const router = express.Router();
+
 router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
   try {
     const visibility = buildTicketVisibilityFilter(req.user);
-    const pool = getPool();
+    const range = parseClientAnalyticsPeriod(req.query || {});
+    const pool = getDbPool();
     if (!pool) {
       return res.status(503).json({ error: 'Client analytics are unavailable while the database is disconnected.' });
     }
@@ -122,33 +126,40 @@ router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
     }
 
     const match = buildClientTicketMatch(identity);
+    const offset = (page - 1) * HISTORY_PAGE_SIZE;
     const safeLimit = HISTORY_PAGE_SIZE + 1;
     const safeOffset = Math.max(0, Math.trunc(offset));
-    const [ticketRows] = await pool.execute(
-      `SELECT t.id, t.subject, t.status, t.priority, t.createdAt, t.updatedAt
-       FROM tickets AS t
-       WHERE (${match.clause}) AND ${visibility.clause}
-       ORDER BY t.createdAt DESC
-       LIMIT ${safeLimit} OFFSET ${safeOffset}`,
-      [...match.params, ...visibility.params]
-    );
-    const hasMore = ticketRows.length > HISTORY_PAGE_SIZE;
-    const tickets = ticketRows.slice(0, HISTORY_PAGE_SIZE).map((ticket) => ({
-      id: String(ticket.id),
-      subject: ticket.subject || '',
-      status: ticket.status || 'open',
-      priority: ticket.priority || 'medium',
-      createdAt: ticket.createdAt,
-      updatedAt: ticket.updatedAt,
-    }));
+    const [[periodRows], [ticketRows]] = await Promise.all([
+      pool.execute(
+        `SELECT t.id, t.status, t.priority, t.createdAt
+         FROM tickets AS t
+         WHERE (${match.clause})
+           AND ${visibility.clause}
+           AND t.createdAt >= ?
+           AND t.createdAt < ?
+         ORDER BY t.createdAt DESC, t.id DESC`,
+        [...match.params, ...visibility.params, range.startAt, range.endAt]
+      ),
+      pool.execute(
+        `SELECT t.id, t.subject, t.status, t.priority, t.createdAt, t.resolvedAt, t.updatedAt
+         FROM tickets AS t
+         WHERE (${match.clause})
+           AND ${visibility.clause}
+           AND t.createdAt >= ?
+           AND t.createdAt < ?
+         ORDER BY t.createdAt DESC, t.id DESC
+         LIMIT ${safeLimit} OFFSET ${safeOffset}`,
+        [...match.params, ...visibility.params, range.startAt, range.endAt]
+      ),
+    ]);
 
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({
-      tickets,
+    const historyReport = buildClientHistoryReport(periodRows, ticketRows, range, {
       page,
       pageSize: HISTORY_PAGE_SIZE,
-      hasMore,
     });
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(historyReport);
   } catch (error) {
     if (error?.statusCode) {
       return res.status(error.statusCode).json({ error: error.message });
@@ -162,7 +173,7 @@ router.get('/clients', authenticate, async (req, res) => {
   try {
     const range = parseClientAnalyticsPeriod(req.query || {});
     const visibility = buildTicketVisibilityFilter(req.user);
-    const pool = getPool();
+    const pool = getDbPool();
     if (!pool) {
       return res.status(503).json({ error: 'Client analytics are unavailable while the database is disconnected.' });
     }
@@ -219,4 +230,7 @@ router.get('/clients', authenticate, async (req, res) => {
   }
 });
 
-export default router;
+  return router;
+}
+
+export default createClientAnalyticsRouter();

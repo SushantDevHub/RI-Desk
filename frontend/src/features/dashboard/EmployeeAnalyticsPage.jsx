@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Area,
-  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -33,6 +31,20 @@ const CHART_COLORS = [
   '#ea580c',
   '#e11d48',
 ];
+const HISTORY_PAGE_SIZE = 50;
+
+function formatDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 function getCurrentMonth() {
   const now = new Date();
@@ -101,11 +113,46 @@ function getEmployeeStatusClass(status) {
   return String(status || 'active').toLowerCase() === 'inactive' ? 'is-inactive' : 'is-active';
 }
 
+function buildEmployeeAnalyticsQuery({ period, month, week, year, currentMonth, currentWeek }) {
+  const query = new URLSearchParams({ period });
+  if (period === 'monthly') {
+    const validMonth = /^\d{4}-\d{2}$/.test(month) ? month : currentMonth;
+    const [selectedYear, selectedMonth] = validMonth.split('-');
+    query.set('year', selectedYear);
+    query.set('month', String(Number(selectedMonth)));
+  } else if (period === 'weekly') {
+    const validWeek = /^(\d{4})-W(\d{2})$/.test(week) ? week : currentWeek;
+    const match = /^(\d{4})-W(\d{2})$/.exec(validWeek);
+    if (!match) {
+      throw new Error('Choose a valid week.');
+    }
+    query.set('year', match[1]);
+    query.set('week', String(Number(match[2])));
+  } else {
+    query.set('year', year);
+  }
+  return query;
+}
+
+function formatAnalyticsPeriodLabel({ period, year, month, week }) {
+  if (period === 'monthly' && month) {
+    return new Date(Date.UTC(Number(year), Number(month) - 1, 1)).toLocaleDateString('en-IN', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+  }
+  if (period === 'weekly' && week) {
+    return formatWeekLabel(`${year}-W${String(week).padStart(2, '0')}`);
+  }
+  return String(year);
+}
+
 export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
   const currentMonth = getCurrentMonth();
   const currentWeek = getCurrentWeek();
   const currentYear = String(new Date().getUTCFullYear());
-  const [period, setPeriod] = useState('monthly');
+  const [period, setPeriod] = useState('weekly');
   const [month, setMonth] = useState(currentMonth);
   const [week, setWeek] = useState(currentWeek);
   const [year, setYear] = useState(currentYear);
@@ -113,6 +160,14 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [highlightedEmployeeKey, setHighlightedEmployeeKey] = useState('');
+  const [selectedEmployee, setSelectedEmployee] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [historySummary, setHistorySummary] = useState(null);
+  const [historyPeriodMeta, setHistoryPeriodMeta] = useState(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -125,19 +180,14 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
       setLoading(true);
       setError('');
       try {
-        const query = new URLSearchParams({ period });
-        if (period === 'monthly') {
-          const [selectedYear, selectedMonth] = month.split('-');
-          query.set('year', selectedYear);
-          query.set('month', String(Number(selectedMonth)));
-        } else if (period === 'weekly') {
-          const match = /^(\d{4})-W(\d{2})$/.exec(week);
-          if (!match) throw new Error('Choose a valid week.');
-          query.set('year', match[1]);
-          query.set('week', String(Number(match[2])));
-        } else {
-          query.set('year', year);
-        }
+        const query = buildEmployeeAnalyticsQuery({
+          period,
+          month,
+          week,
+          year,
+          currentMonth,
+          currentWeek,
+        });
 
         const response = await fetch(
           `${API_BASE}/employee-analytics?${query.toString()}`,
@@ -167,22 +217,84 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
     };
   }, [period, month, week, year]);
 
+  const selectedEmployeeKey = selectedEmployee?.employeeKey || '';
+  useEffect(() => {
+    if (!selectedEmployeeKey) return undefined;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadHistory() {
+      setHistoryLoading(true);
+      setHistoryError('');
+      try {
+        const query = buildEmployeeAnalyticsQuery({
+          period,
+          month,
+          week,
+          year,
+          currentMonth,
+          currentWeek,
+        });
+        query.set('page', String(historyPage));
+
+        const response = await fetch(
+          `${API_BASE}/employee-analytics/employees/${encodeURIComponent(selectedEmployeeKey)}/tickets?${query.toString()}`,
+          {
+            headers: { Authorization: `Bearer ${getToken()}` },
+            signal: controller.signal,
+          }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.error || 'Failed to load employee ticket history.');
+        }
+        if (active) {
+          setHistory((previous) =>
+            historyPage === 1 ? data.tickets || [] : [...previous, ...(data.tickets || [])]
+          );
+          setHistorySummary(data.summary || null);
+          setHistoryPeriodMeta({
+            period: data.period || period,
+            year: data.year,
+            month: data.month,
+            week: data.week,
+          });
+          setHistoryHasMore(Boolean(data.hasMore));
+        }
+      } catch (loadError) {
+        if (active && loadError.name !== 'AbortError') {
+          setHistoryError(loadError.message || 'Failed to load employee ticket history.');
+        }
+      } finally {
+        if (active) setHistoryLoading(false);
+      }
+    }
+
+    loadHistory();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [selectedEmployeeKey, historyPage, period, month, week, year]);
+
   const availableYears = report?.availableYears?.length
     ? report.availableYears
     : [new Date().getUTCFullYear()];
   const yearOptions = Array.from(
     new Set([currentYear, ...availableYears.map((availableYear) => String(availableYear))])
   ).sort((a, b) => Number(b) - Number(a));
-  const displayedPeriodLabel =
-    report?.period === 'monthly' && report.month
-      ? new Date(Date.UTC(report.year, report.month - 1, 1)).toLocaleDateString('en-IN', {
-          month: 'long',
-          year: 'numeric',
-          timeZone: 'UTC',
-        })
-      : report?.period === 'weekly' && report.week
-        ? formatWeekLabel(`${report.year}-W${String(report.week).padStart(2, '0')}`)
-        : String(report?.year || year);
+  const displayedPeriodLabel = report
+    ? formatAnalyticsPeriodLabel({
+        period: report.period,
+        year: report.year,
+        month: report.month,
+        week: report.week,
+      })
+    : String(year);
+  const historyPeriodLabel = historyPeriodMeta
+    ? formatAnalyticsPeriodLabel(historyPeriodMeta)
+    : displayedPeriodLabel;
   const weeklyResolvedTotal =
     report?.weeklyWaveChart?.reduce((total, day) => total + day.totalTickets, 0) || 0;
   const leaderboard = report?.leaderboard || [];
@@ -206,11 +318,48 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
     }
   }
 
+  function resetHistoryState() {
+    setHistory([]);
+    setHistorySummary(null);
+    setHistoryPeriodMeta(null);
+    setHistoryPage(1);
+    setHistoryHasMore(false);
+    setHistoryError('');
+  }
+
+  function openEmployeeHistory(employee) {
+    if (!employee?.employeeKey) return;
+    setHighlightedEmployeeKey(employee.employeeKey);
+    resetHistoryState();
+    setSelectedEmployee(employee);
+  }
+
   function resetAnalyticsFilters() {
-    setPeriod('monthly');
+    resetHistoryState();
+    setPeriod('weekly');
     setMonth(currentMonth);
     setWeek(currentWeek);
     setYear(currentYear);
+  }
+
+  function handlePeriodChange(nextPeriod) {
+    resetHistoryState();
+    setPeriod(nextPeriod);
+  }
+
+  function handleWeekChange(nextWeek) {
+    resetHistoryState();
+    setWeek(nextWeek || currentWeek);
+  }
+
+  function handleMonthChange(nextMonth) {
+    resetHistoryState();
+    setMonth(nextMonth || currentMonth);
+  }
+
+  function handleYearChange(nextYear) {
+    resetHistoryState();
+    setYear(nextYear);
   }
 
   return (
@@ -228,7 +377,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
             <select
               className="analytics-filter-period"
               value={period}
-              onChange={(event) => setPeriod(event.target.value)}
+              onChange={(event) => handlePeriodChange(event.target.value)}
               aria-label="Analytics period"
             >
               <option value="weekly">Weekly</option>
@@ -243,7 +392,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                 type="week"
                 className="analytics-filter-range"
                 value={week}
-                onChange={(event) => setWeek(event.target.value)}
+                onChange={(event) => handleWeekChange(event.target.value)}
                 aria-label="Analytics week"
               />
             </label>
@@ -254,7 +403,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                 type="month"
                 className="analytics-filter-range"
                 value={month}
-                onChange={(event) => setMonth(event.target.value)}
+                onChange={(event) => handleMonthChange(event.target.value)}
                 aria-label="Analytics month"
               />
             </label>
@@ -264,7 +413,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
               <select
                 className="analytics-filter-range"
                 value={year}
-                onChange={(event) => setYear(event.target.value)}
+                onChange={(event) => handleYearChange(event.target.value)}
                 aria-label="Analytics year"
               >
                 {yearOptions.map((availableYear) => (
@@ -275,7 +424,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
               </select>
             </label>
           )}
-          {(period !== 'monthly' || month !== currentMonth) && (
+          {(period !== 'weekly' || week !== currentWeek) && (
             <button
               type="button"
               className="analytics-filter-clear"
@@ -325,42 +474,41 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                 {report.weeklyWaveChart?.length ? (
                   <div className="client-analytics-chart client-analytics-weekly-chart">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart
+                      <BarChart
+                        accessibilityLayer={false}
                         data={report.weeklyWaveChart}
-                        margin={{ top: 12, right: 20, left: 0, bottom: 0 }}
+                        margin={{ top: 14, right: 16, left: -12, bottom: 4 }}
                       >
-                        <defs>
-                          <linearGradient id="weeklyTicketsFill" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#16a34a" stopOpacity={0.2} />
-                            <stop offset="100%" stopColor="#16a34a" stopOpacity={0.01} />
-                          </linearGradient>
-                        </defs>
                         <CartesianGrid stroke="#edf1f4" strokeDasharray="3 3" vertical={false} />
                         <XAxis
                           dataKey="day"
+                          interval={0}
                           axisLine={false}
                           tickLine={false}
-                          tick={{ fill: '#8a929b', fontSize: 12 }}
+                          tick={{ fill: '#64748b', fontSize: 12, fontWeight: 500 }}
                         />
-                        <YAxis hide domain={[0, 'dataMax + 5']} />
+                        <YAxis
+                          allowDecimals={false}
+                          axisLine={false}
+                          tickLine={false}
+                          tick={{ fill: '#8a929b', fontSize: 11.5 }}
+                        />
                         <Tooltip
                           content={<WeeklyChartTooltip />}
-                          cursor={{ stroke: '#94a3a8', strokeDasharray: '4 4' }}
+                          cursor={false}
                         />
-                        <Area
-                          type="monotone"
+                        <Bar
                           dataKey="totalTickets"
                           name="Resolved tickets"
-                          stroke="#16a34a"
-                          strokeWidth={2.5}
-                          fill="url(#weeklyTicketsFill)"
-                          dot={false}
-                          activeDot={{ r: 5, fill: '#16a34a', stroke: '#ffffff', strokeWidth: 2 }}
+                          fill="#16a34a"
+                          activeBar={{ fill: '#15803d' }}
+                          radius={[6, 6, 0, 0]}
+                          maxBarSize={44}
                           isAnimationActive={!prefersReducedMotion}
                           animationDuration={420}
                           animationEasing="ease-out"
                         />
-                      </AreaChart>
+                      </BarChart>
                     </ResponsiveContainer>
                   </div>
                 ) : (
@@ -389,7 +537,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                         <button
                           type="button"
                           className="client-analytics-client-link"
-                          onClick={() => setHighlighted(employee)}
+                          onClick={() => openEmployeeHistory(employee)}
                         >
                           {employee.name}
                         </button>
@@ -425,7 +573,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                         <button
                           type="button"
                           className="client-analytics-client-link"
-                          onClick={() => setHighlighted(employee)}
+                          onClick={() => openEmployeeHistory(employee)}
                         >
                           {employee.name}
                         </button>
@@ -558,7 +706,13 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                           className={highlightedEmployeeKey === employee.employeeKey ? 'is-highlighted' : ''}
                         >
                           <td>
-                            <strong>{employee.name}</strong>
+                            <button
+                              type="button"
+                              className="client-analytics-client-link"
+                              onClick={() => openEmployeeHistory(employee)}
+                            >
+                              {employee.name}
+                            </button>
                           </td>
                           <td>{employee.designation || '—'}</td>
                           <td>
@@ -583,6 +737,136 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
         </>
       ) : (
         <div className="client-analytics-empty">No analytics data found.</div>
+      )}
+
+      {selectedEmployee && (
+        <div
+          className="client-analytics-modal-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedEmployee(null);
+          }}
+        >
+          <section
+            className="client-analytics-history-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="employee-analytics-history-title"
+          >
+            <header className="client-analytics-history-header">
+              <div>
+                <h2 id="employee-analytics-history-title">{selectedEmployee.name}</h2>
+                <p>
+                  {historyPeriodLabel} · Resolved ticket history
+                  {selectedEmployee.designation ? ` · ${selectedEmployee.designation}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="client-analytics-modal-close"
+                onClick={() => setSelectedEmployee(null)}
+                aria-label="Close employee resolved ticket history"
+              >
+                ×
+              </button>
+            </header>
+
+            {historySummary && (
+              <div className="client-analytics-history-overview">
+                <div className="client-analytics-history-stats">
+                  <div className="client-analytics-history-stat">
+                    <span>Resolved ({historyPeriodLabel})</span>
+                    <strong>{historySummary.totalResolvedTickets}</strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Assigned ({historyPeriodLabel})</span>
+                    <strong>{historySummary.totalAssignedTickets}</strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Avg Resolution</span>
+                    <strong>
+                      {historySummary.avgResolutionHours !== null
+                        ? `${historySummary.avgResolutionHours}h`
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="client-analytics-history-stat">
+                    <span>Priority (H / M / L)</span>
+                    <strong>
+                      {historySummary.priorityBreakdown?.high || 0} /{' '}
+                      {historySummary.priorityBreakdown?.medium || 0} /{' '}
+                      {historySummary.priorityBreakdown?.low || 0}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {historyError && (
+              <div className="client-analytics-alert" role="alert">
+                {historyError}
+              </div>
+            )}
+
+            {history.length ? (
+              <div className="client-analytics-history-list">
+                {history.map((ticket) => {
+                  const clientDisplay = ticket.clientName || 'Unknown Client';
+                  const companyLabel =
+                    ticket.companyName &&
+                    ticket.companyName.toLowerCase() !== clientDisplay.toLowerCase()
+                      ? ` (${ticket.companyName})`
+                      : '';
+                  return (
+                    <article className="client-analytics-history-item" key={ticket.id}>
+                      <div className="client-analytics-history-main">
+                        <strong>#{ticket.id}</strong>
+                        <span>
+                          {clientDisplay}
+                          {companyLabel}
+                        </span>
+                      </div>
+                      <div className="client-analytics-history-meta">
+                        <span className="client-analytics-status is-resolved">
+                          {ticket.status || 'resolved'}
+                        </span>
+                        <span>
+                          Resolved {formatDate(ticket.resolvedAt)}
+                        </span>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : historyLoading ? (
+              <div className="client-analytics-state" role="status">
+                Loading resolved ticket history…
+              </div>
+            ) : (
+              <div className="client-analytics-empty">
+                No resolved ticket history found for {historyPeriodLabel}.
+              </div>
+            )}
+
+            {(historyHasMore || historyError) && (
+              <div className="client-analytics-history-footer">
+                <button
+                  type="button"
+                  className="client-analytics-secondary-button"
+                  onClick={() =>
+                    setHistoryPage((current) => current + (historyError ? 0 : 1))
+                  }
+                  disabled={historyLoading}
+                >
+                  {historyLoading
+                    ? 'Loading…'
+                    : historyError
+                      ? 'Retry loading tickets'
+                      : `Load older tickets (${HISTORY_PAGE_SIZE})`}
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );

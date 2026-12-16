@@ -47,7 +47,9 @@ export async function raiseNewTicket(ticketData, { publicAppUrl = '' } = {}) {
     performedBy: ticketData.name || 'Client',
     performedByRole: 'client',
     action: 'Ticket Raised',
-    message: `Ticket raised by Client "${ticketData.name}" via Support Portal with Priority: "Low", Status: "Open", Category: "${formattedCategory}"`,
+    message: `Ticket raised by Client "${ticketData.name}"${
+      ticketData.companyName ? ` (${ticketData.companyName})` : ''
+    } via Support Portal with Priority: "Low", Status: "Open", Category: "${formattedCategory}"`,
     priority: {
       old: null,
       new: priority,
@@ -114,6 +116,7 @@ export async function raiseNewTicket(ticketData, { publicAppUrl = '' } = {}) {
     id: ticketId,
     subject: ticketData.subject,
     userType: 'client',
+    companyName: ticketData.companyName || '',
     client: ticketData.name,
     customer: ticketData.name,
     clientMobile: ticketData.mobileNumber,

@@ -7,6 +7,7 @@ import {
   buildAskWhatsAppMessage,
   buildAskEmailBody,
   resolveCurrentUserName,
+  resolveAssignedTicketEmployee,
 } from './askMessage.js';
 import '../../styles/AskEmployeeDialog.css';
 
@@ -79,9 +80,11 @@ export default function AskEmployeeDialog({
 
   if (!ticket) return null;
 
-  // Find currently selected employee object
-  const selectedEmployee =
-    employeesList.find((e) => String(e.id) === String(selectedEmployeeId)) || null;
+  // Resolve target employee automatically when ticket is already assigned
+  const assignment = resolveAssignedTicketEmployee(ticket, employeesList);
+  const selectedEmployee = assignment.isAssigned
+    ? assignment.employee
+    : employeesList.find((e) => String(e.id) === String(selectedEmployeeId)) || null;
 
   const adminName = resolveCurrentUserName(currentUser, getToken(), 'Admin User');
 
@@ -89,10 +92,13 @@ export default function AskEmployeeDialog({
   const clientMobile = ticket.clientMobile || ticket.customerMobile || ticket.mobileNumber || '';
   const clientEmail = ticket.clientEmail || ticket.customerEmail || ticket.email || '';
 
-  const employeeName = selectedEmployee?.name || 'Employee';
+  const employeeName = selectedEmployee?.name || assignment.assignedName || 'Employee';
   const employeeMobile = selectedEmployee?.mobileNumber || '';
   const employeeEmail = selectedEmployee?.email || '';
   const hasQuery = adminQuery.trim().length > 0;
+  const canSend =
+    hasQuery &&
+    (assignment.isAssigned ? !loadingEmployees : Boolean(selectedEmployee));
 
   // Generate clean plain-text message for WhatsApp
   function buildMessageText() {
@@ -136,7 +142,8 @@ export default function AskEmployeeDialog({
 
   // Handle WhatsApp action
   function handleSendWhatsApp() {
-    if (!hasQuery || !selectedEmployee) return;
+    if (!canSend) return;
+    if (!selectedEmployee && !assignment.isAssigned) return;
     const rawDigits = String(employeeMobile || '').replace(/\D/g, '');
     const waNumber = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
     if (!waNumber) {
@@ -159,7 +166,8 @@ export default function AskEmployeeDialog({
 
   // Handle Email action
   function handleSendEmail() {
-    if (!hasQuery || !selectedEmployee) return;
+    if (!canSend) return;
+    if (!selectedEmployee && !assignment.isAssigned) return;
     if (!employeeEmail) {
       alert(`No valid email address available for ${employeeName}.`);
       return;
@@ -235,37 +243,32 @@ export default function AskEmployeeDialog({
 
         {/* Dialog Body */}
         <div className="ask-emp-body">
-          {/* Employee Selector */}
-          <div className="ask-emp-field">
-            <label htmlFor="ask-emp-select" className="ask-emp-field-label">
-              Choose Employee <span className="req">*</span>
-            </label>
-            <select
-              id="ask-emp-select"
-              className="ask-emp-select"
-              value={selectedEmployeeId}
-              onChange={(e) => setSelectedEmployeeId(e.target.value)}
-              disabled={loadingEmployees || employeesList.length === 0}
-            >
-              {employeesList.length === 0 ? (
-                <option value="">No employees found</option>
-              ) : (
-                <option value="" disabled hidden>All Employees</option>
-              )}
-              {employeesList.map((emp) => {
-                const isCurrentlyAssigned =
-                  String(emp.id) === String(ticket.assignedToId) ||
-                  (ticket.assignedTo &&
-                    String(emp.name).trim().toLowerCase() ===
-                      String(ticket.assignedTo).trim().toLowerCase());
-                return (
+          {/* Employee Selector (only needed when ticket is unassigned) */}
+          {!assignment.isAssigned && (
+            <div className="ask-emp-field">
+              <label htmlFor="ask-emp-select" className="ask-emp-field-label">
+                Choose Employee <span className="req">*</span>
+              </label>
+              <select
+                id="ask-emp-select"
+                className="ask-emp-select"
+                value={selectedEmployeeId}
+                onChange={(e) => setSelectedEmployeeId(e.target.value)}
+                disabled={loadingEmployees || employeesList.length === 0}
+              >
+                {employeesList.length === 0 ? (
+                  <option value="">No employees found</option>
+                ) : (
+                  <option value="" disabled hidden>All Employees</option>
+                )}
+                {employeesList.map((emp) => (
                   <option key={emp.id} value={String(emp.id)}>
-                    {emp.name} {isCurrentlyAssigned ? '(Currently Assigned)' : ''}
+                    {emp.name}
                   </option>
-                );
-              })}
-            </select>
-          </div>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Ticket & Client Summary Card */}
           <div className="ask-emp-summary-card">
@@ -288,12 +291,14 @@ export default function AskEmployeeDialog({
                   type="button"
                   className="ask-emp-card-channel-btn btn-wa"
                   onClick={handleSendWhatsApp}
-                  disabled={!hasQuery}
+                  disabled={!canSend}
                   aria-label={`Send WhatsApp to ${employeeName}`}
                   title={
-                    hasQuery
-                      ? `Open WhatsApp chat with ${employeeName} (${selectedEmployee?.mobileNumber || ''})`
-                      : 'Enter a query first to enable WhatsApp'
+                    canSend
+                      ? `Open WhatsApp chat with ${employeeName} (${employeeMobile})`
+                      : assignment.isAssigned
+                      ? 'Enter a query first to enable WhatsApp'
+                      : 'Choose an employee and enter a query first'
                   }
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -305,12 +310,14 @@ export default function AskEmployeeDialog({
                   type="button"
                   className="ask-emp-card-channel-btn btn-email"
                   onClick={handleSendEmail}
-                  disabled={!hasQuery}
+                  disabled={!canSend}
                   aria-label={`Send Email to ${employeeName}`}
                   title={
-                    hasQuery
-                      ? `Send Email to ${employeeName} (${selectedEmployee?.email || ''})`
-                      : 'Enter a query first to enable Email'
+                    canSend
+                      ? `Send Email to ${employeeName} (${employeeEmail})`
+                      : assignment.isAssigned
+                      ? 'Enter a query first to enable Email'
+                      : 'Choose an employee and enter a query first'
                   }
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -322,6 +329,12 @@ export default function AskEmployeeDialog({
             </div>
 
             <div className="ask-emp-client-box">
+              {assignment.isAssigned && (
+                <div className="ask-emp-client-row">
+                  <span className="ask-emp-lbl">Assigned To:</span>
+                  <strong>{employeeName}</strong>
+                </div>
+              )}
               <div className="ask-emp-client-row">
                 <span className="ask-emp-lbl">Client:</span>
                 <strong>{clientName}</strong>

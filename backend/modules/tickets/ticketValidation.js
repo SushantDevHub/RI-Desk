@@ -34,6 +34,7 @@ export function validateRaiseTicket(body = {}, categoryMaster = null) {
   const errors = {};
   const safeBody = body && typeof body === 'object' ? body : {};
 
+  const companyName = typeof safeBody.companyName === 'string' ? safeBody.companyName.trim() : '';
   const name = typeof safeBody.name === 'string' ? safeBody.name.trim() : '';
   const mobileNumber = typeof safeBody.mobileNumber === 'string'
     ? safeBody.mobileNumber.replace(/\D/g, '')
@@ -67,6 +68,11 @@ export function validateRaiseTicket(body = {}, categoryMaster = null) {
     ? safeBody.screenshot.trim()
     : null;
 
+  // Company Name validation (optional on API; validated when provided)
+  if (companyName && (companyName.length < 2 || companyName.length > 150)) {
+    errors.companyName = 'Company name must be between 2 and 150 characters.';
+  }
+
   // Client Name validation
   if (!name) {
     errors.name = 'Client name is required.';
@@ -95,12 +101,14 @@ export function validateRaiseTicket(body = {}, categoryMaster = null) {
     errors.category = 'Category cannot exceed 75 characters.';
   }
 
-  // Subject validation
-  if (!subject) {
-    errors.subject = 'Subject is required.';
-  } else if (subject.length < 3 || subject.length > 150) {
+  // Subject validation (optional on public form; auto-derived from description/category if omitted)
+  if (subject && (subject.length < 3 || subject.length > 150)) {
     errors.subject = 'Subject must be between 3 and 150 characters.';
   }
+  const finalSubject =
+    subject ||
+    (description ? description.slice(0, 60) : '') ||
+    (category ? `${category} Request` : 'Support Request');
 
   // Description validation (enforces 5-250 characters rule)
   if (!description) {
@@ -137,12 +145,13 @@ export function validateRaiseTicket(body = {}, categoryMaster = null) {
     isValid: Object.keys(errors).length === 0,
     errors,
     data: {
+      companyName,
       name,
       mobileNumber,
       email: email || null,
       userType,
       category,
-      subject,
+      subject: finalSubject,
       description,
       transactionId: transactionId || null,
       amount: amount && !isNaN(amount) ? amount : null,

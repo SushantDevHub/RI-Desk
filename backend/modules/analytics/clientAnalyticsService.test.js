@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   buildClientAnalytics,
+  buildClientHistoryReport,
   buildTicketVisibilityFilter,
   parseClientAnalyticsPeriod,
 } from './clientAnalyticsService.js';
@@ -257,4 +258,68 @@ test('client analytics normalizes status strictly to active or inactive', () => 
   assert.equal(byName.get('One'), 'active');
   assert.equal(byName.get('Two'), 'inactive');
   assert.equal(byName.get('Three'), 'inactive');
+});
+
+test('buildClientHistoryReport scopes summary and tickets strictly to the active weekly, monthly, and yearly range', () => {
+  const clientTickets = [
+    {
+      id: 'TKT-NOV',
+      subject: 'November issue',
+      client: 'Acme Ltd',
+      clientMobile: '9876543210',
+      status: 'open',
+      priority: 'low',
+      createdAt: '2026-11-10T09:00:00.000Z',
+      updatedAt: '2026-12-16T09:00:00.000Z',
+    },
+    {
+      id: 'TKT-W50',
+      subject: 'Week 50 issue',
+      client: 'Acme Ltd',
+      clientMobile: '9876543210',
+      status: 'resolved',
+      priority: 'medium',
+      createdAt: '2026-12-11T09:00:00.000Z',
+      resolvedAt: '2026-12-16T10:00:00.000Z',
+      updatedAt: '2026-12-16T10:00:00.000Z',
+    },
+    {
+      id: 'TKT-W51',
+      subject: 'Week 51 issue',
+      client: 'Acme Ltd',
+      clientMobile: '9876543210',
+      status: 'resolved',
+      priority: 'high',
+      createdAt: '2026-12-16T08:00:00.000Z',
+      resolvedAt: '2026-12-16T12:00:00.000Z',
+      updatedAt: '2026-12-16T12:00:00.000Z',
+    },
+  ];
+
+  const weeklyRange = parseClientAnalyticsPeriod({ period: 'weekly', week: '2026-W51' });
+  const weeklyHistory = buildClientHistoryReport(clientTickets, clientTickets, weeklyRange);
+  const weeklyOverview = buildClientAnalytics(
+    [],
+    clientTickets.filter(
+      (t) => t.createdAt >= weeklyRange.startAt && t.createdAt < weeklyRange.endAt
+    ),
+    weeklyRange
+  );
+
+  assert.equal(weeklyHistory.summary.totalTickets, 1);
+  assert.equal(weeklyHistory.summary.resolvedTickets, 1);
+  assert.equal(weeklyHistory.summary.openTickets, 0);
+  assert.equal(weeklyHistory.summary.totalTickets, weeklyOverview.clients[0].totalTickets);
+  assert.deepEqual(weeklyHistory.tickets.map((t) => t.id), ['TKT-W51']);
+  assert.deepEqual(weeklyHistory.summary.priorityBreakdown, { high: 1, medium: 0, low: 0 });
+  assert.equal('chart' in weeklyHistory, false);
+
+  const monthlyRange = parseClientAnalyticsPeriod({ period: 'monthly', month: '2026-12' });
+  const monthlyHistory = buildClientHistoryReport(clientTickets, clientTickets, monthlyRange);
+  assert.equal(monthlyHistory.summary.totalTickets, 2);
+  assert.deepEqual(monthlyHistory.tickets.map((t) => t.id), ['TKT-W50', 'TKT-W51']);
+
+  const yearlyRange = parseClientAnalyticsPeriod({ period: 'yearly', year: '2026' });
+  const yearlyHistory = buildClientHistoryReport(clientTickets, clientTickets, yearlyRange);
+  assert.equal(yearlyHistory.summary.totalTickets, 3);
 });

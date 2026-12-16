@@ -51,3 +51,35 @@ test('transaction master categories require transaction ID and amount but not pr
   assert.equal(complete.data.providerName, null);
   assert.equal(complete.data.operator, null);
 });
+
+test('subject and screenshot may be omitted on public raise ticket submissions', () => {
+  const { subject, ...withoutSubject } = validPayload;
+  assert.ok(subject);
+  const result = validateRaiseTicket(withoutSubject, {
+    name: 'Payment Help',
+    isTransaction: false,
+  });
+
+  assert.equal(result.isValid, true);
+  assert.equal(result.data.subject, 'Please help with this payment.');
+  assert.equal(result.data.screenshot, null);
+});
+
+test('companyName is trimmed and validated when provided', () => {
+  const validWithCompany = validateRaiseTicket(
+    { ...validPayload, companyName: '  Acme Infotech  ' },
+    { name: 'Payment Help', isTransaction: false }
+  );
+  assert.equal(validWithCompany.isValid, true);
+  assert.equal(validWithCompany.data.companyName, 'Acme Infotech');
+
+  const shortCompany = validateRaiseTicket(
+    { ...validPayload, companyName: 'A' },
+    { name: 'Payment Help', isTransaction: false }
+  );
+  assert.equal(shortCompany.isValid, false);
+  assert.equal(
+    shortCompany.errors.companyName,
+    'Company name must be between 2 and 150 characters.'
+  );
+});

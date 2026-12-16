@@ -91,6 +91,7 @@ function mapTicketRow(row) {
     priority: row.priority || 'medium',
     status: row.status || 'open',
     userType: row.userType || 'client',
+    companyName: row.companyName || '',
     client: row.client || '',
     customer: row.customer || '',
     clientMobile: row.clientMobile || '',
@@ -146,6 +147,7 @@ function buildTicketDbParams(t) {
     ['low', 'medium', 'high'].includes(String(t.priority)) ? String(t.priority) : 'medium',
     String(t.status || 'open').trim().toLowerCase().slice(0, 60) || 'open',
     String(t.userType || 'client'),
+    String(t.companyName || ''),
     String(t.client || ''),
     String(t.customer || ''),
     String(t.clientMobile || ''),
@@ -240,14 +242,14 @@ export async function saveAllTickets(tickets) {
       if (!t.id) continue;
       await pool.execute(
         `INSERT INTO tickets
-          (id, subject, category, description, priority, status, userType,
+          (id, subject, category, description, priority, status, userType, companyName,
            client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
            createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
            operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
            createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
            resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
            lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
           subject = VALUES(subject),
           category = VALUES(category),
@@ -255,6 +257,7 @@ export async function saveAllTickets(tickets) {
           priority = VALUES(priority),
           status = VALUES(status),
           userType = VALUES(userType),
+          companyName = VALUES(companyName),
           client = VALUES(client),
           customer = VALUES(customer),
           clientMobile = VALUES(clientMobile),
@@ -305,14 +308,14 @@ export async function addTicket(ticketData) {
   if (pool) {
     await pool.execute(
       `INSERT INTO tickets
-        (id, subject, category, description, priority, status, userType,
+        (id, subject, category, description, priority, status, userType, companyName,
          client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
          createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
          operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
          createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
          resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
          lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       buildTicketDbParams(ticketData)
     );
     const created = await findTicketById(ticketData.id);
@@ -350,6 +353,7 @@ const TICKET_UPDATABLE_COLUMNS = new Set([
   'priority',
   'status',
   'userType',
+  'companyName',
   'client',
   'customer',
   'clientMobile',

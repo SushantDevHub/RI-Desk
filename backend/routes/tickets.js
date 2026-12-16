@@ -500,8 +500,13 @@ router.get('/admin-contact', authenticate, async (req, res) => {
 // Create a ticket
 // --------------------------------------------------
 
-router.post('/', requireAdmin, async (req, res) => {
+router.post('/', authenticate, async (req, res) => {
   try {
+    if (!['admin', 'employee'].includes(req.user?.role)) {
+      return res.status(403).json({
+        error: 'Only administrators and employees can create tickets.',
+      });
+    }
     const {
       subject,
       description,
@@ -598,7 +603,8 @@ router.post('/', requireAdmin, async (req, res) => {
     const createdAt = new Date().toISOString();
 
     const initialLog = createLogEntry({
-      performedBy: req.user.name || 'Admin User',
+      performedBy:
+        req.user.name || (req.user.role === 'admin' ? 'Admin User' : 'Employee'),
       performedByRole: req.user.role || 'admin',
       action: 'Ticket Created',
       priority: {
@@ -673,6 +679,13 @@ router.post('/', requireAdmin, async (req, res) => {
         ? description.trim().slice(0, 60)
         : `${capitalize(cleanedCategory)} Request`;
 
+    const resolvedAt = normalizedCreateStatus === 'resolved' ? createdAt : null;
+    const resolution = resolvedAt ? '< 1 min' : null;
+    const resolvedBy = resolvedAt
+      ? req.user.name || (req.user.role === 'admin' ? 'Admin User' : 'Employee')
+      : null;
+    const resolvedById = resolvedAt ? req.user.id : null;
+
     const ticket = {
       id: `TKT-${nextNumber}`,
       subject: ticketSubject,
@@ -695,6 +708,12 @@ router.post('/', requireAdmin, async (req, res) => {
       assignedToId: null,
       assignedEmployeeId: null,
       isUnassigned: true,
+
+      resolvedAt,
+      resolution,
+      resolutionTime: resolution,
+      resolvedBy,
+      resolvedById,
 
       operator: (req.body.operator || req.body.providerName) ? String(req.body.operator || req.body.providerName).trim().slice(0, 150) : null,
       providerName: (req.body.providerName || req.body.operator) ? String(req.body.providerName || req.body.operator).trim().slice(0, 150) : null,
@@ -1512,10 +1531,19 @@ router.put('/:id', authenticate, async (req, res) => {
     }
 
     const requestedAssigneeNorm = employee ? String(employee.id) : '';
-    const existingAssigneeNorm =
-      existing.assignedToId !== null && existing.assignedToId !== undefined && existing.assignedToId !== 0
-        ? String(existing.assignedToId)
+    const rawExistingAssigneeId =
+      existing.assignedToId !== null &&
+      existing.assignedToId !== undefined &&
+      existing.assignedToId !== 0 &&
+      String(existing.assignedToId) !== '0'
+        ? existing.assignedToId
+        : existing.assignedEmployeeId !== null &&
+          existing.assignedEmployeeId !== undefined &&
+          existing.assignedEmployeeId !== 0 &&
+          String(existing.assignedEmployeeId) !== '0'
+        ? existing.assignedEmployeeId
         : '';
+    const existingAssigneeNorm = rawExistingAssigneeId ? String(rawExistingAssigneeId) : '';
     if (requestedAssigneeNorm !== existingAssigneeNorm && req.user.role !== 'admin') {
       return res.status(403).json({
         error: 'Only administrators can reassign tickets directly. Use Transfer to hand off tickets.',
@@ -1810,15 +1838,20 @@ router.get('/:id/logs', authenticate, async (req, res) => {
     if (!ticket.logs || ticket.logs.length !== allLogs.length) {
       await updateTicket(ticket.id, { logs: allLogs });
     }
-    const logs =
-      req.user.role === 'admin'
-        ? allLogs
-        : filterInternalNoteLogs(allLogs);
+    const [logs, comments] = await Promise.all([
+      Promise.resolve(
+        req.user.role === 'admin' ? allLogs : filterInternalNoteLogs(allLogs)
+      ),
+      getCommentsByTicketId(ticket.id, {
+        includeInternal: req.user.role === 'admin',
+      }),
+    ]);
 
     return res.json({
       ticketId: ticket.id,
-      ticket: { ...ticket, logs },
+      ticket: { ...ticket, logs, comments },
       logs,
+      comments,
     });
   } catch (error) {
     console.error('Get ticket logs error:', error);

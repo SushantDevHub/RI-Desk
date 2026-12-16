@@ -348,12 +348,16 @@ function cleanAndDeduplicateLogs(rawLogs = []) {
 export default function TicketLogsDialog({ ticket, onClose }) {
   const [currentTicket, setCurrentTicket] = useState(ticket);
   const [logs, setLogs] = useState(() => (ticket ? synthesizeTicketLogs(ticket) : []));
+  const [comments, setComments] = useState(() =>
+    Array.isArray(ticket?.comments) ? ticket.comments : []
+  );
   const [loading, setLoading] = useState(false);
   const [showDescription, setShowDescription] = useState(false);
 
   useEffect(() => {
     setCurrentTicket(ticket);
     setLogs(ticket ? synthesizeTicketLogs(ticket) : []);
+    setComments(Array.isArray(ticket?.comments) ? ticket.comments : []);
     setShowDescription(false);
   }, [ticket]);
 
@@ -397,6 +401,30 @@ export default function TicketLogsDialog({ ticket, onClose }) {
         if (isMounted) {
           const freshTicket = data.ticket || ticket;
           setCurrentTicket(freshTicket);
+          if (Array.isArray(data.comments)) {
+            setComments(data.comments);
+          } else if (Array.isArray(freshTicket?.comments)) {
+            setComments(freshTicket.comments);
+          } else {
+            try {
+              const cmtRes = await fetch(
+                `${API}/tickets/${encodeURIComponent(ticket.id)}/comments`,
+                {
+                  headers: {
+                    Authorization: `Bearer ${getToken()}`,
+                  },
+                }
+              );
+              if (cmtRes.ok) {
+                const cmtData = await cmtRes.json().catch(() => ({}));
+                if (isMounted && Array.isArray(cmtData.comments)) {
+                  setComments(cmtData.comments);
+                }
+              }
+            } catch {
+              // Keep existing comments if comments endpoint fallback fails
+            }
+          }
           if (Array.isArray(data.logs) && data.logs.length > 0) {
             setLogs(synthesizeTicketLogs({ ...freshTicket, logs: data.logs }));
           } else if (freshTicket && Array.isArray(freshTicket.logs) && freshTicket.logs.length > 0) {
@@ -465,6 +493,11 @@ export default function TicketLogsDialog({ ticket, onClose }) {
   // Count transfer events
   const transferCount = displayedLogs.filter((l) => l.isTransfer).length;
 
+  // Public comments submitted by client
+  const clientComments = (Array.isArray(comments) ? comments : []).filter(
+    (cmt) => cmt && !cmt.isInternal && String(cmt.authorRole || '').toLowerCase() === 'client'
+  );
+
   return (
     <div
       className="ticket-log-dialog-overlay"
@@ -503,8 +536,16 @@ export default function TicketLogsDialog({ ticket, onClose }) {
               type="button"
               className={`ticket-log-desc-toggle-btn ${showDescription ? 'is-active' : ''}`}
               onClick={() => setShowDescription((prev) => !prev)}
-              title={showDescription ? 'Hide description' : 'View description'}
-              aria-label={showDescription ? 'Hide ticket description' : 'View ticket description'}
+              title={
+                showDescription
+                  ? 'Hide description & client comments'
+                  : 'View description & client comments'
+              }
+              aria-label={
+                showDescription
+                  ? 'Hide ticket description and client comments'
+                  : 'View ticket description and client comments'
+              }
               aria-expanded={showDescription}
             >
               <svg
@@ -641,6 +682,32 @@ export default function TicketLogsDialog({ ticket, onClose }) {
               <p className="ticket-log-desc-card-text">
                 {currentTicket.description || 'No description provided.'}
               </p>
+
+              <div className="ticket-log-desc-comments-section">
+                <div className="ticket-log-desc-comments-heading">
+                  <span>Client Comments ({clientComments.length})</span>
+                </div>
+                {clientComments.length === 0 ? (
+                  <p className="ticket-log-desc-comments-empty">No client comments yet.</p>
+                ) : (
+                  <div className="ticket-log-desc-comments-list">
+                    {clientComments.map((cmt, cIdx) => (
+                      <div key={cmt.id || `client-cmt-${cIdx}`} className="ticket-log-desc-comment-item">
+                        <div className="ticket-log-desc-comment-meta">
+                          <span className="ticket-log-desc-comment-author">
+                            {cmt.authorName || currentTicket.client || currentTicket.customer || 'Client'}
+                            <span className="ticket-log-desc-comment-role">Client</span>
+                          </span>
+                          <span className="ticket-log-desc-comment-time">
+                            {formatLogDate(cmt.createdAt)}
+                          </span>
+                        </div>
+                        <p className="ticket-log-desc-comment-body">{cmt.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

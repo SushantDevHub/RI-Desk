@@ -160,6 +160,12 @@
 
 .client-analytics-weekly-chart {
   height: 360px;
+  padding: 12px 18px 10px 18px;
+  box-sizing: border-box;
+}
+
+.client-analytics-weekly-chart .recharts-surface {
+  overflow: visible;
 }
 
 .client-analytics-weekly-chart-card > .client-analytics-card-heading {
@@ -542,6 +548,47 @@
   margin: 12px 16px 0;
 }
 
+.client-analytics-history-overview {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.client-analytics-history-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.client-analytics-history-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.client-analytics-history-stat span {
+  overflow: hidden;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.client-analytics-history-stat strong {
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 700;
+}
+
 .client-analytics-history-item {
   display: flex;
   align-items: center;
@@ -789,5 +836,13 @@
   .client-analytics-history-list {
     padding-right: 14px;
     padding-left: 14px;
+  }
+
+  .client-analytics-history-overview {
+    padding: 10px 14px;
+  }
+
+  .client-analytics-history-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

@@ -22,12 +22,41 @@ const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 const loginOtpStore = new Map();
 
-function hashOtpCode(mobileNumber, otp) {
+function hashOtpCode(identifierKey, otp) {
   const secret = process.env.JWT_SECRET || 'ri_desk_otp_salt';
   return crypto
     .createHmac('sha256', secret)
-    .update(`${mobileNumber}:${otp}`)
+    .update(`${identifierKey}:${otp}`)
     .digest('hex');
+}
+
+export function parseOtpIdentifier(body = {}) {
+  const { identifier, mobileNumber, email } = body || {};
+  const raw =
+    typeof identifier === 'string'
+      ? identifier
+      : typeof mobileNumber === 'string'
+      ? mobileNumber
+      : typeof email === 'string'
+      ? email
+      : '';
+  const trimmed = raw.trim();
+  if (/^\d{10}$/.test(trimmed)) {
+    return { kind: 'mobile', value: trimmed, storeKey: `mobile:${trimmed}` };
+  }
+  if (trimmed.length > 0 && trimmed.length <= 150 && EMAIL_REGEX.test(trimmed)) {
+    const normalized = trimmed.toLowerCase();
+    return { kind: 'email', value: normalized, storeKey: `email:${normalized}` };
+  }
+  return null;
+}
+
+async function findUserByOtpIdentifier(parsed) {
+  if (!parsed) return null;
+  if (parsed.kind === 'mobile') {
+    return await findUserByMobile(parsed.value);
+  }
+  return await findUserByEmail(parsed.value);
 }
 
 const loginRateLimiter = createRateLimiter({
@@ -532,20 +561,18 @@ router.post('/change-pin', authenticate, async (req, res) => {
 
 router.post('/request-login-otp', loginRateLimiter, async (req, res) => {
   try {
-    const { mobileNumber } = req.body || {};
-    const cleanMobile = typeof mobileNumber === 'string' ? mobileNumber.trim() : '';
-
-    if (!/^\d{10}$/.test(cleanMobile)) {
+    const parsed = parseOtpIdentifier(req.body || {});
+    if (!parsed) {
       return res.status(400).json({
-        error: 'Please enter a valid 10-digit mobile number.',
+        error: 'Please enter a valid 10-digit mobile number or email address.',
       });
     }
 
-    const user = await findUserByMobile(cleanMobile);
+    const user = await findUserByOtpIdentifier(parsed);
     if (user && String(user.status || '').toLowerCase() === 'active') {
       const otp = String(crypto.randomInt(100000, 1000000));
-      loginOtpStore.set(cleanMobile, {
-        otpHash: hashOtpCode(cleanMobile, otp),
+      loginOtpStore.set(parsed.storeKey, {
+        otpHash: hashOtpCode(parsed.storeKey, otp),
         expiresAt: Date.now() + OTP_EXPIRY_MS,
         attempts: 0,
       });
@@ -564,15 +591,14 @@ router.post('/request-login-otp', loginRateLimiter, async (req, res) => {
           otp,
           expiresIn: '10 minutes',
         },
-        triggeredBy: user.name || cleanMobile,
+        triggeredBy: user.name || parsed.value,
       }).catch((notifErr) => {
         console.error('Login OTP notification failed:', notifErr);
       });
     }
 
     return res.json({
-      message:
-        'If an active account matches that mobile number, a login OTP has been dispatched via enabled notification channels.',
+      message: 'OTP sent to your registered mobile number or email.',
     });
   } catch (error) {
     console.error('Request login OTP error:', error);
@@ -587,31 +613,31 @@ router.post('/verify-login-otp', loginRateLimiter, async (req, res) => {
       return res.status(500).json({ error: 'Server authentication configuration error.' });
     }
 
-    const { mobileNumber, otp, remember = true } = req.body || {};
-    const cleanMobile = typeof mobileNumber === 'string' ? mobileNumber.trim() : '';
+    const { otp, remember = true } = req.body || {};
+    const parsed = parseOtpIdentifier(req.body || {});
     const cleanOtp = typeof otp === 'string' ? otp.trim() : String(otp || '').trim();
 
-    if (!/^\d{10}$/.test(cleanMobile) || !/^\d{6}$/.test(cleanOtp)) {
+    if (!parsed || !/^\d{6}$/.test(cleanOtp)) {
       return res.status(400).json({
-        error: 'Valid 10-digit mobile number and 6-digit OTP are required.',
+        error: 'Valid 10-digit mobile number or email address and 6-digit OTP are required.',
       });
     }
 
-    const challenge = loginOtpStore.get(cleanMobile);
+    const challenge = loginOtpStore.get(parsed.storeKey);
     if (!challenge || challenge.expiresAt < Date.now()) {
-      loginOtpStore.delete(cleanMobile);
+      loginOtpStore.delete(parsed.storeKey);
       return res.status(401).json({ error: 'OTP has expired or was not requested.' });
     }
 
     challenge.attempts += 1;
     if (challenge.attempts > MAX_OTP_ATTEMPTS) {
-      loginOtpStore.delete(cleanMobile);
+      loginOtpStore.delete(parsed.storeKey);
       return res.status(429).json({
         error: 'Too many invalid OTP attempts. Please request a new OTP.',
       });
     }
 
-    const submittedHash = hashOtpCode(cleanMobile, cleanOtp);
+    const submittedHash = hashOtpCode(parsed.storeKey, cleanOtp);
     const isMatch = crypto.timingSafeEqual(
       Buffer.from(challenge.otpHash, 'utf8'),
       Buffer.from(submittedHash, 'utf8')
@@ -621,15 +647,15 @@ router.post('/verify-login-otp', loginRateLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Invalid OTP code.' });
     }
 
-    const user = await findUserByMobile(cleanMobile);
+    const user = await findUserByOtpIdentifier(parsed);
     if (!user || String(user.status || '').toLowerCase() !== 'active') {
-      loginOtpStore.delete(cleanMobile);
+      loginOtpStore.delete(parsed.storeKey);
       return res.status(403).json({
         error: 'Your account is inactive. Please contact Admin.',
       });
     }
 
-    loginOtpStore.delete(cleanMobile);
+    loginOtpStore.delete(parsed.storeKey);
 
     const payload = {
       id: user.id,
@@ -640,6 +666,7 @@ router.post('/verify-login-otp', loginRateLimiter, async (req, res) => {
     };
 
     const token = jwt.sign(payload, secret, {
+      algorithm: 'HS256',
       expiresIn: remember ? '7d' : '1d',
     });
 

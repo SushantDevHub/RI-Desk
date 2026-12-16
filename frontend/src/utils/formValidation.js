@@ -16,8 +16,15 @@ export function firstErrorMessage(errors = {}) {
   return vals.length > 0 ? vals[0] : '';
 }
 
+export function isConfirmKeywordMatched(value, requiredWord = 'delete') {
+  return (
+    String(value ?? '').trim().toLowerCase() ===
+    String(requiredWord ?? 'delete').trim().toLowerCase()
+  );
+}
+
 export function isDeleteConfirmMatched(value) {
-  return String(value ?? '').trim().toLowerCase() === 'delete';
+  return isConfirmKeywordMatched(value, 'delete');
 }
 
 export const INDIA_STATES = [

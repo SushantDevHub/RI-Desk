@@ -9,7 +9,7 @@
   justify-content: space-between;
   background: #f1f5f9;
   background: radial-gradient(circle at 50% 10%, #f8fafc 0%, #eef2f7 60%, #e2e8f0 100%);
-  padding: 30px 16px;
+  padding: 20px 14px;
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
   color: #0f172a;
@@ -17,7 +17,7 @@
 
 .rt-container {
   width: 100%;
-  max-width: 680px;
+  max-width: 580px;
   margin: 0 auto;
 }
 
@@ -26,7 +26,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 
 .rt-back-link {
@@ -64,23 +64,23 @@
 /* ── Main Card ── */
 .rt-card {
   background: #ffffff;
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: 0 10px 32px rgba(15, 23, 42, 0.08);
   border: 1px solid #e2e8f0;
-  padding: 36px 32px;
+  padding: 24px 24px;
   box-sizing: border-box;
 }
 
 /* ── Header ── */
 .rt-header {
   text-align: center;
-  margin-bottom: 28px;
+  margin-bottom: 18px;
 }
 
 .rt-brand-logo {
-  max-width: 190px;
+  max-width: 150px;
   height: auto;
-  margin: 0 auto 12px;
+  margin: 0 auto 8px;
   display: block;
   object-fit: contain;
 }
@@ -88,13 +88,13 @@
 .rt-category-empty-message {
   display: block;
   color: #64748b;
-  font-size: 12px;
+  font-size: 11.5px;
   margin-top: 4px;
 }
 
 .rt-title {
-  margin: 0 0 6px 0;
-  font-size: 22px;
+  margin: 0 0 4px 0;
+  font-size: 19.5px;
   font-weight: 700;
   color: #0f172a;
   letter-spacing: -0.3px;
@@ -102,10 +102,10 @@
 
 .rt-subtitle {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   color: #475569;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 /* ── Alert Messages ── */
@@ -135,13 +135,13 @@
 .rt-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .rt-form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 12px;
 }
 
 .rt-field {
@@ -154,10 +154,10 @@
 }
 
 .rt-label {
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 700;
   color: #0f172a;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -172,12 +172,12 @@
 .rt-select,
 .rt-textarea {
   width: 100%;
-  height: 42px;
-  padding: 0 14px;
+  height: 36px;
+  padding: 0 11px;
   background: #ffffff;
   border: 1.5px solid #cbd5e1;
-  border-radius: 8px;
-  font-size: 14.5px;
+  border-radius: 7px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #0f172a;
   box-sizing: border-box;
@@ -214,9 +214,9 @@
 /* ── Textarea (Max 250 characters, no resize drager) ── */
 .rt-textarea {
   height: auto;
-  min-height: 90px;
-  padding: 10px 14px;
-  line-height: 1.5;
+  min-height: 62px;
+  padding: 8px 11px;
+  line-height: 1.45;
   resize: none !important; /* Removes description drager handle */
 }
 
@@ -238,9 +238,9 @@
 .rt-txn-box {
   background: #f8fafc;
   border: 1px dashed #cbd5e1;
-  border-radius: 12px;
-  padding: 18px 20px;
-  margin-top: 4px;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 2px;
   animation: rtFadeIn 0.25s ease-out;
 }
 
@@ -259,10 +259,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #0f172a;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .rt-txn-icon {
@@ -273,12 +273,12 @@
 .rt-file-wrap {
   border: 1px dashed #cbd5e1;
   background: #f8fafc;
-  border-radius: 8px;
-  padding: 14px;
+  border-radius: 7px;
+  padding: 9px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -364,12 +364,12 @@
 /* ── Submit Button ── */
 .rt-submit-btn {
   width: 100%;
-  height: 44px;
+  height: 38px;
   background: #4f46e5;
   color: #ffffff;
   border: none;
-  border-radius: 8px;
-  font-size: 14.5px;
+  border-radius: 7px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   display: flex;
@@ -574,16 +574,16 @@
 
 .rt-combobox-trigger {
   width: 100%;
-  min-height: 42px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  padding: 7px 11px;
   color: #0f172a;
   background: #ffffff;
   border: 1.5px solid #cbd5e1;
-  border-radius: 8px;
-  font-size: 14.5px;
+  border-radius: 7px;
+  font-size: 13.5px;
   text-align: left;
   cursor: pointer;
 }
@@ -983,4 +983,181 @@
   color: #047857;
   font-size: 12.5px;
   font-weight: 600;
+}
+
+/* ── Compact Sizing for Track Support Ticket Page ── */
+.rt-track-page {
+  padding: 16px 12px;
+}
+
+.rt-track-container {
+  max-width: 500px;
+}
+
+.rt-track-container .rt-nav-top {
+  margin-bottom: 10px;
+}
+
+.rt-track-container .rt-back-link {
+  font-size: 12.5px;
+  padding: 5px 10px;
+}
+
+.rt-track-container .rt-portal-badge {
+  font-size: 10.5px;
+  padding: 3px 9px;
+}
+
+.rt-track-card {
+  padding: 18px 20px;
+  border-radius: 12px;
+}
+
+.rt-track-card .rt-header {
+  margin-bottom: 14px;
+}
+
+.rt-track-card .rt-brand-logo {
+  max-width: 118px;
+  margin-bottom: 6px;
+}
+
+.rt-track-card .rt-title {
+  font-size: 17px;
+  margin-bottom: 2px;
+}
+
+.rt-track-card .rt-subtitle {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.rt-track-card .rt-form {
+  gap: 10px;
+}
+
+.rt-track-card .rt-label {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.rt-track-card .rt-input {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+
+.rt-track-card .rt-textarea {
+  min-height: 54px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+
+.rt-track-card .rt-btn-primary,
+.rt-track-card .rt-btn-secondary {
+  padding: 8px 14px;
+  font-size: 12.5px;
+  border-radius: 7px;
+}
+
+.rt-track-card .rt-track-content {
+  gap: 11px;
+}
+
+.rt-track-card .rt-ticket-id-label {
+  font-size: 11.5px;
+}
+
+.rt-track-card .rt-track-subject {
+  font-size: 15.5px;
+}
+
+.rt-track-card .rt-track-status-pill {
+  padding: 3px 10px;
+  font-size: 11px;
+}
+
+.rt-track-card .rt-summary-box {
+  padding: 10px 14px;
+  margin-bottom: 0;
+  border-radius: 8px;
+}
+
+.rt-track-card .rt-summary-row {
+  padding: 5px 0;
+  font-size: 12.5px;
+}
+
+.rt-track-card .rt-track-desc-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.rt-track-card .rt-tracking-item-label {
+  font-size: 10.5px;
+}
+
+.rt-track-card .rt-track-desc-text {
+  font-size: 12.5px;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+
+.rt-track-card .rt-track-screenshot {
+  max-height: 180px;
+}
+
+.rt-track-card .rt-comments-section {
+  padding-top: 12px;
+  gap: 9px;
+}
+
+.rt-track-card .rt-comments-header h3 {
+  font-size: 13.5px;
+}
+
+.rt-track-card .rt-comments-empty {
+  padding: 10px;
+  font-size: 12px;
+}
+
+.rt-track-card .rt-comments-list {
+  gap: 7px;
+}
+
+.rt-track-card .rt-comment-card {
+  padding: 9px 11px;
+  border-radius: 8px;
+}
+
+.rt-track-card .rt-comment-meta {
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.rt-track-card .rt-comment-role {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.rt-track-card .rt-comment-body {
+  font-size: 12.5px;
+}
+
+.rt-track-card .rt-comment-form {
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.rt-track-container .rt-footer {
+  font-size: 11px;
+  margin-top: 14px;
+}
+
+@media (max-width: 640px) {
+  .rt-track-card {
+    padding: 16px 14px;
+  }
 }
