@@ -7,7 +7,7 @@ import TicketLogsDialog from './TicketLogsDialog.jsx';
 import TransferTicketDialog from './TransferTicketDialog.jsx';
 import AskAdminDialog from './AskAdminDialog.jsx';
 import AskEmployeeDialog from './AskEmployeeDialog.jsx';
-import TicketCommentsAndTrackingPanel from './TicketCommentsAndTrackingPanel.jsx';
+import TicketCommentsPanel from './TicketCommentsPanel.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 import { validateTicketFields, firstErrorMessage } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
@@ -808,8 +808,9 @@ export default function TicketManagementPage() {
       setEmployeesLoading(true);
       setEmployeeError('');
 
-      // 1. Try /api/tickets/employees first, then /api/users
-      let res = await fetch(`${API}/tickets/employees`, {
+      // Load full employee directory (with active/inactive status) so historical filters
+      // keep working while assignable dropdowns exclude inactive employees.
+      let res = await fetch(`${API}/tickets/employees?includeInactive=true`, {
         headers: authHeaders(),
       });
       if (!res.ok) {
@@ -820,8 +821,15 @@ export default function TicketManagementPage() {
 
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.employees) && data.employees.length > 0) {
-          setEmployees(data.employees);
+        const apiEmployees = Array.isArray(data.employees)
+          ? data.employees
+          : Array.isArray(data.users)
+          ? data.users.filter((u) => String(u.role || '').trim().toLowerCase() === 'employee')
+          : Array.isArray(data)
+          ? data.filter((u) => String(u.role || '').trim().toLowerCase() === 'employee')
+          : null;
+        if (apiEmployees !== null) {
+          setEmployees(apiEmployees);
           setEmployeeError('');
           return;
         }
@@ -890,6 +898,7 @@ export default function TicketManagementPage() {
 
     function handleFastSync() {
       fetchTickets(true);
+      fetchEmployees();
     }
 
     function onVisibilityChange() {
@@ -900,6 +909,7 @@ export default function TicketManagementPage() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', handleFastSync);
     window.addEventListener('tickets-updated', handleFastSync);
+    window.addEventListener('employees-updated', handleFastSync);
     window.addEventListener('storage', handleFastSync);
 
     let channel = null;
@@ -915,6 +925,7 @@ export default function TicketManagementPage() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', handleFastSync);
       window.removeEventListener('tickets-updated', handleFastSync);
+      window.removeEventListener('employees-updated', handleFastSync);
       window.removeEventListener('storage', handleFastSync);
       if (channel) {
         try {
@@ -1598,11 +1609,15 @@ export default function TicketManagementPage() {
             >
               <option value="all">All Employees</option>
               <option value="unassigned">Unassigned</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={String(emp.id)}>
-                  {emp.name}
-                </option>
-              ))}
+              {employees.map((emp) => {
+                const isInactive = String(emp.status || 'active').trim().toLowerCase() === 'inactive';
+                return (
+                  <option key={emp.id} value={String(emp.id)}>
+                    {emp.name}
+                    {isInactive ? ' (Inactive)' : ''}
+                  </option>
+                );
+              })}
             </select>
 
             {(search || statusFilter !== 'all' || categoryFilter !== 'all' || priorityFilter !== 'all' || staffFilter !== 'all') && (
@@ -1779,6 +1794,22 @@ export default function TicketManagementPage() {
                             <div className="ticket-client-info">
                               <span className="ticket-client-name">
                                 {ticket.client || ticket.customer || ticket.createdBy || '—'}
+                                {ticket.clientCode && (
+                                  <span
+                                    style={{
+                                      marginLeft: 6,
+                                      padding: '1px 6px',
+                                      borderRadius: 999,
+                                      background: '#eef2ff',
+                                      color: '#3730a3',
+                                      fontSize: '10.5px',
+                                      fontWeight: 700,
+                                      verticalAlign: 'middle',
+                                    }}
+                                  >
+                                    {ticket.clientCode}
+                                  </span>
+                                )}
                               </span>
                               {(ticket.clientMobile || ticket.customerMobile) && (
                                 <button
@@ -2051,15 +2082,34 @@ export default function TicketManagementPage() {
                                 <option value="" style={{ color: '#94a3b8' }}>
                                   Unassigned
                                 </option>
-                                {employees.map((emp) => (
-                                  <option
-                                    key={emp.id}
-                                    value={String(emp.id)}
-                                    style={{ color: '#1e293b' }}
-                                  >
-                                    {emp.name}
-                                  </option>
-                                ))}
+                                {employees
+                                  .filter(
+                                    (emp) =>
+                                      String(emp.status || 'active').trim().toLowerCase() !== 'inactive'
+                                  )
+                                  .map((emp) => (
+                                    <option
+                                      key={emp.id}
+                                      value={String(emp.id)}
+                                      style={{ color: '#1e293b' }}
+                                    >
+                                      {emp.name}
+                                    </option>
+                                  ))}
+                                {(() => {
+                                  if (!currentAssignedId || currentAssignedId.startsWith('custom_')) return null;
+                                  const inactiveAssignee = employees.find(
+                                    (emp) =>
+                                      String(emp.id) === String(currentAssignedId) &&
+                                      String(emp.status || 'active').trim().toLowerCase() === 'inactive'
+                                  );
+                                  if (!inactiveAssignee) return null;
+                                  return (
+                                    <option value={String(inactiveAssignee.id)} disabled>
+                                      {inactiveAssignee.name} (Inactive)
+                                    </option>
+                                  );
+                                })()}
                                 {currentAssignedId.startsWith('custom_') && (
                                   <option value={currentAssignedId} style={{ color: '#1e293b' }}>
                                     {ticket.assignedTo}
@@ -2474,7 +2524,24 @@ export default function TicketManagementPage() {
                 {(viewingTicket.client || viewingTicket.customer) && (
                   <div className="ticket-desc-meta-item">
                     <span className="ticket-desc-meta-label">Client:</span>
-                    <span>{viewingTicket.client || viewingTicket.customer}</span>
+                    <span>
+                      {viewingTicket.client || viewingTicket.customer}
+                      {viewingTicket.clientCode && (
+                        <span
+                          style={{
+                            marginLeft: 6,
+                            padding: '1px 7px',
+                            borderRadius: 999,
+                            background: '#eef2ff',
+                            color: '#3730a3',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {viewingTicket.clientCode}
+                        </span>
+                      )}
+                    </span>
                   </div>
                 )}
 
@@ -2602,7 +2669,7 @@ export default function TicketManagementPage() {
                   </div>
                 )}
 
-                <TicketCommentsAndTrackingPanel
+                <TicketCommentsPanel
                   ticketId={viewingTicket.id}
                   canManage={canManageTicket(viewingTicket)}
                   isAdmin={isAdmin}

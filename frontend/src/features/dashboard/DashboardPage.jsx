@@ -20,7 +20,8 @@ import TicketLogsDialog from '../tickets/TicketLogsDialog.jsx';
 import TransferTicketDialog from '../tickets/TransferTicketDialog.jsx';
 import AskAdminDialog from '../tickets/AskAdminDialog.jsx';
 import AskEmployeeDialog from '../tickets/AskEmployeeDialog.jsx';
-import TicketCommentsAndTrackingPanel from '../tickets/TicketCommentsAndTrackingPanel.jsx';
+import TicketCommentsPanel from '../tickets/TicketCommentsPanel.jsx';
+import { createRealtimeSocket } from '../../utils/socketClient.js';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 import AppLoader from '../../components/AppLoader.jsx';
 import {
@@ -817,6 +818,14 @@ export default function DashboardPage({
           Authorization: `Bearer ${token}`,
         },
       });
+      if (res.status === 401 || res.status === 403) {
+        const text = await res.text().catch(() => '');
+        if (res.status === 401 || /inactive/i.test(text)) {
+          clearToken();
+          window.dispatchEvent(new CustomEvent('ri-auth-expired'));
+          return;
+        }
+      }
       if (!res.ok) return;
       const text = await res.text();
       if (isBackground && text && text === lastNotifsFingerprintRef.current) {
@@ -1090,6 +1099,11 @@ export default function DashboardPage({
         );
 
         const text = await res.text();
+        if (res.status === 401 || (res.status === 403 && /inactive/i.test(text))) {
+          clearToken();
+          window.dispatchEvent(new CustomEvent('ri-auth-expired'));
+          return;
+        }
         if (isBackground && res.ok && text && text === lastTicketsRaw) {
           return;
         }
@@ -1129,12 +1143,12 @@ export default function DashboardPage({
 
     async function fetchEmployees() {
       try {
-        let res = await fetch(`${API_BASE}/tickets/employees`, {
+        let res = await fetch(`${API_BASE}/tickets/employees?includeInactive=true`, {
           headers: { Authorization: `Bearer ${getToken()}` },
         });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data.employees) && data.employees.length > 0) {
+          if (Array.isArray(data.employees)) {
             if (isMounted) setEmployees(data.employees);
             return;
           }
@@ -1169,6 +1183,13 @@ export default function DashboardPage({
       fetchEmployees();
     }
 
+    function handleStorageSync(event) {
+      if (event?.key && event.key !== 'tickets_last_sync') {
+        return;
+      }
+      handleFastSync();
+    }
+
     function onVisibilityChange() {
       if (document.visibilityState === 'visible') {
         handleFastSync();
@@ -1177,7 +1198,8 @@ export default function DashboardPage({
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', handleFastSync);
     window.addEventListener('tickets-updated', handleFastSync);
-    window.addEventListener('storage', handleFastSync);
+    window.addEventListener('employees-updated', handleFastSync);
+    window.addEventListener('storage', handleStorageSync);
 
     let channel = null;
     try {
@@ -1187,13 +1209,25 @@ export default function DashboardPage({
       }
     } catch {}
 
+    const socket = createRealtimeSocket(getToken());
+    if (socket) {
+      socket.on('ticket:created', handleFastSync);
+      socket.on('ticket:updated', handleFastSync);
+      socket.on('ticket:comment', handleFastSync);
+      socket.on('ticket:deleted', handleFastSync);
+    }
+
     return () => {
       isMounted = false;
       clearInterval(interval);
+      if (socket) {
+        socket.disconnect();
+      }
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', handleFastSync);
       window.removeEventListener('tickets-updated', handleFastSync);
-      window.removeEventListener('storage', handleFastSync);
+      window.removeEventListener('employees-updated', handleFastSync);
+      window.removeEventListener('storage', handleStorageSync);
       if (channel) {
         try {
           channel.removeEventListener('message', handleFastSync);
@@ -2192,15 +2226,34 @@ export default function DashboardPage({
                           <option value="" style={{ color: '#94a3b8' }}>
                             Unassigned
                           </option>
-                          {employees.map((emp) => (
-                            <option
-                              key={emp.id}
-                              value={String(emp.id)}
-                              style={{ color: '#1e293b' }}
-                            >
-                              {emp.name}
-                            </option>
-                          ))}
+                          {employees
+                            .filter(
+                              (emp) =>
+                                String(emp.status || 'active').trim().toLowerCase() !== 'inactive'
+                            )
+                            .map((emp) => (
+                              <option
+                                key={emp.id}
+                                value={String(emp.id)}
+                                style={{ color: '#1e293b' }}
+                              >
+                                {emp.name}
+                              </option>
+                            ))}
+                          {(() => {
+                            if (!currentAssignedId || currentAssignedId.startsWith('custom_')) return null;
+                            const inactiveAssignee = employees.find(
+                              (emp) =>
+                                String(emp.id) === String(currentAssignedId) &&
+                                String(emp.status || 'active').trim().toLowerCase() === 'inactive'
+                            );
+                            if (!inactiveAssignee) return null;
+                            return (
+                              <option value={String(inactiveAssignee.id)} disabled>
+                                {inactiveAssignee.name} (Inactive)
+                              </option>
+                            );
+                          })()}
                           {currentAssignedId.startsWith('custom_') && (
                             <option value={currentAssignedId} style={{ color: '#1e293b' }}>
                               {ticket.assignedTo}
@@ -2686,6 +2739,7 @@ export default function DashboardPage({
                       notifications.map((notif) => {
                         const isMobile = notif.type === 'mobile_notification';
                         const isAssigned = notif.type === 'ticket_assigned';
+                        const isComment = notif.type === 'ticket_comment';
                         const isInactivityAlert = notif.type === 'ticket_inactivity_alert';
                         return (
                           <div
@@ -2766,6 +2820,13 @@ export default function DashboardPage({
                                           #{notif.ticketNumber || notif.ticketId}
                                         </span>{' '}
                                         to you
+                                      </>
+                                    ) : isComment ? (
+                                      <>
+                                        <strong>{notif.senderName || 'Client'}</strong> commented on ticket{' '}
+                                        <span className="db-notif-ticket-id">
+                                          #{notif.ticketNumber || notif.ticketId}
+                                        </span>
                                       </>
                                     ) : (
                                       <>
@@ -3462,24 +3523,13 @@ export default function DashboardPage({
                   marginBottom: 12,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  {!isAdmin && (
-                    <button
-                      type="button"
-                      className="ticket-create-button"
-                      onClick={openCreateDialog}
-                    >
-                      + Add Ticket
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="db-view-all-tickets-btn"
-                    onClick={() => setActive('tickets')}
-                  >
-                    View All in Tickets →
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="db-view-all-tickets-btn"
+                  onClick={() => setActive('tickets')}
+                >
+                  View All in Tickets →
+                </button>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <label className="ticket-pagesize-label">
@@ -4127,7 +4177,7 @@ export default function DashboardPage({
                   </div>
                 )}
 
-                <TicketCommentsAndTrackingPanel
+                <TicketCommentsPanel
                   ticketId={viewingTicket.id}
                   canManage={canManageTicket(viewingTicket, user)}
                   isAdmin={isAdmin}

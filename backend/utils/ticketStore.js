@@ -92,6 +92,8 @@ function mapTicketRow(row) {
     status: row.status || 'open',
     userType: row.userType || 'client',
     companyName: row.companyName || '',
+    clientCode: row.clientCode ? String(row.clientCode) : '',
+    clientId: row.clientId ? String(row.clientId) : null,
     client: row.client || '',
     customer: row.customer || '',
     clientMobile: row.clientMobile || '',
@@ -148,6 +150,8 @@ function buildTicketDbParams(t) {
     String(t.status || 'open').trim().toLowerCase().slice(0, 60) || 'open',
     String(t.userType || 'client'),
     String(t.companyName || ''),
+    t.clientCode ? String(t.clientCode).trim() : null,
+    t.clientId ? String(t.clientId).trim() : null,
     String(t.client || ''),
     String(t.customer || ''),
     String(t.clientMobile || ''),
@@ -242,14 +246,14 @@ export async function saveAllTickets(tickets) {
       if (!t.id) continue;
       await pool.execute(
         `INSERT INTO tickets
-          (id, subject, category, description, priority, status, userType, companyName,
+          (id, subject, category, description, priority, status, userType, companyName, clientCode, clientId,
            client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
            createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
            operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
            createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
            resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
            lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
           subject = VALUES(subject),
           category = VALUES(category),
@@ -258,6 +262,8 @@ export async function saveAllTickets(tickets) {
           status = VALUES(status),
           userType = VALUES(userType),
           companyName = VALUES(companyName),
+          clientCode = VALUES(clientCode),
+          clientId = VALUES(clientId),
           client = VALUES(client),
           customer = VALUES(customer),
           clientMobile = VALUES(clientMobile),
@@ -308,14 +314,14 @@ export async function addTicket(ticketData) {
   if (pool) {
     await pool.execute(
       `INSERT INTO tickets
-        (id, subject, category, description, priority, status, userType, companyName,
+        (id, subject, category, description, priority, status, userType, companyName, clientCode, clientId,
          client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
          createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
          operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
          createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
          resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
          lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       buildTicketDbParams(ticketData)
     );
     const created = await findTicketById(ticketData.id);
@@ -327,6 +333,37 @@ export async function addTicket(ticketData) {
   tickets.push(ticketData);
   syncJsonBackup(tickets);
   return ticketData;
+}
+
+/**
+ * Computes the next sequential TKT-xxxx ID and retries safely on primary-key conflicts.
+ */
+export async function addTicketWithSequentialId(buildTicket, maxAttempts = 5) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const tickets = await getAllTickets();
+    const usedIds = new Set(tickets.map((t) => String(t?.id || '').toUpperCase()));
+    const maxNum = tickets.reduce((max, ticket) => {
+      const match = String(ticket?.id || '').match(/^TKT-(\d+)$/i);
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 1000);
+    let candidateNum = maxNum + 1 + attempt;
+    let ticketId = `TKT-${candidateNum}`;
+    while (usedIds.has(ticketId.toUpperCase())) {
+      candidateNum += 1;
+      ticketId = `TKT-${candidateNum}`;
+    }
+
+    const payload = buildTicket(ticketId);
+    try {
+      return await addTicket(payload);
+    } catch (err) {
+      if (err?.code === 'ER_DUP_ENTRY' && attempt < maxAttempts - 1) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Unable to allocate unique ticket ID after retries.');
 }
 
 /**
@@ -354,6 +391,8 @@ const TICKET_UPDATABLE_COLUMNS = new Set([
   'status',
   'userType',
   'companyName',
+  'clientCode',
+  'clientId',
   'client',
   'customer',
   'clientMobile',

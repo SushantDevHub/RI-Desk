@@ -121,16 +121,10 @@ export function isTransactionCategory(category = '') {
  * Initial empty form values for Clients.
  */
 export const INITIAL_FORM_VALUES = {
-  companyName: '',
-  name: '',
-  mobileNumber: '',
-  email: '',
-  userType: 'client',
+  clientCode: '',
   category: '',
   provider: '',
   customProvider: '',
-  description: '',
-  transactionId: '',
-  amount: '',
   operator: '',
+  description: '',
 };

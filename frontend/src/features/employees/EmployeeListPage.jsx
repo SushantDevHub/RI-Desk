@@ -49,6 +49,17 @@ async function readResponse(response) {
   return data;
 }
 
+function notifyEmployeesSync() {
+  try {
+    window.dispatchEvent(new CustomEvent('employees-updated'));
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('ri_desk_tickets_sync');
+      ch.postMessage({ type: 'employees-updated' });
+      ch.close();
+    }
+  } catch {}
+}
+
 function EyeIcon({ visible }) {
   if (visible) {
     return (
@@ -275,6 +286,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
       await readResponse(response);
 
       await fetchEmployees();
+      notifyEmployeesSync();
 
       setCreateForm({ ...EMPTY_FORM });
       setShowCreateDialog(false);
@@ -342,6 +354,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
       showTemporaryMessage('Employee updated successfully.', 1000);
 
       await fetchEmployees();
+      notifyEmployeesSync();
     } catch (err) {
       setError(err.message || 'Failed to update employee.');
     } finally {
@@ -376,6 +389,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
       );
 
       await readResponse(response);
+      notifyEmployeesSync();
       showTemporaryMessage(
         `Status set to ${getMasterEmployeeStatusLabel('employee', newStatus)} for ${employee.name}.`
       );
@@ -410,6 +424,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
       );
 
       await readResponse(response);
+      notifyEmployeesSync();
 
       setEmployees((current) =>
         current.filter(

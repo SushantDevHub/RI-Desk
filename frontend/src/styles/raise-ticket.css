@@ -539,6 +539,11 @@
   border-radius: 8px;
   font-size: 13.5px;
   font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   cursor: pointer;
   transition: all 0.15s ease;
 }

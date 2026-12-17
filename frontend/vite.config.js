@@ -8,11 +8,11 @@ export default defineConfig({
     cssMinify: true,
     rollupOptions: {
       output: {
-        entryFileNames: 'assets/app-bundle.js',
-        chunkFileNames: 'assets/[name].js',
+        entryFileNames: 'assets/app-bundle-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: (assetInfo) => {
           if (assetInfo.name && assetInfo.name.endsWith('.css')) {
-            return 'assets/app-styles.css';
+            return 'assets/app-styles-[hash].css';
           }
           return 'assets/[name]-[hash][extname]';
         },

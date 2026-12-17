@@ -106,7 +106,13 @@ before(async () => {
     process.env.JWT_SECRET = 'ri_desk_test_secret_client_analytics';
   }
   const app = express();
-  app.use('/api/client-analytics', createClientAnalyticsRouter({ getDbPool: () => mockPool }));
+  app.use(
+    '/api/client-analytics',
+    createClientAnalyticsRouter({
+      getDbPool: () => mockPool,
+      loadDeletedSyncKeys: async () => ({}),
+    })
+  );
   server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;

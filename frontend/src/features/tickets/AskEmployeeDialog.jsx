@@ -256,16 +256,22 @@ export default function AskEmployeeDialog({
                 onChange={(e) => setSelectedEmployeeId(e.target.value)}
                 disabled={loadingEmployees || employeesList.length === 0}
               >
-                {employeesList.length === 0 ? (
-                  <option value="">No employees found</option>
+                {employeesList.filter(
+                  (emp) => String(emp.status || 'active').trim().toLowerCase() !== 'inactive'
+                ).length === 0 ? (
+                  <option value="">No active employees found</option>
                 ) : (
-                  <option value="" disabled hidden>All Employees</option>
+                  <option value="" disabled hidden>Select Employee</option>
                 )}
-                {employeesList.map((emp) => (
-                  <option key={emp.id} value={String(emp.id)}>
-                    {emp.name}
-                  </option>
-                ))}
+                {employeesList
+                  .filter(
+                    (emp) => String(emp.status || 'active').trim().toLowerCase() !== 'inactive'
+                  )
+                  .map((emp) => (
+                    <option key={emp.id} value={String(emp.id)}>
+                      {emp.name}
+                    </option>
+                  ))}
               </select>
             </div>
           )}

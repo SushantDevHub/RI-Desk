@@ -1,5 +1,12 @@
 /* ── RI-Desk Login Page ── */
 
+.ri-top-support-slot {
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  z-index: 30;
+}
+
 .ri-login-page {
   position: relative;
   min-height: 100vh;
@@ -323,7 +330,12 @@
 /* ── Mobile responsiveness ── */
 @media (max-width: 480px) {
   .ri-login-page {
-    padding: 16px 12px;
+    padding: 64px 12px 16px;
+  }
+
+  .ri-top-support-slot {
+    top: 12px;
+    right: 12px;
   }
 
   .ri-login-bg-agent {

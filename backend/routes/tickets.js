@@ -4,12 +4,16 @@ import express from 'express';
 import {
   getAllTickets,
   findTicketById,
-  addTicket,
+  addTicketWithSequentialId,
   updateTicket,
   deleteTicket,
 } from '../utils/ticketStore.js';
 
-import { syncClientsWithTickets } from '../utils/clientStore.js';
+import {
+  findClientByCode,
+  getAllClients,
+  syncClientsWithTickets,
+} from '../utils/clientStore.js';
 import { getAllUsers } from '../utils/userStore.js';
 import { addNotification } from '../utils/notificationStore.js';
 import { isSafeScreenshotDataUrl } from '../modules/tickets/ticketValidation.js';
@@ -38,14 +42,16 @@ import {
 } from '../utils/statusStore.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
 import { EMAIL_REGEX, isSafeStringId, parsePositiveInt } from '../utils/inputValidation.js';
-import { dispatchEventNotification } from '../utils/eventNotificationService.js';
 import {
   getCommentsByTicketId,
   addTicketComment,
-  getTicketTrackingStatus,
-  revokeTicketTrackingTokens,
-  issueTrackingToken,
-} from '../utils/ticketTrackingStore.js';
+} from '../utils/ticketCommentsStore.js';
+import {
+  emitTicketCreated,
+  emitTicketUpdated,
+  emitTicketCommentAdded,
+  emitTicketDeleted,
+} from '../utils/socketServer.js';
 
 const router = express.Router();
 
@@ -346,6 +352,55 @@ function getVisibleTicketLogs(ticket, user) {
   return user?.role === 'admin' ? logs : filterInternalNoteLogs(logs);
 }
 
+async function attachClientCodesToTickets(ticketList = []) {
+  if (!Array.isArray(ticketList) || ticketList.length === 0) return ticketList;
+  try {
+    const clients = await getAllClients();
+    if (!Array.isArray(clients) || clients.length === 0) return ticketList;
+    const byMob = new Map();
+    const byEmail = new Map();
+    const byName = new Map();
+    for (const c of clients) {
+      const code = String(c?.clientCode || '').trim();
+      if (!code) continue;
+      for (const rawMob of [c.mobileNumber, c.whatsappNumber]) {
+        const digits = String(rawMob || '').replace(/\D/g, '');
+        if (digits) {
+          if (!byMob.has(digits)) byMob.set(digits, code);
+          if (digits.length === 12 && digits.startsWith('91') && !byMob.has(digits.slice(2))) {
+            byMob.set(digits.slice(2), code);
+          }
+        }
+      }
+      const em = String(c.email || '').trim().toLowerCase();
+      if (em && !byEmail.has(em)) byEmail.set(em, code);
+      for (const nm of [c.companyName, c.name]) {
+        const key = String(nm || '').trim().toLowerCase();
+        if (key && !byName.has(key)) byName.set(key, code);
+      }
+    }
+
+    return ticketList.map((t) => {
+      if (!t || t.clientCode) return t;
+      const mob = String(t.clientMobile || t.customerMobile || '').replace(/\D/g, '');
+      const mobShort = mob.length === 12 && mob.startsWith('91') ? mob.slice(2) : mob;
+      const em = String(t.clientEmail || t.customerEmail || t.email || '').trim().toLowerCase();
+      const comp = String(t.companyName || '').trim().toLowerCase();
+      const nm = String(t.client || t.customer || '').trim().toLowerCase();
+      const resolved =
+        (mob && byMob.get(mob)) ||
+        (mobShort && byMob.get(mobShort)) ||
+        (em && byEmail.get(em)) ||
+        (comp && byName.get(comp)) ||
+        (nm && byName.get(nm)) ||
+        '';
+      return resolved ? { ...t, clientCode: resolved } : t;
+    });
+  } catch {
+    return ticketList;
+  }
+}
+
 function getVisibleTicket(ticket, user) {
   if (user?.role === 'admin') return ticket;
   return { ...ticket, logs: getVisibleTicketLogs(ticket, user) };
@@ -430,7 +485,11 @@ router.get('/', authenticate, async (req, res) => {
       });
     });
 
-    return res.json({ tickets: sortedTickets, stats });
+    const enrichedTickets = await attachClientCodesToTickets(
+      sortedTickets
+    );
+
+    return res.json({ tickets: enrichedTickets, stats });
   } catch (error) {
     console.error('Get tickets error:', error);
 
@@ -442,11 +501,12 @@ router.get('/', authenticate, async (req, res) => {
 
 // --------------------------------------------------
 // GET /api/tickets/employees
-// Fetch all employees for assignment dropdown (admin and employee)
+// Fetch employees for assignment dropdown (excludes inactive unless ?includeInactive=true)
 // --------------------------------------------------
 
 router.get('/employees', authenticate, async (req, res) => {
   try {
+    const includeInactive = String(req.query?.includeInactive || '').trim().toLowerCase() === 'true';
     const users = await getAllUsers();
     const employees = users
       .filter((user) => String(user.role || '').trim().toLowerCase() === 'employee')
@@ -457,8 +517,10 @@ router.get('/employees', authenticate, async (req, res) => {
         mobileNumber: user.mobileNumber,
         role: user.role,
         status: String(user.status || 'active').trim().toLowerCase() || 'active',
-      }));
+      }))
+      .filter((emp) => includeInactive || emp.status !== 'inactive');
 
+    res.setHeader('Cache-Control', 'no-store');
     return res.json({ employees });
   } catch (error) {
     console.error('Get ticket employees error:', error);
@@ -585,18 +647,6 @@ router.post('/', authenticate, async (req, res) => {
       });
     }
 
-    // Generate the next ticket ID
-    const tickets = await getAllTickets();
-
-    const nextNumber =
-      tickets.reduce((max, ticket) => {
-        const match = String(ticket.id).match(/^TKT-(\d+)$/);
-
-        return match
-          ? Math.max(max, Number(match[1]))
-          : max;
-      }, 1000) + 1;
-
     // Authenticated ticket creation always starts unassigned.
     const isAssigned = false;
     const employeeName = null;
@@ -646,9 +696,15 @@ router.post('/', authenticate, async (req, res) => {
       ],
     });
 
-    const finalClient = String(client || customer || '').trim().slice(0, 150);
-    const finalClientMobile = String(clientMobile || customerMobile || '').trim().slice(0, 32);
-    const finalEmail = String(clientEmail || customerEmail || email || '').trim().slice(0, 150);
+    const matchedByCode =
+      typeof req.body?.clientCode === 'string' && req.body.clientCode.trim()
+        ? await findClientByCode(req.body.clientCode.trim()).catch(() => null)
+        : null;
+
+    const finalClient = String(client || customer || matchedByCode?.name || '').trim().slice(0, 150);
+    const finalCompanyName = String(req.body?.companyName || matchedByCode?.companyName || '').trim().slice(0, 150);
+    const finalClientMobile = String(clientMobile || customerMobile || matchedByCode?.mobileNumber || '').trim().slice(0, 32);
+    const finalEmail = String(clientEmail || customerEmail || email || matchedByCode?.email || '').trim().slice(0, 150);
 
     if (finalEmail && !EMAIL_REGEX.test(finalEmail)) {
       return res.status(400).json({ error: 'Please enter a valid client email address.' });
@@ -686,10 +742,13 @@ router.post('/', authenticate, async (req, res) => {
       : null;
     const resolvedById = resolvedAt ? req.user.id : null;
 
-    const ticket = {
-      id: `TKT-${nextNumber}`,
+    const ticket = await addTicketWithSequentialId((ticketId) => ({
+      id: ticketId,
       subject: ticketSubject,
       userType: 'client',
+      companyName: finalCompanyName,
+      clientCode: matchedByCode?.clientCode || (typeof req.body?.clientCode === 'string' ? req.body.clientCode.trim() : ''),
+      clientId: matchedByCode?.id || null,
       client: finalClient,
       customer: finalClient,
       clientMobile: finalClientMobile,
@@ -725,18 +784,20 @@ router.post('/', authenticate, async (req, res) => {
       updatedAt: createdAt,
       logs: [initialLog],
       activityLog: [initialLog],
-    };
+    }));
 
-    await addTicket(ticket);
     try {
       syncClientsWithTickets();
     } catch (syncErr) {
       console.warn('Ticket client sync error:', syncErr.message);
     }
 
+    const [enriched] = await attachClientCodesToTickets([ticket]);
+    void emitTicketCreated(enriched || ticket);
+
     return res.status(201).json({
       message: 'Ticket created successfully.',
-      ticket,
+      ticket: enriched || ticket,
       notification: null,
     });
   } catch (error) {
@@ -787,6 +848,12 @@ router.patch(
       if (!employee) {
         return res.status(404).json({
           error: 'Employee not found.',
+        });
+      }
+
+      if (String(employee.status || 'active').trim().toLowerCase() === 'inactive') {
+        return res.status(400).json({
+          error: 'Cannot assign ticket to an inactive employee.',
         });
       }
 
@@ -874,6 +941,8 @@ router.patch(
       } catch (notifErr) {
         console.error('Failed to create assignment notification on assign route:', notifErr);
       }
+
+      void emitTicketUpdated(updated);
 
       return res.json({
         message: 'Ticket assigned successfully.',
@@ -1038,6 +1107,8 @@ router.post('/:id/transfer', authenticate, async (req, res) => {
     } catch (notifErr) {
       console.error('Failed to create transfer notification:', notifErr);
     }
+
+    void emitTicketUpdated(updated);
 
     return res.json({
       message: `Ticket successfully transferred to ${newEmployeeName}.`,
@@ -1210,6 +1281,12 @@ router.patch('/:id', authenticate, async (req, res) => {
         );
         if (!emp) {
           return res.status(400).json({ error: 'Selected employee was not found.' });
+        }
+        if (
+          requestedNorm !== existingNorm &&
+          String(emp.status || 'active').trim().toLowerCase() === 'inactive'
+        ) {
+          return res.status(400).json({ error: 'Cannot assign ticket to an inactive employee.' });
         }
         updates.assignedToId = emp.id;
         updates.assignedTo = emp.name;
@@ -1446,6 +1523,8 @@ router.patch('/:id', authenticate, async (req, res) => {
       }
     }
 
+    void emitTicketUpdated(updated);
+
     return res.json({
       message:
         changes.length > 0
@@ -1514,6 +1593,13 @@ router.put('/:id', authenticate, async (req, res) => {
       );
       if (!employee) {
         return res.status(400).json({ error: 'Selected employee was not found.' });
+      }
+      const prevAssignedId = existing.assignedToId ? String(existing.assignedToId) : '';
+      if (
+        String(employee.id) !== prevAssignedId &&
+        String(employee.status || 'active').trim().toLowerCase() === 'inactive'
+      ) {
+        return res.status(400).json({ error: 'Cannot assign ticket to an inactive employee.' });
       }
     }
 
@@ -1768,6 +1854,8 @@ router.put('/:id', authenticate, async (req, res) => {
       }
     }
 
+    void emitTicketUpdated(updated);
+
     return res.json({
       message:
         changes.length > 0
@@ -1796,17 +1884,21 @@ router.get('/:id', authenticate, async (req, res) => {
     if (!requireTicketView(ticket, req.user, res)) return;
 
     const isBackgroundPoll = String(req.query?.background || '') === '1';
+    const prevActionAt = ticket?.last_employee_action_at || null;
     if (!isBackgroundPoll) {
       ticket = await recordEmployeeTicketAction(ticket, req.user, 'Opened ticket details');
+      if (ticket?.last_employee_action_at && ticket.last_employee_action_at !== prevActionAt) {
+        void emitTicketUpdated(ticket);
+      }
     }
 
-    const [logs, comments, tracking] = await Promise.all([
+    const [[enrichedTicket], logs, comments] = await Promise.all([
+      attachClientCodesToTickets([ticket]),
       Promise.resolve(getVisibleTicketLogs(ticket, req.user)),
       getCommentsByTicketId(ticket.id, { includeInternal: req.user.role === 'admin' }),
-      getTicketTrackingStatus(ticket.id),
     ]);
     return res.json({
-      ticket: { ...ticket, logs, comments, tracking },
+      ticket: { ...(enrichedTicket || ticket), logs, comments },
     });
   } catch (error) {
     console.error('Get single ticket error:', error);
@@ -1957,11 +2049,13 @@ router.post('/:id/comments', authenticate, async (req, res) => {
           }
         : {};
 
-    await updateTicket(ticket.id, {
+    const updatedAfterComment = await updateTicket(ticket.id, {
       ...employeeCommentMonitoring,
       logs: nextLogs,
       updatedAt: comment.createdAt,
     });
+
+    void emitTicketCommentAdded(updatedAfterComment || { ...ticket, logs: nextLogs }, comment);
 
     return res.status(201).json({
       message: 'Comment added successfully.',
@@ -1970,142 +2064,6 @@ router.post('/:id/comments', authenticate, async (req, res) => {
   } catch (error) {
     console.error('Add staff ticket comment error:', error);
     return res.status(500).json({ error: 'Failed to add comment.' });
-  }
-});
-
-// --------------------------------------------------
-// GET /api/tickets/:id/tracking
-// Get non-secret tracking link status for a ticket
-// --------------------------------------------------
-
-router.get('/:id/tracking', authenticate, async (req, res) => {
-  try {
-    if (!isSafeStringId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid ticket ID.' });
-    }
-    const ticket = await findTicketById(req.params.id);
-    if (!requireTicketView(ticket, req.user, res)) return;
-    const tracking = await getTicketTrackingStatus(ticket.id);
-    return res.json({ ticketId: ticket.id, tracking });
-  } catch (error) {
-    console.error('Get ticket tracking status error:', error);
-    return res.status(500).json({ error: 'Failed to load tracking status.' });
-  }
-});
-
-// --------------------------------------------------
-// POST /api/tickets/:id/tracking/revoke
-// Revoke active tracking link(s) for a ticket
-// --------------------------------------------------
-
-router.post('/:id/tracking/revoke', authenticate, async (req, res) => {
-  try {
-    if (!isSafeStringId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid ticket ID.' });
-    }
-    const ticket = await findTicketById(req.params.id);
-    if (!requireTicketAccess(ticket, req.user, res)) return;
-    const reason =
-      typeof req.body?.reason === 'string' && req.body.reason.trim()
-        ? req.body.reason.trim()
-        : 'Revoked by support team.';
-    await revokeTicketTrackingTokens(ticket.id, {
-      revokedBy: req.user?.name || 'Admin',
-      reason,
-    });
-    if (req.user?.role === 'employee' && isTicketAssignedToUser(ticket, req.user)) {
-      await recordEmployeeTicketAction(ticket, req.user, 'Revoked tracking link');
-    }
-    const tracking = await getTicketTrackingStatus(ticket.id);
-    return res.json({
-      message: 'Tracking link revoked successfully.',
-      tracking,
-    });
-  } catch (error) {
-    console.error('Revoke ticket tracking error:', error);
-    return res.status(500).json({ error: 'Failed to revoke tracking link.' });
-  }
-});
-
-// --------------------------------------------------
-// POST /api/tickets/:id/tracking/regenerate
-// Revoke existing tokens and issue a fresh 48-char tracking code
-// --------------------------------------------------
-
-router.post('/:id/tracking/regenerate', authenticate, async (req, res) => {
-  try {
-    if (!isSafeStringId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid ticket ID.' });
-    }
-    const ticket = await findTicketById(req.params.id);
-    if (!requireTicketAccess(ticket, req.user, res)) return;
-
-    const { secretCode, tokenRecord } = await issueTrackingToken(ticket.id, {
-      createdBy: req.user?.name || 'Admin',
-      revokeExisting: true,
-    });
-    if (req.user?.role === 'employee' && isTicketAssignedToUser(ticket, req.user)) {
-      await recordEmployeeTicketAction(ticket, req.user, 'Regenerated tracking link');
-    }
-    const tracking = await getTicketTrackingStatus(ticket.id);
-
-    const originHeader = String(req.headers?.origin || '').trim().replace(/\/+$/, '');
-    const baseUrl =
-      /^https?:\/\//i.test(String(process.env.PUBLIC_APP_URL || '').trim())
-        ? String(process.env.PUBLIC_APP_URL).trim().replace(/\/+$/, '')
-        : /^https?:\/\//i.test(originHeader)
-        ? originHeader
-        : 'http://localhost:5173';
-    const trackingPath = `/track-ticket/${secretCode}`;
-    const trackingUrl = `${baseUrl}${trackingPath}`;
-    const recipientEmail = String(
-      ticket.clientEmail || ticket.customerEmail || ticket.email || ''
-    ).trim();
-    const recipientName = String(ticket.client || ticket.customer || ticket.createdBy || 'Client').trim();
-    let emailDelivery;
-
-    try {
-      const notification = await dispatchEventNotification({
-        eventKey: 'ticket_tracking_link_regenerated',
-        recipient: {
-          name: recipientName,
-          email: recipientEmail,
-        },
-        data: {
-          name: recipientName,
-          email: recipientEmail,
-          ticketId: ticket.id,
-          subject: ticket.subject || '',
-          trackingUrl,
-        },
-        triggeredBy: req.user?.name || 'Admin',
-        channels: ['email'],
-      });
-      emailDelivery = notification.results?.email || {
-        status: 'failed',
-        error: notification.error || 'Email delivery status is unavailable.',
-      };
-    } catch (emailError) {
-      console.error('Tracking link email dispatch error:', emailError);
-      emailDelivery = {
-        status: 'failed',
-        error: 'The link was generated, but the client email could not be sent.',
-      };
-    }
-
-    res.setHeader('Cache-Control', 'no-store');
-    return res.status(201).json({
-      message: 'New tracking link generated successfully.',
-      secretCode,
-      trackingPath,
-      trackingUrl,
-      trackingExpiresAt: tokenRecord.expiresAt,
-      tracking,
-      emailDelivery,
-    });
-  } catch (error) {
-    console.error('Regenerate ticket tracking error:', error);
-    return res.status(500).json({ error: 'Failed to generate tracking link.' });
   }
 });
 
@@ -2130,11 +2088,8 @@ router.delete('/:id', authenticate, async (req, res) => {
       });
     }
 
-    await revokeTicketTrackingTokens(req.params.id, {
-      revokedBy: req.user?.name || 'Staff',
-      reason: 'Ticket deleted.',
-    });
     await clearTicketInactivityAlertHistory(req.params.id);
+    void emitTicketDeleted(deletedTicket);
 
     return res.json({
       message: 'Ticket deleted successfully.',

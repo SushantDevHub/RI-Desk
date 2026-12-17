@@ -11,11 +11,11 @@ import AppLoader from './components/AppLoader.jsx';
 
 const loadDashboardPage = () => import('./features/dashboard/DashboardPage.jsx');
 const loadRaiseTicketPage = () => import('./features/raise-ticket/RaiseTicketPage.jsx');
-const loadTrackTicketPage = () => import('./features/raise-ticket/TrackTicketPage.jsx');
+const loadSupportCenterPage = () => import('./features/support-center/SupportCenterPage.jsx');
 
 const DashboardPage = lazy(loadDashboardPage);
 const RaiseTicketPage = lazy(loadRaiseTicketPage);
-const TrackTicketPage = lazy(loadTrackTicketPage);
+const SupportCenterPage = lazy(loadSupportCenterPage);
 
 import {
   loginUser,
@@ -115,39 +115,14 @@ export default function App() {
   const postLoginRedirect = getSafeRedirectTarget(location.state?.from);
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const locationRequestedRef = useRef(false);
 
   useEffect(() => {
-    if (locationRequestedRef.current) return;
-    locationRequestedRef.current = true;
-
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          try {
-            sessionStorage.setItem(
-              'ridesk_coords',
-              JSON.stringify({
-                latitude: position.coords.latitude,
-                longitude: position.coords.longitude,
-                accuracy: position.coords.accuracy,
-                timestamp: position.timestamp || Date.now(),
-              })
-            );
-          } catch {
-            // Ignore storage errors
-          }
-        },
-        () => {
-          // Browser handles permission prompt and denials natively
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 60000,
-        }
-      );
+    function handleAuthExpired() {
+      clearToken();
+      setUser(null);
     }
+    window.addEventListener('ri-auth-expired', handleAuthExpired);
+    return () => window.removeEventListener('ri-auth-expired', handleAuthExpired);
   }, []);
 
   useEffect(() => {
@@ -214,10 +189,9 @@ export default function App() {
   return (
     <Suspense fallback={<AppLoader message="Loading RI-Desk" />}>
       <Routes>
-        {/* Standalone Public Raise Ticket & Tracking Routes */}
+        {/* Standalone Public Support Center & Raise Ticket Routes */}
+        <Route path="/support" element={<SupportCenterPage />} />
         <Route path="/raise-ticket" element={<RaiseTicketPage />} />
-        <Route path="/track-ticket/:token" element={<TrackTicketPage />} />
-        <Route path="/track-ticket" element={<TrackTicketPage />} />
 
         {/* Login */}
         <Route

@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import { resetPassword, requestLoginOtp } from './authApi.js';
 import {
   EMAIL_REGEX,
@@ -11,6 +10,7 @@ import {
 } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import { LOGIN_BG_LAYERS } from './loginAssets.js';
+import SupportMenuDropdown from '../support-center/SupportMenuDropdown.jsx';
 import '../../styles/base.css';
 import '../../styles/login.css';
 
@@ -199,6 +199,10 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
 
   return (
     <div className="ri-login-page">
+      <div className="ri-top-support-slot">
+        <SupportMenuDropdown />
+      </div>
+
       <div className="ri-login-bg-layers" aria-hidden="true">
         {LOGIN_BG_LAYERS.map((layer) => (
           <img
@@ -384,17 +388,6 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
                   >
                     Sign in with Login OTP
                   </button>
-                </div>
-
-                {/* Public Raise Ticket Link */}
-                <div style={{ marginTop: '14px', textAlign: 'center', fontSize: '13px', color: '#64748b' }}>
-                  Facing an issue?{' '}
-                  <Link
-                    to="/raise-ticket"
-                    style={{ color: '#4f46e5', fontWeight: 600, textDecoration: 'none' }}
-                  >
-                    Raise Support Ticket
-                  </Link>
                 </div>
               </form>
             </>

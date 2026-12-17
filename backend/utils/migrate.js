@@ -3,6 +3,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPool } from '../config/db.js';
 import { hydrateNotificationsFromDB } from './notificationStore.js';
+import {
+  allocateNextClientCode,
+  buildUsedClientCodeSet,
+  extractMaxClientCodeNumber,
+} from '../modules/clients/clientCodeService.js';
+import { normalizeClientCode } from '../modules/clients/clientService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -80,14 +86,14 @@ export async function migrateFromJSON() {
 
           const [res] = await pool.execute(
             `INSERT IGNORE INTO tickets
-              (id, subject, category, description, priority, status, userType, companyName,
+              (id, subject, category, description, priority, status, userType, companyName, clientCode, clientId,
                client, customer, clientMobile, customerMobile, clientEmail, customerEmail, email,
                createdBy, createdById, assignedTo, assignedToId, assignedEmployeeId,
                operator, providerName, transactionId, amount, screenshot, source, isUnassigned, assignedAt,
                createdAt, updatedAt, last_employee_action_at, last_employee_action_type, inactivity_alert_count, last_inactivity_alert_at,
                resolvedAt, resolution, resolutionTime, resolvedBy, resolvedById,
                lastTransferredAt, lastTransferredBy, transferNotes, logs, activityLog)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               String(t.id),
               String(t.subject || ''),
@@ -97,6 +103,8 @@ export async function migrateFromJSON() {
               String(t.status || 'open').trim().toLowerCase().slice(0, 60) || 'open',
               String(t.userType || 'client'),
               String(t.companyName || ''),
+              t.clientCode ? String(t.clientCode).trim() : null,
+              t.clientId ? String(t.clientId).trim() : null,
               String(t.client || ''),
               String(t.customer || ''),
               String(t.clientMobile || ''),
@@ -151,17 +159,29 @@ export async function migrateFromJSON() {
     try {
       const clients = JSON.parse(fs.readFileSync(CLIENTS_FILE, 'utf-8'));
       if (Array.isArray(clients)) {
+        const [existingClientRows] = await pool.query('SELECT id, clientCode FROM clients');
+        const existingClientIds = new Set(existingClientRows.map((r) => String(r.id)));
+        const usedCodes = buildUsedClientCodeSet(existingClientRows);
+        const seqState = { nextNum: extractMaxClientCodeNumber(existingClientRows) + 1 };
+
         for (const c of clients) {
-          if (!c || !c.id) continue;
+          if (!c || !c.id || existingClientIds.has(String(c.id))) continue;
+          let resolvedCode = normalizeClientCode(c.clientCode);
+          if (!resolvedCode || usedCodes.has(resolvedCode.toLowerCase())) {
+            resolvedCode = allocateNextClientCode(usedCodes, seqState);
+          } else {
+            usedCodes.add(resolvedCode.toLowerCase());
+          }
           const [res] = await pool.execute(
             `INSERT IGNORE INTO clients
-              (id, name, companyName, address, website, mobileNumber, email, whatsappNumber,
-               cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
+              (id, clientCode, name, companyName, address, website, mobileNumber, email, whatsappNumber,
+               state, cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
                services, features, servicesFeatures, status,
                createdBy, ticketCount, tickets, createdAt, updatedAt)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               String(c.id),
+              resolvedCode,
               String(c.name || ''),
               String(c.companyName || ''),
               c.address ?? '',
@@ -169,7 +189,8 @@ export async function migrateFromJSON() {
               String(c.mobileNumber || ''),
               String(c.email || ''),
               String(c.whatsappNumber || ''),
-              String(c.cityState || ''),
+              String(c.state || c.cityState || ''),
+              String(c.cityState || c.state || ''),
               Number.isFinite(Number(c.monthlyRental)) ? Number(c.monthlyRental) : 0,
               String(c.registrationDate || ''),
               String(c.aadhaarNumber || ''),
