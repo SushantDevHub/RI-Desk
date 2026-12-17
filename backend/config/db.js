@@ -5,6 +5,7 @@ import { spawn } from 'child_process';
 import mysql from 'mysql2/promise';
 import { envConfig } from './env.js';
 import { migrateFromJSON } from '../utils/migrate.js';
+import { migrateAndEnforceUniqueClientCode } from '../modules/clients/clientCodeService.js';
 
 let pool = null;
 let dbConnected = false;
@@ -188,6 +189,8 @@ export async function ensureTables(activePool = pool) {
       status ENUM('open', 'in-progress', 'resolved') NOT NULL DEFAULT 'open',
       userType VARCHAR(64) NOT NULL DEFAULT 'client',
       companyName VARCHAR(255) NOT NULL DEFAULT '',
+      clientCode VARCHAR(64) DEFAULT NULL,
+      clientId VARCHAR(64) DEFAULT NULL,
       client VARCHAR(255) NOT NULL DEFAULT '',
       customer VARCHAR(255) NOT NULL DEFAULT '',
       clientMobile VARCHAR(64) NOT NULL DEFAULT '',
@@ -231,6 +234,7 @@ export async function ensureTables(activePool = pool) {
   await activePool.query(`
     CREATE TABLE IF NOT EXISTS clients (
       id VARCHAR(64) PRIMARY KEY,
+      clientCode VARCHAR(64) NOT NULL,
       name VARCHAR(255) NOT NULL,
       companyName VARCHAR(255) NOT NULL,
       address TEXT,
@@ -238,6 +242,7 @@ export async function ensureTables(activePool = pool) {
       mobileNumber VARCHAR(64) NOT NULL DEFAULT '',
       email VARCHAR(255) NOT NULL DEFAULT '',
       whatsappNumber VARCHAR(64) NOT NULL DEFAULT '',
+      state VARCHAR(120) NOT NULL DEFAULT '',
       cityState VARCHAR(255) NOT NULL DEFAULT '',
       monthlyRental DECIMAL(14, 2) NOT NULL DEFAULT 0,
       registrationDate VARCHAR(64) NOT NULL DEFAULT '',
@@ -253,17 +258,20 @@ export async function ensureTables(activePool = pool) {
       tickets JSON DEFAULT NULL,
       createdAt VARCHAR(64) NOT NULL,
       updatedAt VARCHAR(64) NOT NULL,
+      UNIQUE KEY unique_client_code (clientCode),
       INDEX idx_clients_mobile (mobileNumber),
       INDEX idx_clients_status (status)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
   const clientExtraCols = [
+    { name: 'clientCode', def: "VARCHAR(64) NOT NULL DEFAULT '' AFTER id" },
     { name: 'email', def: 'VARCHAR(255) NULL' },
     { name: 'address', def: 'TEXT NULL' },
     { name: 'provider', def: 'VARCHAR(100) NULL' },
     { name: 'website', def: "VARCHAR(500) NOT NULL DEFAULT ''" },
     { name: 'whatsappNumber', def: "VARCHAR(64) NOT NULL DEFAULT ''" },
+    { name: 'state', def: "VARCHAR(120) NOT NULL DEFAULT '' AFTER whatsappNumber" },
     { name: 'cityState', def: "VARCHAR(255) NOT NULL DEFAULT ''" },
     { name: 'monthlyRental', def: 'DECIMAL(14, 2) NOT NULL DEFAULT 0' },
     { name: 'registrationDate', def: "VARCHAR(64) NOT NULL DEFAULT '' AFTER monthlyRental" },
@@ -294,6 +302,17 @@ for (const col of clientExtraCols) {
     );
   }
 }
+
+  await migrateAndEnforceUniqueClientCode(activePool);
+
+  await activePool.query(`
+    UPDATE clients
+    SET state = CASE
+      WHEN LOCATE(',', cityState) > 0 THEN TRIM(SUBSTRING_INDEX(cityState, ',', -1))
+      ELSE TRIM(cityState)
+    END
+    WHERE (state = '' OR state IS NULL) AND cityState IS NOT NULL AND TRIM(cityState) <> ''
+  `);
 
   const statusColMigrations = [
     { table: 'clients', defaultVal: 'active' },
@@ -546,25 +565,6 @@ for (const col of clientExtraCols) {
   `);
 
   await activePool.query(`
-    CREATE TABLE IF NOT EXISTS ticket_tracking_tokens (
-      id VARCHAR(64) PRIMARY KEY,
-      ticketId VARCHAR(64) NOT NULL,
-      tokenHash CHAR(64) NOT NULL UNIQUE,
-      expiresAt VARCHAR(64) NOT NULL,
-      revokedAt VARCHAR(64) DEFAULT NULL,
-      revokedBy VARCHAR(255) DEFAULT NULL,
-      revokeReason VARCHAR(255) NOT NULL DEFAULT '',
-      lastAccessedAt VARCHAR(64) DEFAULT NULL,
-      createdBy VARCHAR(255) NOT NULL DEFAULT 'System',
-      createdAt VARCHAR(64) NOT NULL,
-      updatedAt VARCHAR(64) NOT NULL,
-      INDEX idx_ttt_ticketId (ticketId),
-      INDEX idx_ttt_expiresAt (expiresAt),
-      INDEX idx_ttt_revokedAt (revokedAt)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-  `);
-
-  await activePool.query(`
     CREATE TABLE IF NOT EXISTS ticket_comments (
       id VARCHAR(64) PRIMARY KEY,
       ticketId VARCHAR(64) NOT NULL,
@@ -573,7 +573,7 @@ for (const col of clientExtraCols) {
       authorId BIGINT DEFAULT NULL,
       body LONGTEXT NOT NULL,
       isInternal TINYINT(1) NOT NULL DEFAULT 0,
-      source VARCHAR(64) NOT NULL DEFAULT 'tracking_portal',
+      source VARCHAR(64) NOT NULL DEFAULT 'support_center',
       createdAt VARCHAR(64) NOT NULL,
       INDEX idx_tc_ticket_created (ticketId, createdAt)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -590,6 +590,8 @@ for (const col of clientExtraCols) {
 
   const ticketInactivityCols = [
     { name: 'companyName', def: "VARCHAR(255) NOT NULL DEFAULT '' AFTER userType" },
+    { name: 'clientCode', def: 'VARCHAR(64) DEFAULT NULL AFTER companyName' },
+    { name: 'clientId', def: 'VARCHAR(64) DEFAULT NULL AFTER clientCode' },
     { name: 'assignedAt', def: 'VARCHAR(64) DEFAULT NULL AFTER isUnassigned' },
     { name: 'last_employee_action_at', def: 'VARCHAR(64) DEFAULT NULL AFTER updatedAt' },
     { name: 'last_employee_action_type', def: 'VARCHAR(64) DEFAULT NULL AFTER last_employee_action_at' },
@@ -624,6 +626,31 @@ for (const col of clientExtraCols) {
     await activePool.query(
       'ALTER TABLE tickets ADD INDEX idx_tickets_last_employee_action (last_employee_action_at)'
     );
+  }
+
+  const [ticketClientCodeIdx] = await activePool.query(
+    "SHOW INDEX FROM tickets WHERE Key_name = 'idx_tickets_clientCode'"
+  );
+  if (ticketClientCodeIdx.length === 0) {
+    await activePool.query(
+      'ALTER TABLE tickets ADD INDEX idx_tickets_clientCode (clientCode)'
+    );
+  }
+
+  const ticketPerfIndexes = [
+    { name: 'idx_tickets_resolvedAt', column: 'resolvedAt' },
+    { name: 'idx_tickets_assignedEmployeeId', column: 'assignedEmployeeId' },
+  ];
+  for (const idx of ticketPerfIndexes) {
+    const [existingIdx] = await activePool.query(
+      'SHOW INDEX FROM tickets WHERE Key_name = ?',
+      [idx.name]
+    );
+    if (existingIdx.length === 0) {
+      await activePool.query(
+        `ALTER TABLE tickets ADD INDEX \`${idx.name}\` (\`${idx.column}\`)`
+      );
+    }
   }
 
   await activePool.query(`

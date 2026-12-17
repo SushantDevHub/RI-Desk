@@ -61,7 +61,10 @@ function buildClientTicketMatch(identity) {
   return { clause: clauses.length ? clauses.join(' OR ') : '1 = 0', params };
 }
 
-export function createClientAnalyticsRouter({ getDbPool = getPool } = {}) {
+export function createClientAnalyticsRouter({
+  getDbPool = getPool,
+  loadDeletedSyncKeys = loadDeletedSyncKeysMap,
+} = {}) {
   const router = express.Router();
 
 router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
@@ -107,7 +110,7 @@ router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
       if (!identitySource) {
         return res.status(404).json({ error: 'Client history not found.' });
       }
-      const deletedMap = await loadDeletedSyncKeysMap(pool);
+      const deletedMap = await loadDeletedSyncKeys(pool);
       if (deletedMap && deletedMap[`ticket:${String(identitySource.id)}`]) {
         const deletedTs = Date.parse(deletedMap[`ticket:${String(identitySource.id)}`]);
         const createdTs = Date.parse(identitySource.createdAt || '');
@@ -157,6 +160,9 @@ router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
       page,
       pageSize: HISTORY_PAGE_SIZE,
     });
+    if (identitySource?.clientCode) {
+      historyReport.clientCode = String(identitySource.clientCode).trim();
+    }
 
     res.setHeader('Cache-Control', 'no-store');
     return res.json(historyReport);
@@ -180,7 +186,7 @@ router.get('/clients', authenticate, async (req, res) => {
 
     const [clientResult, ticketResult, deletedSyncMap] = await Promise.all([
       pool.execute(
-        `SELECT id, name, companyName, mobileNumber, email, whatsappNumber, status
+        `SELECT id, clientCode, name, companyName, mobileNumber, email, whatsappNumber, status
          FROM clients
          ORDER BY name ASC, id ASC`
       ),
@@ -194,7 +200,7 @@ router.get('/clients', authenticate, async (req, res) => {
          ORDER BY t.createdAt ASC, t.id ASC`,
         [range.startAt, range.endAt, ...visibility.params]
       ),
-      loadDeletedSyncKeysMap(pool),
+      loadDeletedSyncKeys(pool),
     ]);
 
     const currentYear = new Date().getUTCFullYear();

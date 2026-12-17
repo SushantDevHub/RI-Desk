@@ -102,38 +102,19 @@ export const EVENT_DEFINITIONS = [
   },
   {
     eventKey: 'ticket_raised',
-    label: 'Ticket Raised & Tracking Link',
-    description: 'Sent to the client via Email and Mobile/WhatsApp when a ticket is registered.',
+    label: 'Ticket Raised Confirmation',
+    description: 'Sent to the client via Email and Mobile/WhatsApp when a support ticket is registered.',
     extraPlaceholders: [
       { token: '{{ticketId}}', label: 'Ticket ID' },
       { token: '{{subject}}', label: 'Ticket Subject' },
-      { token: '{{trackingUrl}}', label: 'Tracking URL' },
-      { token: '{{secretCode}}', label: '48-Char Secret Code' },
     ],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
     defaultEmailSubject: 'Ticket #{{ticketId}} Registered - {{companyName}}',
     defaultEmailHtmlBody:
-      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track & comment: {{trackingUrl}}',
+      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track live status in Support Center using your Client Code.',
     defaultWhatsappBody:
-      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track & comment: {{trackingUrl}}',
-  },
-  {
-    eventKey: 'ticket_tracking_link_regenerated',
-    label: 'Ticket Tracking Link Updated',
-    description: 'Sent to the client by email when staff generate or regenerate a ticket tracking link.',
-    extraPlaceholders: [
-      { token: '{{ticketId}}', label: 'Ticket ID' },
-      { token: '{{subject}}', label: 'Ticket Subject' },
-      { token: '{{trackingUrl}}', label: 'Tracking URL' },
-    ],
-    defaultEmailEnabled: true,
-    defaultWhatsappEnabled: false,
-    defaultEmailSubject: 'Updated Tracking Link for Ticket #{{ticketId}} - {{companyName}}',
-    defaultEmailHtmlBody:
-      'Hello {{name}}, an updated tracking link is ready for ticket #{{ticketId}} ({{subject}}): {{trackingUrl}}. Your previous link is no longer valid.',
-    defaultWhatsappBody:
-      'Updated link for ticket #{{ticketId}}: {{trackingUrl}}. The previous tracking link is no longer valid.',
+      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track live status in Support Center using your Client Code.',
   },
 ];
 

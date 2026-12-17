@@ -20,6 +20,9 @@ export async function authenticate(req, res, next) {
 
   try {
     const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
+    if (decoded?.scope && decoded.scope !== 'staff') {
+      return res.status(401).json({ error: 'Invalid token scope.' });
+    }
     const currentUser = await findUserById(decoded.id);
 
     if (!currentUser) {

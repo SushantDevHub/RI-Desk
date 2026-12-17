@@ -181,6 +181,7 @@ function getIdentity(record, isClientRecord = false) {
     : [record.client, record.customer].map(normalizeName).filter(Boolean);
 
   return {
+    clientCode: String(record?.clientCode || '').trim(),
     mobile,
     email,
     names: [...new Set(names)],
@@ -213,6 +214,7 @@ function normalizeAnalyticsClientStatus(value) {
 function makeClientGroup(clientKey, identity, status = 'active') {
   return {
     clientKey,
+    clientCode: identity.clientCode || '',
     name: identity.displayName || identity.email || identity.displayMobile || 'Client',
     mobile: identity.displayMobile,
     status: normalizeAnalyticsClientStatus(status),

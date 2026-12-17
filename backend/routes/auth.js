@@ -20,10 +20,27 @@ const router = express.Router();
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
+const MAX_OTP_STORE_ENTRIES = 10000;
 const loginOtpStore = new Map();
 
+function pruneExpiredOtpEntries(now = Date.now()) {
+  for (const [key, entry] of loginOtpStore.entries()) {
+    if (!entry || entry.expiresAt <= now) {
+      loginOtpStore.delete(key);
+    }
+  }
+  while (loginOtpStore.size >= MAX_OTP_STORE_ENTRIES) {
+    const oldestKey = loginOtpStore.keys().next().value;
+    if (oldestKey === undefined) break;
+    loginOtpStore.delete(oldestKey);
+  }
+}
+
 function hashOtpCode(identifierKey, otp) {
-  const secret = process.env.JWT_SECRET || 'ri_desk_otp_salt';
+  const secret = String(process.env.JWT_SECRET || '').trim();
+  if (!secret) {
+    throw new Error('Server authentication secret is not configured.');
+  }
   return crypto
     .createHmac('sha256', secret)
     .update(`${identifierKey}:${otp}`)
@@ -71,6 +88,13 @@ const forgotRateLimiter = createRateLimiter({
   maxRequests: 5,
   errorMessage: (mins) =>
     `Too many password reset requests. Please wait ${mins} minute(s) before trying again.`,
+});
+
+const sensitiveAccountRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10,
+  errorMessage: (mins) =>
+    `Too many security verification attempts. Please wait ${mins} minute(s) before trying again.`,
 });
 
 // ==============================
@@ -216,6 +240,12 @@ async function verifyAdminSecurityPin(
     return { ok: false, status: 400, error: 'Incorrect Security PIN.' };
   }
 
+  // Auto-migrate legacy plaintext Security PIN to bcrypt hash on successful match
+  if (!isPinBcrypt) {
+    const hashedPin = await bcrypt.hash(cleanPin, 10);
+    await updateUser(adminUser.id, { pin: hashedPin });
+  }
+
   return { ok: true, cleanPin };
 }
 
@@ -244,7 +274,7 @@ router.get('/profile', authenticate, requireAdmin, async (req, res) => {
 });
 
 // Admin Profile - verify Security PIN when clicking Edit Profile
-router.post('/verify-pin', authenticate, requireAdmin, async (req, res) => {
+router.post('/verify-pin', authenticate, requireAdmin, sensitiveAccountRateLimiter, async (req, res) => {
   try {
     const currentAdmin = await findUserById(req.user.id);
     if (!currentAdmin) {
@@ -271,7 +301,7 @@ router.post('/verify-pin', authenticate, requireAdmin, async (req, res) => {
 });
 
 // Admin Profile - update name, email, and mobile number with Security PIN verification
-router.put('/profile', authenticate, requireAdmin, async (req, res) => {
+router.put('/profile', authenticate, requireAdmin, sensitiveAccountRateLimiter, async (req, res) => {
   try {
     const { name: rawName, email: rawEmail, mobileNumber: rawMobile, securityPin: rawPin } = req.body || {};
 
@@ -420,7 +450,7 @@ router.post('/forgot-password', forgotRateLimiter, async (req, res) => {
 // CHANGE PASSWORD (Authenticated + Current Password Required)
 // ==============================
 
-router.post('/change-password', authenticate, async (req, res) => {
+router.post('/change-password', authenticate, sensitiveAccountRateLimiter, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
 
@@ -491,7 +521,7 @@ router.post('/change-password', authenticate, async (req, res) => {
 // CHANGE PIN (Authenticated + Current Password Required)
 // ==============================
 
-router.post('/change-pin', authenticate, async (req, res) => {
+router.post('/change-pin', authenticate, sensitiveAccountRateLimiter, async (req, res) => {
   try {
     const { currentPassword, newPin } = req.body || {};
 
@@ -561,6 +591,10 @@ router.post('/change-pin', authenticate, async (req, res) => {
 
 router.post('/request-login-otp', loginRateLimiter, async (req, res) => {
   try {
+    if (!String(process.env.JWT_SECRET || '').trim()) {
+      return res.status(500).json({ error: 'Server authentication configuration error.' });
+    }
+
     const parsed = parseOtpIdentifier(req.body || {});
     if (!parsed) {
       return res.status(400).json({
@@ -570,6 +604,7 @@ router.post('/request-login-otp', loginRateLimiter, async (req, res) => {
 
     const user = await findUserByOtpIdentifier(parsed);
     if (user && String(user.status || '').toLowerCase() === 'active') {
+      pruneExpiredOtpEntries();
       const otp = String(crypto.randomInt(100000, 1000000));
       loginOtpStore.set(parsed.storeKey, {
         otpHash: hashOtpCode(parsed.storeKey, otp),

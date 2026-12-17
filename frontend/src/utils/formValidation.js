@@ -3,6 +3,49 @@ export const MOBILE_10_REGEX = /^\d{10}$/;
 export const AADHAAR_REGEX = /^\d{12}$/;
 export const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 export const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+export const CLIENT_CODE_REGEX = /^[a-zA-Z0-9._\-\/ #():&]{1,64}$/;
+
+export function formatSequentialClientCode(num) {
+  const safeNum = Math.max(1, Math.trunc(Number(num) || 1));
+  return `CL${String(safeNum).padStart(3, '0')}`;
+}
+
+export function extractMaxClientCodeNumber(clientsOrCodes = []) {
+  let maxNum = 0;
+  for (const entry of Array.isArray(clientsOrCodes) ? clientsOrCodes : []) {
+    const raw =
+      typeof entry === 'string'
+        ? entry
+        : entry && typeof entry === 'object'
+        ? entry.clientCode
+        : '';
+    const match = /^CL-?(\d+)$/i.exec(String(raw || '').trim());
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return maxNum;
+}
+
+export function generateSuggestedClientCode(existingClients = []) {
+  const used = new Set();
+  for (const c of Array.isArray(existingClients) ? existingClients : []) {
+    const code = String(c?.clientCode ?? (typeof c === 'string' ? c : '')).trim().toLowerCase();
+    if (code) used.add(code);
+  }
+  let seq = extractMaxClientCodeNumber(existingClients) + 1;
+  while (true) {
+    const candidate = formatSequentialClientCode(seq++);
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+export function sanitizeClientCode(value) {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 64);
+}
 
 export function sanitizeAlphanumericUpper(value, maxLength = 15) {
   return String(value ?? '')
@@ -97,19 +140,19 @@ export function matchesClientSearch(client = {}, query = '', formattedRegDate = 
   if (!q) return true;
 
   const searchableValues = [
-    client.id,
+    client.clientCode,
     client.companyName,
     client.name,
     client.mobileNumber,
     client.whatsappNumber,
     client.email,
     client.website,
+    client.state,
+    client.cityState,
     client.address,
     client.monthlyRental,
     client.registrationDate,
     formattedRegDate,
-    client.aadhaarNumber,
-    client.panNumber,
     client.gstNumber,
   ];
 
@@ -350,21 +393,27 @@ export function validateEmployeeForm(
   return errors;
 }
 
-export function validateClientForm(data = {}, { requireAll = true } = {}) {
+export function validateClientForm(
+  data = {},
+  { requireClientCode = false, existingClients = null, excludeClientId = '' } = {}
+) {
   const errors = {};
+  const clientCode = String(data.clientCode || '').trim();
   const companyName = String(data.companyName || '').trim();
   const name = String(data.name || '').trim();
   const mobileRaw = String(data.mobileNumber || '').trim();
   const mobileDigits = mobileRaw.replace(/\D/g, '');
   const waRaw = String(data.whatsappNumber || '').trim();
+  const waDigits = waRaw.replace(/\D/g, '');
+  const canonicalWa =
+    waDigits.length === 12 && waDigits.startsWith('91')
+      ? waDigits.slice(2)
+      : waDigits.length === 11 && waDigits.startsWith('0')
+      ? waDigits.slice(1)
+      : waDigits;
   const email = String(data.email || '').trim();
   const website = String(data.website || '').trim();
-  const city = String(data.city || '').trim();
-  const state = String(data.state || '').trim();
-  const cityState =
-    data.city !== undefined || data.state !== undefined
-      ? joinCityState(city, state)
-      : String(data.cityState || '').trim();
+  const state = String(data.state || extractClientState(data.cityState || '')).trim();
   const address = String(data.address || '').trim();
   const services = Array.isArray(data.services) ? data.services.filter(Boolean) : [];
   const features = Array.isArray(data.features) ? data.features.filter(Boolean) : [];
@@ -377,105 +426,100 @@ export function validateClientForm(data = {}, { requireAll = true } = {}) {
       ? String(data.registrationDate).trim()
       : '';
 
-  if (!companyName) {
-    errors.companyName = 'Company name is required.';
-  } else if (companyName.length < 2 || companyName.length > 150) {
-    errors.companyName = 'Company name must be between 2 and 150 characters.';
-  }
-
-  if (!name) {
-    errors.name = 'Client contact person name is required.';
-  } else if (name.length < 2 || name.length > 150) {
-    errors.name = 'Client name must be between 2 and 150 characters.';
-  }
-
-  if (!mobileRaw) {
-    errors.mobileNumber = 'Mobile number is required.';
-  } else if (mobileDigits.length < 7 || mobileDigits.length > 15) {
-    errors.mobileNumber = 'Enter a valid mobile number (7–15 digits).';
-  }
-
-  if (requireAll && !waRaw) {
-    errors.whatsappNumber = 'WhatsApp number is required.';
-  } else if (waRaw && !MOBILE_10_REGEX.test(waRaw)) {
-    errors.whatsappNumber = 'Enter a valid 10-digit WhatsApp number.';
-  }
-
-  if (requireAll && !email) {
-    errors.email = 'Email address is required.';
-  } else if (email && !isValidEmail(email)) {
-    errors.email = 'Enter a valid email address.';
-  }
-
-  if (requireAll && !website) {
-    errors.website = 'Website URL is required.';
-  } else if (website && !isValidWebsiteUrl(website)) {
-    errors.website = 'Enter a valid website URL (e.g. https://company.com).';
-  }
-
-  if (city.length > 74) {
-    errors.city = 'City cannot exceed 74 characters.';
-  }
-
-  if (requireAll && !state) {
-    errors.state = 'State is required.';
-  } else if (state.length > 74) {
-    errors.state = 'State cannot exceed 74 characters.';
-  }
-
-  if (cityState.length > 150) {
-    errors.cityState = 'City / State cannot exceed 150 characters.';
-  }
-
-  if (requireAll && !address) {
-    errors.address = 'Office address is required.';
-  } else if (address.length > 500) {
-    errors.address = 'Office address cannot exceed 500 characters.';
-  }
-
-  if (requireAll && rentalRaw === '') {
-    errors.monthlyRental = 'Monthly rental is required.';
-  } else if (rentalRaw !== '') {
-    const rental = Number(data.monthlyRental);
-    if (!Number.isFinite(rental) || rental < 0 || rental > 100000000) {
-      errors.monthlyRental = 'Monthly rental must be a valid amount between ₹0 and ₹10,00,00,000.';
+  if (!clientCode && requireClientCode) {
+    errors.clientCode = 'Client Code is required (enter a unique code or enable auto-generation).';
+  } else if (clientCode && !CLIENT_CODE_REGEX.test(clientCode)) {
+    errors.clientCode =
+      'Client Code may only contain letters, numbers, spaces, ., _, -, and / (max 64 chars).';
+  } else if (clientCode && Array.isArray(existingClients)) {
+    const cleanExclude = String(excludeClientId || '').trim().toLowerCase();
+    const conflict = existingClients.find(
+      (c) =>
+        (!cleanExclude || String(c?.id || '').trim().toLowerCase() !== cleanExclude) &&
+        String(c?.clientCode || '').trim().toLowerCase() === clientCode.toLowerCase()
+    );
+    if (conflict) {
+      errors.clientCode = `Duplicate Client Code: "${clientCode}" is already assigned to ${
+        conflict.companyName || conflict.name || 'another client'
+      }.`;
     }
   }
 
-  if (requireAll && regDateRaw === '') {
-    errors.registrationDate = 'Client registration date is required.';
-  } else if (regDateRaw !== '' && !isValidCalendarDate(data.registrationDate)) {
-    errors.registrationDate = 'Please enter a valid registration date.';
+  if (!companyName) {
+    errors.companyName = 'Company Name is required.';
+  } else if (companyName.length < 2 || companyName.length > 150) {
+    errors.companyName = 'Company Name must be between 2 and 150 characters.';
+  }
+
+  if (!name) {
+    errors.name = 'Client Name is required.';
+  } else if (name.length < 2 || name.length > 150) {
+    errors.name = 'Client Name must be between 2 and 150 characters.';
+  }
+
+  if (!mobileRaw) {
+    errors.mobileNumber = 'Mobile Number is required.';
+  } else if (mobileDigits.length < 7 || mobileDigits.length > 15) {
+    errors.mobileNumber = 'Enter a valid Mobile Number (7–15 digits).';
+  }
+
+  if (waRaw && !MOBILE_10_REGEX.test(canonicalWa)) {
+    errors.whatsappNumber = 'Enter a valid 10-digit WhatsApp Number.';
+  }
+
+  if (email && !isValidEmail(email)) {
+    errors.email = 'Enter a valid Email Address.';
+  }
+
+  if (website && !isValidWebsiteUrl(website)) {
+    errors.website = 'Enter a valid Website URL (e.g. https://company.com).';
+  }
+
+  if (state.length > 120) {
+    errors.state = 'State cannot exceed 120 characters.';
+  }
+
+  if (address.length > 500) {
+    errors.address = 'Office Address cannot exceed 500 characters.';
+  }
+
+  if (rentalRaw === '') {
+    errors.monthlyRental = 'Monthly Rental (₹) is required.';
+  } else {
+    const rental = Number(data.monthlyRental);
+    if (!Number.isFinite(rental) || rental < 0 || rental > 100000000) {
+      errors.monthlyRental = 'Monthly Rental (₹) must be between ₹0 and ₹10,00,00,000.';
+    }
+  }
+
+  if (regDateRaw === '') {
+    errors.registrationDate = 'Registration Date is required.';
+  } else if (!isValidCalendarDate(data.registrationDate)) {
+    errors.registrationDate = 'Please enter a valid Registration Date.';
   }
 
   const aadhaarRaw = String(data.aadhaarNumber || '').trim();
   const panRaw = String(data.panNumber || '').trim().toUpperCase();
   const gstRaw = String(data.gstNumber || '').trim().toUpperCase();
 
-  if (requireAll && !aadhaarRaw) {
-    errors.aadhaarNumber = 'Aadhaar number is required.';
-  } else if (aadhaarRaw && !AADHAAR_REGEX.test(aadhaarRaw)) {
-    errors.aadhaarNumber = 'Enter a valid 12-digit Aadhaar number.';
+  if (aadhaarRaw && (/[^0-9\s-]/.test(aadhaarRaw) || !AADHAAR_REGEX.test(aadhaarRaw.replace(/\D/g, '')))) {
+    errors.aadhaarNumber = 'Enter a valid 12-digit Aadhaar Card number.';
   }
 
-  if (requireAll && !panRaw) {
-    errors.panNumber = 'PAN number is required.';
-  } else if (panRaw && !PAN_REGEX.test(panRaw)) {
-    errors.panNumber = 'Enter a valid 10-character PAN number (e.g. ABCDE1234F).';
+  if (panRaw && !PAN_REGEX.test(panRaw)) {
+    errors.panNumber = 'Enter a valid 10-character PAN Card number (e.g. ABCDE1234F).';
   }
 
-  if (requireAll && !gstRaw) {
-    errors.gstNumber = 'GST number is required.';
-  } else if (gstRaw && !GST_REGEX.test(gstRaw)) {
-    errors.gstNumber = 'Enter a valid 15-character GST number (e.g. 24ABCDE1234F1Z5).';
+  if (gstRaw && !GST_REGEX.test(gstRaw)) {
+    errors.gstNumber = 'Enter a valid 15-character GST Number (e.g. 24ABCDE1234F1Z5).';
   }
 
-  if (requireAll && services.length === 0) {
-    errors.services = 'Please select a service.';
+  if (services.length === 0) {
+    errors.services = 'Please select at least one service.';
   }
 
-  if (requireAll && features.length === 0) {
-    errors.features = 'Please select a feature.';
+  if (features.length === 0) {
+    errors.features = 'Please select at least one feature.';
   }
 
   return errors;

@@ -16,6 +16,8 @@ import {
   formatInactivityDuration,
   isTicketClosedOrResolved,
 } from './inactivityMonitorService.js';
+import { getStatusesByEntity } from '../../utils/statusStore.js';
+import { getAllUsers } from '../../utils/userStore.js';
 import {
   deleteTicket,
   findTicketById,
@@ -154,9 +156,21 @@ test('duration formatter and status exclusion helpers behave accurately', () => 
 });
 
 test('assignment, 24h inactivity alert, admin-only visibility, repeated reminders, activity resets, reassignment, and resolved exclusion', async () => {
-  const adminToken = signTokenForUser(1); // Admin
-  const emp2Token = signTokenForUser(2); // Test1 (6207232311)
-  const emp4Token = signTokenForUser(4); // Devop Web (1234567890)
+  const users = await getAllUsers();
+  const adminUser = users.find((u) => u.role === 'admin' && u.status !== 'inactive');
+  const activeEmployees = users.filter((u) => u.role === 'employee' && u.status !== 'inactive');
+  assert.ok(adminUser, 'Requires an active admin user');
+  assert.ok(activeEmployees.length >= 2, 'Requires at least two active employee users');
+  const primaryEmp = activeEmployees[0];
+  const secondaryEmp = activeEmployees[1];
+
+  const activeStatuses = await getStatusesByEntity('ticket', { includeInactive: false });
+  const initialStatus =
+    activeStatuses.find((s) => String(s.value || '').toLowerCase() === 'open')?.value || 'open';
+
+  const adminToken = signTokenForUser(adminUser.id);
+  const emp2Token = signTokenForUser(primaryEmp.id);
+  const emp4Token = signTokenForUser(secondaryEmp.id);
 
   // 1. Create ticket (starts unassigned)
   const createdRes = await apiJson('POST', '/api/tickets', adminToken, {
@@ -164,7 +178,7 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
     description: 'Webhook returns 502 intermittently for client checkout',
     priority: 'high',
     category: 'Recharge',
-    status: 'open',
+    status: initialStatus,
     client: 'Acme Payments',
     clientMobile: '9988776655',
   });
@@ -172,9 +186,9 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
   const ticketId = createdRes.data.ticket.id;
   createdTicketIds.add(ticketId);
 
-  // Assign ticket to Employee 2
+  // Assign ticket to first active employee
   const assignRes = await apiJson('PATCH', `/api/tickets/${ticketId}/assign`, adminToken, {
-    employeeId: 2,
+    employeeId: primaryEmp.id,
   });
   assert.equal(assignRes.status, 200);
   const assignedTicket = assignRes.data.ticket;
@@ -203,8 +217,8 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
   assert.equal(firstAlert.recipientId, 'admins');
   assert.equal(firstAlert.ticketId, ticketId);
   assert.equal(firstAlert.ticketSubject, 'Settlement webhook failing');
-  assert.equal(firstAlert.employeeName, 'Test1');
-  assert.equal(firstAlert.employeeMobile, '6207232311');
+  assert.equal(firstAlert.employeeName, primaryEmp.name);
+  assert.equal(firstAlert.employeeMobile, primaryEmp.mobileNumber);
   assert.equal(firstAlert.assignedAt, assignedTicket.assignedAt);
   assert.equal(firstAlert.lastEmployeeActionAt, null);
   assert.equal(firstAlert.inactivityDuration, '24h 5m');
@@ -354,7 +368,7 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
     category: 'Recharge',
     priority: 'medium',
     description: 'Webhook returns 502 intermittently - checking merchant IP whitelist',
-    assignedToId: 2,
+    assignedToId: primaryEmp.id,
     status: 'in-progress',
   });
   assert.equal(putEditRes.status, 200);
@@ -385,14 +399,14 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
   assert.equal(postActionAlert.lastEmployeeActionType, 'Updated ticket information');
   assert.equal(postActionAlert.inactivityDuration, '24h 10m');
 
-  // 8. Reassignment resets monitoring for newly assigned employee (Employee 4)
+  // 8. Reassignment resets monitoring for newly assigned employee
   const transferRes = await apiJson('POST', `/api/tickets/${ticketId}/transfer`, emp2Token, {
-    transferToId: 4,
+    transferToId: secondaryEmp.id,
     workLeftDescription: 'Please verify settlement reconciliation report.',
   });
   assert.equal(transferRes.status, 200);
   const reassignedTicket = transferRes.data.ticket;
-  assert.equal(reassignedTicket.assignedToId, 4);
+  assert.equal(reassignedTicket.assignedToId, secondaryEmp.id);
   assert.equal(reassignedTicket.last_employee_action_at, null);
   assert.equal(reassignedTicket.inactivity_alert_count, 0);
 
@@ -410,8 +424,8 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
   });
   const reassignedAlert = check24hAfterReassign.alerts.find((a) => a.ticketId === ticketId);
   assert.ok(reassignedAlert, 'Expected inactivity alert for newly assigned employee');
-  assert.equal(reassignedAlert.employeeName, 'Devop Web');
-  assert.equal(reassignedAlert.employeeMobile, '1234567890');
+  assert.equal(reassignedAlert.employeeName, secondaryEmp.name);
+  assert.equal(reassignedAlert.employeeMobile, secondaryEmp.mobileNumber);
 
   // 9. Resolved and Closed tickets MUST be excluded from inactivity monitoring
   const resolveRes = await apiJson('PATCH', `/api/tickets/${ticketId}`, emp4Token, {
@@ -434,7 +448,7 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
     description: 'Verifying closed status exclusion',
     priority: 'low',
     category: 'Recharge',
-    status: 'open',
+    status: initialStatus,
   });
   assert.equal(closedRes.status, 201);
   const closedTicketId = closedRes.data.ticket.id;
@@ -442,9 +456,9 @@ test('assignment, 24h inactivity alert, admin-only visibility, repeated reminder
 
   const pastAssignedIso = new Date(Date.now() - 96 * 60 * 60 * 1000).toISOString();
   await updateTicket(closedTicketId, {
-    assignedTo: 'Test1',
-    assignedToId: 2,
-    assignedEmployeeId: 2,
+    assignedTo: primaryEmp.name,
+    assignedToId: primaryEmp.id,
+    assignedEmployeeId: primaryEmp.id,
     assignedAt: pastAssignedIso,
     status: 'closed',
   });

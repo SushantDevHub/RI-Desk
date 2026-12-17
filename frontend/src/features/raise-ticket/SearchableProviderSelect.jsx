@@ -53,29 +53,34 @@ export default function SearchableProviderSelect({
     if (!isOpen) {
       if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
+        event.stopPropagation();
         setIsOpen(true);
+        setHighlightedIndex(filteredOptions.length ? 0 : -1);
       }
       return;
     }
 
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       setIsOpen(false);
     } else if (event.key === 'ArrowDown' && filteredOptions.length) {
       event.preventDefault();
+      event.stopPropagation();
       setHighlightedIndex((current) => (current + 1) % filteredOptions.length);
     } else if (event.key === 'ArrowUp' && filteredOptions.length) {
       event.preventDefault();
+      event.stopPropagation();
       setHighlightedIndex((current) =>
         current <= 0 ? filteredOptions.length - 1 : current - 1
       );
-    } else if (
-      event.key === 'Enter' &&
-      highlightedIndex >= 0 &&
-      highlightedIndex < filteredOptions.length
-    ) {
+    } else if (event.key === 'Enter') {
       event.preventDefault();
-      selectOption(filteredOptions[highlightedIndex]);
+      event.stopPropagation();
+      if (filteredOptions.length) {
+        const targetIndex = highlightedIndex >= 0 && highlightedIndex < filteredOptions.length ? highlightedIndex : 0;
+        selectOption(filteredOptions[targetIndex]);
+      }
     }
   }
 

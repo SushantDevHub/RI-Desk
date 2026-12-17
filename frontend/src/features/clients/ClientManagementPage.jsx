@@ -5,13 +5,18 @@ import ContactClientDialog from '../tickets/ContactClientDialog.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown.jsx';
 import {
-  parseClientSpreadsheet,
+  readClientSpreadsheetFile,
+  transformMappedRows,
   downloadClientTemplate,
   exportClientsSpreadsheet,
+  RI_DESK_CLIENT_FIELDS,
+  RI_DESK_FIELD_MAP,
+  SECURITY_IGNORED_FIELD,
 } from './clientImportParser.js';
 import {
   sanitizeDigits,
   sanitizeAlphanumericUpper,
+  sanitizeClientCode,
   validateClientForm,
   firstErrorMessage,
   extractClientState,
@@ -21,6 +26,7 @@ import {
   INDIA_STATES,
   normalizeStateName,
   matchesClientSearch,
+  generateSuggestedClientCode,
 } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import { useMasterStatuses } from '../masters/useMasterStatuses.js';
@@ -31,16 +37,17 @@ import '../../styles/TicketManagementPage.css';
 const API_URL = `${API_BASE}/clients`;
 
 const EMPTY_FORM = {
-  name: '',
+  clientCode: '',
   companyName: '',
-  address: '',
-  website: '',
+  name: '',
   mobileNumber: '',
-  email: '',
   whatsappNumber: '',
+  email: '',
+  website: '',
   state: '',
   monthlyRental: '',
   registrationDate: '',
+  address: '',
   aadhaarNumber: '',
   panNumber: '',
   gstNumber: '',
@@ -192,8 +199,8 @@ function sortClientsDescending(a, b) {
 export default function ClientManagementPage({ isAdmin = true }) {
   const [clients, setClients] = useState([]);
   const { clientStatuses, getStatusLabel: getMasterClientStatusLabel, getStatusColor } = useMasterStatuses();
-  const { serviceNames } = useMasterServices();
-  const { featureNames } = useMasterFeatures();
+  const { serviceNames, loadedFromApi: servicesLoadedFromApi } = useMasterServices();
+  const { featureNames, loadedFromApi: featuresLoadedFromApi } = useMasterFeatures();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -216,12 +223,27 @@ export default function ClientManagementPage({ isAdmin = true }) {
   // Bulk Import Modal state
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importFileName, setImportFileName] = useState('');
-  const [importRows, setImportRows] = useState([]);
+  const [importAnalysis, setImportAnalysis] = useState(null);
+  const [columnMapping, setColumnMapping] = useState({});
+  const [autoFillWhatsappFromMobile, setAutoFillWhatsappFromMobile] = useState(true);
+  const [autoGenerateImportCodes, setAutoGenerateImportCodes] = useState(false);
+  const [defaultImportRegDate, setDefaultImportRegDate] = useState('');
+  const [fallbackCompanyFromName, setFallbackCompanyFromName] = useState(false);
+  const [defaultImportServices, setDefaultImportServices] = useState([]);
+  const [defaultImportFeatures, setDefaultImportFeatures] = useState([]);
+  const [importPreviewFilter, setImportPreviewFilter] = useState('all');
+  const [importResult, setImportResult] = useState(null);
   const [importError, setImportError] = useState('');
   const [importing, setImporting] = useState(false);
   const [duplicateMode, setDuplicateMode] = useState('skip');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const importFileInputRef = useRef(null);
+
+  // Admin KYC reveal & edit loader state
+  const [revealedKyc, setRevealedKyc] = useState(null);
+  const [revealingKyc, setRevealingKyc] = useState(false);
+  const [loadingEditKyc, setLoadingEditKyc] = useState(false);
+  const editFetchTokenRef = useRef(0);
 
   // Download dropdown state
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
@@ -232,6 +254,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
   const [pageSize, setPageSize] = useState(10);
 
   // Form state
+  const [autoGenerateClientCode, setAutoGenerateClientCode] = useState(true);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
@@ -243,6 +266,8 @@ export default function ClientManagementPage({ isAdmin = true }) {
   useEffect(() => {
     setViewTagError('');
     setRemovingViewTag('');
+    setRevealedKyc(null);
+    setRevealingKyc(false);
   }, [viewingClient?.id]);
 
   useEffect(() => {
@@ -323,7 +348,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
   function openCreateDialog() {
     if (!isAdmin) return;
+    editFetchTokenRef.current += 1;
+    setLoadingEditKyc(false);
     setEditingClient(null);
+    setAutoGenerateClientCode(true);
     setForm({
       ...EMPTY_FORM,
       status: 'active',
@@ -334,9 +362,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
     setDialogOpen(true);
   }
 
-  function openEditDialog(client) {
+  async function openEditDialog(client) {
     if (!isAdmin) return;
     setEditingClient(client);
+    setAutoGenerateClientCode(false);
     const rawServices = Array.isArray(client.services)
       ? [...client.services]
       : Array.isArray(client.servicesFeatures)
@@ -358,34 +387,36 @@ export default function ClientManagementPage({ isAdmin = true }) {
     for (const raw of rawFeatures) {
       const val = String(raw || '').trim();
       const norm = val.toLowerCase();
-      if (!val || norm === 'sms' || seenFeatures.has(norm)) continue;
+      if (!val || seenFeatures.has(norm)) continue;
       seenFeatures.add(norm);
       clientFeatures.push(masterFeatureByLower.get(norm) || val);
     }
 
-    const digitsMobile = String(client.mobileNumber || '').replace(/\D/g, '');
-    const extractedState = extractClientState(client.cityState);
+    const extractedState = client.state || extractClientState(client.cityState);
     const canonicalState =
       INDIA_STATES.find(
         (st) => normalizeStateName(st) === normalizeStateName(extractedState)
       ) || extractedState;
+    const isAadhaarMasked = /^X{4}-/i.test(String(client.aadhaarNumber || ''));
+    const isPanMasked = /^X{5,}/i.test(String(client.panNumber || ''));
+
     setForm({
-      name: client.name || '',
+      clientCode: client.clientCode || '',
       companyName: client.companyName || '',
-      address: client.address || '',
-      website: client.website || '',
+      name: client.name || '',
       mobileNumber: client.mobileNumber || '',
+      whatsappNumber: client.whatsappNumber || '',
       email: client.email || '',
-      whatsappNumber:
-        client.whatsappNumber || (digitsMobile.length === 10 ? digitsMobile : ''),
+      website: client.website || '',
       state: canonicalState,
       monthlyRental:
         client.monthlyRental !== undefined && client.monthlyRental !== null
           ? String(client.monthlyRental)
           : '',
       registrationDate: toDateInputValue(client.registrationDate || client.createdAt),
-      aadhaarNumber: client.aadhaarNumber || '',
-      panNumber: client.panNumber || '',
+      address: client.address || '',
+      aadhaarNumber: isAadhaarMasked ? '' : client.aadhaarNumber || '',
+      panNumber: isPanMasked ? '' : client.panNumber || '',
       gstNumber: client.gstNumber || '',
       services: clientServices,
       features: clientFeatures,
@@ -395,11 +426,83 @@ export default function ClientManagementPage({ isAdmin = true }) {
     setFormError('');
     setFieldErrors({});
     setDialogOpen(true);
+
+    // Fetch unmasked sensitive KYC details on demand (Admin only)
+    const token = ++editFetchTokenRef.current;
+    try {
+      setLoadingEditKyc(true);
+      const res = await fetch(`${API_URL}/${encodeURIComponent(client.id)}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      const data = await readResponse(res);
+      if (editFetchTokenRef.current !== token) return;
+      if (data?.client) {
+        setForm((prev) => ({
+          ...prev,
+          aadhaarNumber: data.client.aadhaarNumber || '',
+          panNumber: data.client.panNumber || '',
+        }));
+      }
+    } catch {
+      // Non-sensitive fields remain editable even if KYC detail load fails
+    } finally {
+      if (editFetchTokenRef.current === token) {
+        setLoadingEditKyc(false);
+      }
+    }
+  }
+
+  async function handleToggleRevealKyc(client) {
+    if (!isAdmin || !client?.id) return;
+    if (revealedKyc?.id === client.id) {
+      setRevealedKyc(null);
+      return;
+    }
+    try {
+      setRevealingKyc(true);
+      const res = await fetch(`${API_URL}/${encodeURIComponent(client.id)}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      const data = await readResponse(res);
+      if (data?.client) {
+        setRevealedKyc({
+          id: client.id,
+          aadhaarNumber: data.client.aadhaarNumber || '',
+          panNumber: data.client.panNumber || '',
+        });
+      }
+    } catch (err) {
+      setViewTagError(err.message || 'Unable to reveal protected KYC fields.');
+    } finally {
+      setRevealingKyc(false);
+    }
   }
 
   function handleFormChange(field, value) {
     let nextVal = value;
-    if (field === 'mobileNumber') {
+    let nextCodeError = undefined;
+    if (field === 'clientCode') {
+      nextVal = sanitizeClientCode(value);
+      const trimmedCode = String(nextVal || '').trim();
+      if (!editingClient && trimmedCode && autoGenerateClientCode) {
+        setAutoGenerateClientCode(false);
+      }
+      const excludeLower = String(editingClient?.id || '').trim().toLowerCase();
+      if (!trimmedCode && (Boolean(editingClient) || !autoGenerateClientCode)) {
+        nextCodeError = 'Client Code is required (enter a unique code or enable auto-generation).';
+      } else if (trimmedCode) {
+        const dup = existingCodeMap.get(trimmedCode.toLowerCase());
+        if (dup && String(dup.id || '').trim().toLowerCase() !== excludeLower) {
+          nextCodeError = `Duplicate Client Code: "${trimmedCode}" is already assigned to ${
+            dup.companyName || dup.name || 'another client'
+          }.`;
+        } else {
+          nextCodeError = '';
+        }
+      } else {
+        nextCodeError = '';
+      }
+    } else if (field === 'mobileNumber') {
       nextVal = sanitizeDigits(value, 15);
     } else if (field === 'whatsappNumber') {
       nextVal = sanitizeDigits(value, 10);
@@ -411,7 +514,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
       nextVal = sanitizeAlphanumericUpper(value, 15);
     }
     setForm((prev) => ({ ...prev, [field]: nextVal }));
-    if (fieldErrors[field]) {
+    if (field === 'clientCode' && nextCodeError !== undefined) {
+      setFieldErrors((prev) => ({ ...prev, clientCode: nextCodeError }));
+    } else if (fieldErrors[field]) {
       setFieldErrors((prev) => ({ ...prev, [field]: '' }));
     }
     if (formError) setFormError('');
@@ -463,7 +568,11 @@ export default function ClientManagementPage({ isAdmin = true }) {
         ...form,
         state: effectiveState,
       },
-      { requireAll: !editingClient }
+      {
+        requireClientCode: Boolean(editingClient) || !autoGenerateClientCode,
+        existingClients: clients,
+        excludeClientId: editingClient?.id || '',
+      }
     );
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
@@ -472,6 +581,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
     }
     setFieldErrors({});
 
+    const trimmedCode = String(form.clientCode || '').trim();
     const trimmedName = form.name.trim();
     const trimmedCompany = form.companyName.trim();
     const trimmedMobile = form.mobileNumber.trim();
@@ -479,20 +589,24 @@ export default function ClientManagementPage({ isAdmin = true }) {
     try {
       setSaving(true);
       const payload = {
-        name: trimmedName,
+        clientCode: trimmedCode,
         companyName: trimmedCompany,
-        address: form.address.trim(),
-        website: form.website.trim(),
+        name: trimmedName,
         mobileNumber: trimmedMobile,
+        whatsappNumber: form.whatsappNumber.trim(),
         email: form.email.trim(),
-        whatsappNumber:
-          form.whatsappNumber.trim() ||
-          (/^\d{10}$/.test(trimmedMobile) ? trimmedMobile : ''),
+        website: form.website.trim(),
+        state: String(effectiveState || '').trim(),
         cityState: String(effectiveState || '').trim(),
         monthlyRental: Number(form.monthlyRental) || 0,
         registrationDate: String(form.registrationDate || '').trim(),
-        aadhaarNumber: String(form.aadhaarNumber || '').trim(),
-        panNumber: String(form.panNumber || '').trim().toUpperCase(),
+        address: form.address.trim(),
+        ...(loadingEditKyc
+          ? {}
+          : {
+              aadhaarNumber: String(form.aadhaarNumber || '').trim(),
+              panNumber: String(form.panNumber || '').trim().toUpperCase(),
+            }),
         gstNumber: String(form.gstNumber || '').trim().toUpperCase(),
         services: form.services,
         features: form.features,
@@ -551,7 +665,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
         });
         const data = await readResponse(res);
         setClients((prev) => [data.client, ...prev]);
-        showNotice(`✓ Client "${trimmedCompany}" created successfully.`);
+        showNotice(
+          `✓ Client "${trimmedCompany}" (${data.client?.clientCode || trimmedCode}) created successfully.`
+        );
       }
 
       setDialogOpen(false);
@@ -586,33 +702,210 @@ export default function ClientManagementPage({ isAdmin = true }) {
     }
   }
 
-  // ── Bulk CSV / Excel Import Handlers ──
-  const existingMobileSet = useMemo(() => {
-    const set = new Set();
+  // ── Bulk CSV / Excel Intelligent Import Handlers ──
+  const existingMobileMap = useMemo(() => {
+    const map = new Map();
     clients.forEach((c) => {
       const digits = String(c.mobileNumber || '').replace(/\D/g, '');
-      if (digits) set.add(digits);
+      if (digits) {
+        map.set(digits, c);
+        if (digits.length === 12 && digits.startsWith('91')) {
+          map.set(digits.slice(2), c);
+        }
+      }
     });
-    return set;
+    return map;
   }, [clients]);
+
+  const existingCodeMap = useMemo(() => {
+    const map = new Map();
+    clients.forEach((c) => {
+      const code = String(c.clientCode || '').trim().toLowerCase();
+      if (code) map.set(code, c);
+    });
+    return map;
+  }, [clients]);
+
+  const nextSuggestedClientCode = useMemo(
+    () => generateSuggestedClientCode(clients),
+    [clients]
+  );
+
+  const mappedTargetCounts = useMemo(() => {
+    const counts = new Map();
+    Object.values(columnMapping).forEach((fieldKey) => {
+      if (!fieldKey || fieldKey === SECURITY_IGNORED_FIELD) return;
+      counts.set(fieldKey, (counts.get(fieldKey) || 0) + 1);
+    });
+    return counts;
+  }, [columnMapping]);
+
+  const selectedRentalHeader = useMemo(() => {
+    for (const [headerKey, targetField] of Object.entries(columnMapping)) {
+      if (targetField === 'monthlyRental') return headerKey;
+    }
+    return '';
+  }, [columnMapping]);
+
+  const hasSeparateWhatsappMapped = useMemo(
+    () => Object.values(columnMapping).includes('whatsappNumber'),
+    [columnMapping]
+  );
+
+  const missingRequiredMappings = useMemo(() => {
+    return RI_DESK_CLIENT_FIELDS.filter(
+      (f) => f.required && (mappedTargetCounts.get(f.key) || 0) === 0
+    );
+  }, [mappedTargetCounts]);
+
+  const transformedImportRows = useMemo(() => {
+    if (!importAnalysis) return [];
+    return transformMappedRows(importAnalysis.rawRows, columnMapping, {
+      columnInfos: importAnalysis.columnInfos,
+      autoFillWhatsappFromMobile,
+      defaultRegistrationDate: defaultImportRegDate,
+      fallbackCompanyFromName,
+      defaultServices: defaultImportServices,
+      defaultFeatures: defaultImportFeatures,
+      autoGenerateMissingCodes: autoGenerateImportCodes,
+      existingClients: clients,
+    });
+  }, [
+    importAnalysis,
+    columnMapping,
+    autoFillWhatsappFromMobile,
+    defaultImportRegDate,
+    fallbackCompanyFromName,
+    defaultImportServices,
+    defaultImportFeatures,
+    autoGenerateImportCodes,
+    clients,
+  ]);
 
   const importSummary = useMemo(() => {
     let validNewCount = 0;
     let duplicateCount = 0;
     let invalidCount = 0;
+    let missingClientCodeCount = 0;
+    let missingCompanyCount = 0;
+    let missingRegDateCount = 0;
+    let missingServicesCount = 0;
+    let missingFeaturesCount = 0;
+    const seenFileCodes = new Map();
+    const seenFileMobiles = new Set();
 
-    const annotatedRows = importRows.map((row) => {
-      if (row._validationError) {
+    const annotatedRows = transformedImportRows.map((row) => {
+      if (row._missingClientCode) missingClientCodeCount++;
+      if (row._missingCompanyName) missingCompanyCount++;
+      if (row._missingRegDate) missingRegDateCount++;
+      if (row._missingServices) missingServicesCount++;
+      if (row._missingFeatures) missingFeaturesCount++;
+
+      const canonicalMob =
+        row.mobileNumber.length === 12 && row.mobileNumber.startsWith('91')
+          ? row.mobileNumber.slice(2)
+          : row.mobileNumber;
+      const dbByMobPre = existingMobileMap.get(row.mobileNumber) || existingMobileMap.get(canonicalMob) || null;
+
+      // Preserve existing DB clientCode when updating by Mobile even if sheet's Client Code cell is blank
+      let workingRow = row;
+      let rowErrors = Array.isArray(row._rowErrors) ? [...row._rowErrors] : [];
+      if (
+        row._missingClientCode &&
+        !row.clientCode &&
+        dbByMobPre &&
+        duplicateMode === 'update' &&
+        dbByMobPre.clientCode
+      ) {
+        rowErrors = rowErrors.filter((e) => e !== 'Missing Client Code');
+        workingRow = {
+          ...row,
+          clientCode: dbByMobPre.clientCode,
+          _rowErrors: rowErrors,
+          _validationError: rowErrors.join('; '),
+        };
+      }
+
+      if (workingRow._validationError) {
         invalidCount++;
-        return { ...row, _status: 'error' };
+        return { ...workingRow, _status: 'error', _statusReason: workingRow._validationError };
       }
-      const isDuplicate = existingMobileSet.has(row.mobileNumber);
-      if (isDuplicate) {
+
+      const codeKey = String(workingRow.clientCode || '').trim().toLowerCase();
+      const dbByCode = codeKey ? existingCodeMap.get(codeKey) : null;
+      const dbByMob = dbByMobPre;
+
+      if (dbByCode && dbByMob && dbByCode.id !== dbByMob.id) {
+        invalidCount++;
+        return {
+          ...workingRow,
+          _status: 'error',
+          _statusReason: `Conflict: Client Code "${workingRow.clientCode}" and Mobile "${workingRow.mobileNumber}" match different existing clients.`,
+        };
+      }
+
+      if (
+        !dbByCode &&
+        dbByMob &&
+        duplicateMode === 'update' &&
+        workingRow.clientCode &&
+        dbByMob.clientCode &&
+        workingRow.clientCode.toLowerCase() !== String(dbByMob.clientCode).trim().toLowerCase()
+      ) {
+        invalidCount++;
+        return {
+          ...workingRow,
+          _status: 'error',
+          _statusReason: `Conflict: Mobile matches existing Client Code "${dbByMob.clientCode}" (cannot overwrite with "${workingRow.clientCode}").`,
+        };
+      }
+
+      const firstInFileCodeEntry = codeKey ? seenFileCodes.get(codeKey) : null;
+      const inFileDupMob = Boolean(
+        canonicalMob && (seenFileMobiles.has(workingRow.mobileNumber) || seenFileMobiles.has(canonicalMob))
+      );
+
+      if (
+        firstInFileCodeEntry &&
+        firstInFileCodeEntry.canonicalMob &&
+        canonicalMob &&
+        firstInFileCodeEntry.canonicalMob !== canonicalMob
+      ) {
+        invalidCount++;
+        return {
+          ...workingRow,
+          _status: 'error',
+          _statusReason: `Duplicate Client Code "${workingRow.clientCode}" already used by Row #${firstInFileCodeEntry.rowNumber} in this file.`,
+        };
+      }
+
+      if (dbByCode || dbByMob || firstInFileCodeEntry || inFileDupMob) {
         duplicateCount++;
-        return { ...row, _status: 'duplicate' };
+        const reason = dbByCode
+          ? `Existing Client Code (${workingRow.clientCode})`
+          : dbByMob
+            ? `Existing Mobile (${workingRow.mobileNumber})`
+            : firstInFileCodeEntry
+              ? `Duplicate Client Code in file (${workingRow.clientCode})`
+              : `Duplicate Mobile in file (${workingRow.mobileNumber})`;
+        return { ...workingRow, _status: 'duplicate', _statusReason: reason };
       }
+
+      if (codeKey) seenFileCodes.set(codeKey, { rowNumber: workingRow._rowNumber, canonicalMob });
+      if (canonicalMob) {
+        seenFileMobiles.add(workingRow.mobileNumber);
+        seenFileMobiles.add(canonicalMob);
+      }
+
       validNewCount++;
-      return { ...row, _status: 'new' };
+      return { ...workingRow, _status: 'new', _statusReason: 'Ready' };
+    });
+
+    const filteredRows = annotatedRows.filter((row) => {
+      if (importPreviewFilter === 'ready') return row._status === 'new';
+      if (importPreviewFilter === 'duplicate') return row._status === 'duplicate';
+      if (importPreviewFilter === 'error') return row._status === 'error';
+      return true;
     });
 
     const actionableCount =
@@ -621,18 +914,41 @@ export default function ClientManagementPage({ isAdmin = true }) {
         : validNewCount;
 
     return {
-      total: importRows.length,
+      total: annotatedRows.length,
       validNewCount,
       duplicateCount,
       invalidCount,
       actionableCount,
+      missingClientCodeCount,
+      missingCompanyCount,
+      missingRegDateCount,
+      missingServicesCount,
+      missingFeaturesCount,
       annotatedRows,
+      filteredRows,
     };
-  }, [importRows, existingMobileSet, duplicateMode, isAdmin]);
+  }, [
+    transformedImportRows,
+    existingCodeMap,
+    existingMobileMap,
+    duplicateMode,
+    importPreviewFilter,
+    isAdmin,
+  ]);
 
   function openImportDialog() {
+    if (!isAdmin) return;
     setImportFileName('');
-    setImportRows([]);
+    setImportAnalysis(null);
+    setColumnMapping({});
+    setAutoFillWhatsappFromMobile(true);
+    setAutoGenerateImportCodes(false);
+    setDefaultImportRegDate('');
+    setFallbackCompanyFromName(false);
+    setDefaultImportServices([]);
+    setDefaultImportFeatures([]);
+    setImportPreviewFilter('all');
+    setImportResult(null);
     setImportError('');
     setDuplicateMode('skip');
     setIsDraggingFile(false);
@@ -647,21 +963,56 @@ export default function ClientManagementPage({ isAdmin = true }) {
   async function processSelectedFile(file) {
     if (!file) return;
     setImportError('');
-    setImportRows([]);
+    setImportResult(null);
+    setImportAnalysis(null);
+    setColumnMapping({});
+    setAutoGenerateImportCodes(false);
+    setDefaultImportRegDate('');
+    setFallbackCompanyFromName(false);
+    setDefaultImportServices([]);
+    setDefaultImportFeatures([]);
+    setImportPreviewFilter('all');
     setImportFileName(file.name);
 
     const ext = file.name.split('.').pop()?.toLowerCase();
     if (!['csv', 'xlsx', 'xls', 'ods'].includes(ext)) {
-      setImportError('Please select a valid .csv, .xlsx, or .xls file.');
+      setImportError('Please select a valid .csv, .xlsx, .xls, or .ods file.');
       return;
     }
 
     try {
-      const rows = await parseClientSpreadsheet(file);
-      setImportRows(rows);
+      const analysis = await readClientSpreadsheetFile(file);
+      setImportAnalysis(analysis);
+      setColumnMapping({ ...analysis.initialMapping });
+      setAutoFillWhatsappFromMobile(!analysis.hasSeparateWhatsappColumn);
     } catch (err) {
       setImportError(err.message || 'Could not read the spreadsheet file.');
     }
+  }
+
+  function handleColumnMappingChange(headerKey, nextField) {
+    const info = importAnalysis?.columnInfos?.find((c) => c.headerKey === headerKey);
+    if (info?.isSecurityBlocked) return;
+
+    setImportResult(null);
+    setColumnMapping((prev) => {
+      const next = { ...prev };
+      const fieldMeta = nextField ? RI_DESK_FIELD_MAP.get(nextField) : null;
+      if (nextField && fieldMeta && !fieldMeta.multiColumn) {
+        for (const [k, existingTarget] of Object.entries(next)) {
+          if (k !== headerKey && existingTarget === nextField) {
+            next[k] = '';
+          }
+        }
+      }
+      next[headerKey] = nextField;
+      return next;
+    });
+  }
+
+  function handleSelectMonthlyRentalColumn(headerKey) {
+    if (!headerKey) return;
+    handleColumnMappingChange(headerKey, 'monthlyRental');
   }
 
   function handleImportFileInputChange(e) {
@@ -682,19 +1033,27 @@ export default function ClientManagementPage({ isAdmin = true }) {
   }
 
   async function handleConfirmBulkImport() {
-    if (importing || importSummary.actionableCount === 0) return;
+    if (importing || !isAdmin || !selectedRentalHeader || importSummary.actionableCount === 0) return;
 
-    const effectiveDuplicateMode = isAdmin ? duplicateMode : 'skip';
-    const validPayloadRows = importSummary.annotatedRows
-      .filter(
-        (r) =>
-          r._status === 'new' ||
-          (effectiveDuplicateMode === 'update' && r._status === 'duplicate')
-      )
-      .map(({ _status, _validationError, ...rest }) => rest);
+    const effectiveDuplicateMode = duplicateMode === 'update' ? 'update' : 'skip';
+    const payloadRows = transformedImportRows.map(
+      ({
+        _rowErrors,
+        _validationError,
+        _aadhaarMasked,
+        _panMasked,
+        _missingClientCode,
+        _autoGeneratedCode,
+        _missingCompanyName,
+        _missingRegDate,
+        _missingServices,
+        _missingFeatures,
+        ...rest
+      }) => rest
+    );
 
-    if (validPayloadRows.length === 0) {
-      setImportError('No valid rows available to import.');
+    if (payloadRows.length === 0) {
+      setImportError('No rows available to import.');
       return;
     }
 
@@ -709,14 +1068,23 @@ export default function ClientManagementPage({ isAdmin = true }) {
           Authorization: `Bearer ${getToken()}`,
         },
         body: JSON.stringify({
-          clients: validPayloadRows,
+          clients: payloadRows,
           duplicateMode: effectiveDuplicateMode,
+          autoGenerateMissingCodes: autoGenerateImportCodes,
         }),
       });
 
       const data = await readResponse(res);
       await fetchClients();
-      setImportDialogOpen(false);
+      setImportResult({
+        message: data.message || 'Bulk import completed.',
+        importedCount: Number(data.importedCount || 0),
+        updatedCount: Number(data.updatedCount || 0),
+        skippedCount: Number(data.skippedCount || 0),
+        failedCount: Number(data.failedCount ?? data.errorCount ?? 0),
+        errors: Array.isArray(data.errors) ? data.errors : [],
+        skippedRows: Array.isArray(data.skippedRows) ? data.skippedRows : [],
+      });
       showNotice(`✓ ${data.message || 'Clients imported successfully!'}`);
     } catch (err) {
       setImportError(err.message || 'Failed to import clients.');
@@ -766,7 +1134,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
         }
       );
 
-      await readResponse(response);
+      const data = await readResponse(response);
+      if (data?.client) {
+        setClients((prev) =>
+          prev.map((c) =>
+            c.id === client.id ? { ...c, ...data.client, tickets: c.tickets, ticketCount: c.ticketCount } : c
+          )
+        );
+      }
       showNotice(
         `✓ Status set to ${getMasterClientStatusLabel('client', newStatus) || getClientStatusLabel(newStatus)} for ${client.companyName || client.name}.`
       );
@@ -869,6 +1244,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       const val = String(s || '').trim();
       const norm = val.toLowerCase();
       if (!val || seen.has(norm)) continue;
+      if (servicesLoadedFromApi && !masterServiceByLower.has(norm)) continue;
       seen.add(norm);
       list.push(masterServiceByLower.get(norm) || val);
     }
@@ -882,7 +1258,8 @@ export default function ClientManagementPage({ isAdmin = true }) {
     for (const f of client.features) {
       const val = String(f || '').trim();
       const norm = val.toLowerCase();
-      if (!val || norm === 'sms' || seen.has(norm)) continue;
+      if (!val || seen.has(norm)) continue;
+      if (featuresLoadedFromApi && !masterFeatureByLower.has(norm)) continue;
       seen.add(norm);
       list.push(masterFeatureByLower.get(norm) || val);
     }
@@ -896,7 +1273,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       getClientMasterServices(c).forEach((s) => set.add(String(s).trim()));
     });
     return Array.from(set).sort();
-  }, [clients, masterServiceByLower]);
+  }, [clients, masterServiceByLower, servicesLoadedFromApi]);
 
   const activeClientFeatures = useMemo(() => {
     const set = new Set();
@@ -904,7 +1281,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       getClientMasterFeatures(c).forEach((f) => set.add(String(f).trim()));
     });
     return Array.from(set).sort();
-  }, [clients, masterFeatureByLower]);
+  }, [clients, masterFeatureByLower, featuresLoadedFromApi]);
 
   // Masters catalog lists for filter dropdowns (single source of truth)
   const allUsedServices = useMemo(() => [...serviceNames].sort(), [serviceNames]);
@@ -920,6 +1297,47 @@ export default function ClientManagementPage({ isAdmin = true }) {
   const activeClientsCount = useMemo(() => {
     return clients.filter((c) => normalizeClientStatus(c.status) === 'active').length;
   }, [clients]);
+
+  const inactiveClientsCount = useMemo(
+    () => Math.max(0, clients.length - activeClientsCount),
+    [clients.length, activeClientsCount]
+  );
+
+  const payingActiveClientsCount = useMemo(() => {
+    return clients.filter(
+      (c) => normalizeClientStatus(c.status) === 'active' && (Number(c.monthlyRental) || 0) > 0
+    ).length;
+  }, [clients]);
+
+  const clientsWithServicesCount = useMemo(() => {
+    return clients.filter((c) => getClientMasterServices(c).length > 0).length;
+  }, [clients, masterServiceByLower, servicesLoadedFromApi]);
+
+  const clientsWithFeaturesCount = useMemo(() => {
+    return clients.filter((c) => getClientMasterFeatures(c).length > 0).length;
+  }, [clients, masterFeatureByLower, featuresLoadedFromApi]);
+
+  function handleStatCardToggle(cardKey) {
+    const isDeactivating = cardFilter === cardKey;
+    if (isDeactivating) {
+      setCardFilter(null);
+      if (cardKey === 'active' || cardKey === 'revenue') {
+        setStatusFilter('all');
+      }
+      return;
+    }
+
+    setSearch('');
+    setStateFilter('all');
+    setServiceFilter('all');
+    setFeatureFilter('all');
+    setCardFilter(cardKey);
+    if (cardKey === 'active' || cardKey === 'revenue') {
+      setStatusFilter('active');
+    } else {
+      setStatusFilter('all');
+    }
+  }
 
   // Filtered clients list
   const filteredClients = useMemo(() => {
@@ -945,7 +1363,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       }
 
       if (stateFilter !== 'all') {
-        const clientState = normalizeStateName(extractClientState(client.cityState));
+        const clientState = normalizeStateName(client.state || extractClientState(client.cityState));
         if (clientState !== normalizeStateName(stateFilter)) return false;
       }
 
@@ -986,6 +1404,8 @@ export default function ClientManagementPage({ isAdmin = true }) {
     cardFilter,
     masterServiceByLower,
     masterFeatureByLower,
+    servicesLoadedFromApi,
+    featuresLoadedFromApi,
   ]);
 
   const effectivePageSize = pageSize;
@@ -1107,29 +1527,31 @@ export default function ClientManagementPage({ isAdmin = true }) {
             )}
           </div>
 
-          <button
-            type="button"
-            className="client-import-btn"
-            onClick={openImportDialog}
-            title="Bulk import clients from .csv or .xlsx spreadsheet"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          {isAdmin && (
+            <button
+              type="button"
+              className="client-import-btn"
+              onClick={openImportDialog}
+              title="Bulk import clients from .csv or .xlsx spreadsheet"
             >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" y1="3" x2="12" y2="15" />
-            </svg>
-            <span>Import CSV / Excel</span>
-          </button>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span>Import CSV / Excel</span>
+            </button>
+          )}
 
           {isAdmin && (
             <button
@@ -1150,26 +1572,27 @@ export default function ClientManagementPage({ isAdmin = true }) {
           role="button"
           tabIndex={0}
           aria-pressed={cardFilter === 'total'}
-          aria-label={`Total Clients: ${clients.length}. Click to filter list.`}
-          title={`Click to view all ${clients.length} clients as a list`}
+          aria-label={`Total Clients: ${clients.length}. Click to view all clients.`}
+          title={`Click to view all ${clients.length} clients (${activeClientsCount} active, ${inactiveClientsCount} inactive)`}
           className={`client-stat-card ${cardFilter === 'total' ? 'active' : ''}`}
           style={{
             '--card-accent': '#4f46e5',
             '--card-bg': '#f5f3ff',
             '--card-border': '#c7d2fe',
           }}
-          onClick={() => {
-            setCardFilter((prev) => (prev === 'total' ? null : 'total'));
-          }}
+          onClick={() => handleStatCardToggle('total')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setCardFilter((prev) => (prev === 'total' ? null : 'total'));
+              handleStatCardToggle('total');
             }
           }}
         >
           <div className="client-stat-label">Total Clients</div>
           <div className="client-stat-num">{clients.length}</div>
+          <div className="client-stat-sub">
+            {activeClientsCount} active{inactiveClientsCount > 0 ? ` · ${inactiveClientsCount} inactive` : ''}
+          </div>
         </div>
 
         {/* Active Clients Card */}
@@ -1178,29 +1601,24 @@ export default function ClientManagementPage({ isAdmin = true }) {
           tabIndex={0}
           aria-pressed={cardFilter === 'active'}
           aria-label={`Active Clients: ${activeClientsCount}. Click to filter active clients.`}
-          title={`Click to filter active clients (${activeClientsCount})`}
+          title={`Click to filter active clients (${activeClientsCount} of ${clients.length})`}
           className={`client-stat-card stat-accent-green ${cardFilter === 'active' ? 'active' : ''}`}
           style={{
             '--card-accent': '#059669',
             '--card-bg': '#ecfdf5',
             '--card-border': '#a7f3d0',
           }}
-          onClick={() => {
-            const next = cardFilter === 'active' ? null : 'active';
-            setCardFilter(next);
-            setStatusFilter(next ? 'active' : 'all');
-          }}
+          onClick={() => handleStatCardToggle('active')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              const next = cardFilter === 'active' ? null : 'active';
-              setCardFilter(next);
-              setStatusFilter(next ? 'active' : 'all');
+              handleStatCardToggle('active');
             }
           }}
         >
           <div className="client-stat-label">Active Clients</div>
           <div className="client-stat-num">{activeClientsCount}</div>
+          <div className="client-stat-sub">of {clients.length} registered</div>
         </div>
 
         {/* Monthly Rental Revenue Card */}
@@ -1209,25 +1627,24 @@ export default function ClientManagementPage({ isAdmin = true }) {
           tabIndex={0}
           aria-pressed={cardFilter === 'revenue'}
           aria-label={`Monthly Rental Revenue: ${formatCurrency(totalRevenue)}. Click to view paying clients.`}
-          title={`Click to filter paying active clients (${clients.filter((c) => normalizeClientStatus(c.status) === 'active' && (Number(c.monthlyRental) || 0) > 0).length} clients)`}
+          title={`Click to filter paying active clients (${payingActiveClientsCount} paying clients)`}
           className={`client-stat-card stat-accent-indigo ${cardFilter === 'revenue' ? 'active' : ''}`}
           style={{
             '--card-accent': '#4f46e5',
             '--card-bg': '#eef2ff',
             '--card-border': '#c7d2fe',
           }}
-          onClick={() => {
-            setCardFilter((prev) => (prev === 'revenue' ? null : 'revenue'));
-          }}
+          onClick={() => handleStatCardToggle('revenue')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setCardFilter((prev) => (prev === 'revenue' ? null : 'revenue'));
+              handleStatCardToggle('revenue');
             }
           }}
         >
           <div className="client-stat-label">Monthly Rental Revenue</div>
           <div className="client-stat-num">{formatCurrency(totalRevenue)}</div>
+          <div className="client-stat-sub">{payingActiveClientsCount} paying active</div>
         </div>
 
         {/* Total Services Card */}
@@ -1236,25 +1653,24 @@ export default function ClientManagementPage({ isAdmin = true }) {
           tabIndex={0}
           aria-pressed={cardFilter === 'services'}
           aria-label={`Total Services: ${activeClientServices.length}. Click to filter clients with services.`}
-          title="Click to filter clients with subscribed services"
+          title="Click to filter clients with active Master services"
           className={`client-stat-card stat-accent-blue ${cardFilter === 'services' ? 'active' : ''}`}
           style={{
             '--card-accent': '#2563eb',
             '--card-bg': '#eff6ff',
             '--card-border': '#bfdbfe',
           }}
-          onClick={() => {
-            setCardFilter((prev) => (prev === 'services' ? null : 'services'));
-          }}
+          onClick={() => handleStatCardToggle('services')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setCardFilter((prev) => (prev === 'services' ? null : 'services'));
+              handleStatCardToggle('services');
             }
           }}
         >
           <div className="client-stat-label">Total Services</div>
           <div className="client-stat-num">{activeClientServices.length}</div>
+          <div className="client-stat-sub">{clientsWithServicesCount} clients</div>
         </div>
 
         {/* Total Features Card */}
@@ -1263,25 +1679,24 @@ export default function ClientManagementPage({ isAdmin = true }) {
           tabIndex={0}
           aria-pressed={cardFilter === 'features'}
           aria-label={`Total Features: ${activeClientFeatures.length}. Click to filter clients with features.`}
-          title="Click to filter clients with active features"
+          title="Click to filter clients with active Master features"
           className={`client-stat-card stat-accent-emerald ${cardFilter === 'features' ? 'active' : ''}`}
           style={{
             '--card-accent': '#0d9488',
             '--card-bg': '#f0fdfa',
             '--card-border': '#99f6e4',
           }}
-          onClick={() => {
-            setCardFilter((prev) => (prev === 'features' ? null : 'features'));
-          }}
+          onClick={() => handleStatCardToggle('features')}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setCardFilter((prev) => (prev === 'features' ? null : 'features'));
+              handleStatCardToggle('features');
             }
           }}
         >
           <div className="client-stat-label">Total Features</div>
           <div className="client-stat-num">{activeClientFeatures.length}</div>
+          <div className="client-stat-sub">{clientsWithFeaturesCount} clients</div>
         </div>
       </div>
 
@@ -1306,7 +1721,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
           <input
             type="search"
             className="client-search-input"
-            placeholder="Search ID, company, name, phone, email, Aadhaar, PAN, GST, address..."
+            placeholder="Search client code, company, name, phone, email, GST, state, address..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search clients"
@@ -1331,7 +1746,13 @@ export default function ClientManagementPage({ isAdmin = true }) {
           <select
             className="client-filter-select select-status-filter"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setStatusFilter(val);
+              if (cardFilter === 'total' || cardFilter === 'active' || cardFilter === 'revenue') {
+                setCardFilter(null);
+              }
+            }}
             aria-label="Filter by status"
           >
             <option value="all">All Statuses</option>
@@ -1345,7 +1766,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
           <select
             className="client-filter-select select-services-filter"
             value={serviceFilter}
-            onChange={(e) => setServiceFilter(e.target.value)}
+            onChange={(e) => {
+              setServiceFilter(e.target.value);
+              if (cardFilter === 'services') setCardFilter(null);
+            }}
             aria-label="Filter by service"
           >
             <option value="all">All Services</option>
@@ -1359,7 +1783,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
           <select
             className="client-filter-select select-features-filter"
             value={featureFilter}
-            onChange={(e) => setFeatureFilter(e.target.value)}
+            onChange={(e) => {
+              setFeatureFilter(e.target.value);
+              if (cardFilter === 'features') setCardFilter(null);
+            }}
             aria-label="Filter by feature"
           >
             <option value="all">All Features</option>
@@ -1499,7 +1926,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
             <table className="client-table">
               <thead>
                 <tr>
-                  <th style={{ minWidth: 86 }}>Client ID</th>
+                  <th style={{ minWidth: 102 }}>Client Code</th>
                   <th>Company &amp; Client</th>
                   <th>Contact Details</th>
                   <th style={{ minWidth: 120 }}>State</th>
@@ -1546,9 +1973,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                   return (
                     <tr key={client.id} className="client-table-row">
-                      {/* ID */}
+                      {/* Client Code */}
                       <td className="client-id-cell">
-                        <span className="client-id-text">{client.id}</span>
+                        <span className="client-id-text">{client.clientCode || '—'}</span>
                       </td>
 
                       {/* Company & Client */}
@@ -1676,7 +2103,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       {/* State */}
                       <td>
                         <span className="client-city-text">
-                          {extractClientState(client.cityState) || '—'}
+                          {client.state || extractClientState(client.cityState) || '—'}
                         </span>
                       </td>
 
@@ -1915,7 +2342,68 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               )}
 
-              {/* Grid Section 1: Basic Company & Contact Person */}
+              {/* Grid Section 1: Client Code & Registration Date */}
+              <div className="client-form-row">
+                <div className="client-form-field">
+                  <label htmlFor="client-code">
+                    Client Code <span className="req-star">*</span>
+                  </label>
+                  <input
+                    id="client-code"
+                    type="text"
+                    maxLength={64}
+                    className={fieldErrors.clientCode ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.clientCode)}
+                    placeholder={
+                      !editingClient && autoGenerateClientCode
+                        ? `Auto-generated on save (next: ${nextSuggestedClientCode})`
+                        : 'e.g. CL001'
+                    }
+                    value={form.clientCode}
+                    onChange={(e) => handleFormChange('clientCode', e.target.value)}
+                  />
+                  {!editingClient && (
+                    <label className="client-code-auto-toggle">
+                      <input
+                        type="checkbox"
+                        checked={autoGenerateClientCode}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAutoGenerateClientCode(checked);
+                          if (checked) {
+                            setForm((prev) => ({ ...prev, clientCode: '' }));
+                            setFieldErrors((prev) => ({ ...prev, clientCode: '' }));
+                          }
+                        }}
+                      />
+                      <span>Auto-generate unique code ({nextSuggestedClientCode})</span>
+                    </label>
+                  )}
+                  {fieldErrors.clientCode && (
+                    <span className="ri-field-error">{fieldErrors.clientCode}</span>
+                  )}
+                </div>
+
+                <div className="client-form-field">
+                  <label htmlFor="client-registration-date">
+                    Registration Date <span className="req-star">*</span>
+                  </label>
+                  <input
+                    id="client-registration-date"
+                    type="date"
+                    className={fieldErrors.registrationDate ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.registrationDate)}
+                    required
+                    value={form.registrationDate}
+                    onChange={(e) => handleFormChange('registrationDate', e.target.value)}
+                  />
+                  {fieldErrors.registrationDate && (
+                    <span className="ri-field-error">{fieldErrors.registrationDate}</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Grid Section 2: Company Name & Client Name */}
               <div className="client-form-row">
                 <div className="client-form-field">
                   <label htmlFor="client-company-name">
@@ -1939,7 +2427,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                 <div className="client-form-field">
                   <label htmlFor="client-contact-name">
-                   Client Name <span className="req-star">*</span>
+                    Client Name <span className="req-star">*</span>
                   </label>
                   <input
                     id="client-contact-name"
@@ -1958,7 +2446,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               </div>
 
-              {/* Grid Section 2: Contact Details */}
+              {/* Grid Section 3: Mobile & WhatsApp Number */}
               <div className="client-form-row">
                 <div className="client-form-field">
                   <label htmlFor="client-mobile">
@@ -1983,20 +2471,23 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                 <div className="client-form-field">
                   <div className="client-label-with-action">
-                    <label htmlFor="client-whatsapp">
-                      WhatsApp Number <span className="req-star">*</span>
-                    </label>
+                    <label htmlFor="client-whatsapp">WhatsApp Number</label>
+                    <button
+                      type="button"
+                      className="client-same-mobile-btn"
+                      onClick={handleSameAsMobile}
+                    >
+                      Same as Mobile
+                    </button>
                   </div>
                   <input
                     id="client-whatsapp"
                     type="tel"
                     inputMode="numeric"
-                    pattern="\d{10}"
                     maxLength={10}
                     className={fieldErrors.whatsappNumber ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.whatsappNumber)}
-                    required
-                    placeholder="10-digit WhatsApp number"
+                    placeholder="10-digit WhatsApp number (Optional)"
                     value={form.whatsappNumber}
                     onChange={(e) => handleFormChange('whatsappNumber', e.target.value)}
                   />
@@ -2006,20 +2497,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               </div>
 
-              {/* Grid Section 3: Email & Website */}
+              {/* Grid Section 4: Email & Website */}
               <div className="client-form-row">
                 <div className="client-form-field">
-                  <label htmlFor="client-email">
-                    Email Address <span className="req-star">*</span>
-                  </label>
+                  <label htmlFor="client-email">Email Address</label>
                   <input
                     id="client-email"
                     type="email"
                     maxLength={150}
                     className={fieldErrors.email ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.email)}
-                    required
-                    placeholder="e.g. contact@company.com"
+                    placeholder="e.g. contact@company.com (Optional)"
                     value={form.email}
                     onChange={(e) => handleFormChange('email', e.target.value)}
                   />
@@ -2029,17 +2517,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
 
                 <div className="client-form-field">
-                  <label htmlFor="client-website">
-                    Website URL <span className="req-star">*</span>
-                  </label>
+                  <label htmlFor="client-website">Website URL</label>
                   <input
                     id="client-website"
                     type="url"
                     maxLength={500}
                     className={fieldErrors.website ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.website)}
-                    required
-                    placeholder="e.g. https://company.com"
+                    placeholder="e.g. https://company.com (Optional)"
                     value={form.website}
                     onChange={(e) => handleFormChange('website', e.target.value)}
                   />
@@ -2049,20 +2534,17 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               </div>
 
-              {/* Grid Section 4: State & Monthly Rental */}
+              {/* Grid Section 5: State & Monthly Rental */}
               <div className="client-form-row">
                 <div className="client-form-field">
-                  <label htmlFor="client-state">
-                    State <span className="req-star">*</span>
-                  </label>
+                  <label htmlFor="client-state">State</label>
                   <select
                     id="client-state"
                     className={`client-form-select ${fieldErrors.state || fieldErrors.cityState ? 'ri-input-invalid' : ''}`}
                     value={form.state}
-                    required
                     onChange={(e) => handleFormChange('state', e.target.value)}
                   >
-                    <option value="" disabled hidden>All States</option>
+                    <option value="">All States (Optional)</option>
                     {INDIA_STATES.map((st) => (
                       <option key={st} value={st}>
                         {st}
@@ -2089,7 +2571,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     type="number"
                     min="0"
                     max="100000000"
-                    step="500"
+                    step="any"
                     className={fieldErrors.monthlyRental ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.monthlyRental)}
                     required
@@ -2103,37 +2585,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               </div>
 
-              {/* Grid Section 5: Client Registration Date & Office Address */}
+              {/* Grid Section 6: Office Address */}
               <div className="client-form-row">
                 <div className="client-form-field">
-                  <label htmlFor="client-registration-date">
-                  Registration Date <span className="req-star">*</span>
-                  </label>
-                  <input
-                    id="client-registration-date"
-                    type="date"
-                    className={fieldErrors.registrationDate ? 'ri-input-invalid' : ''}
-                    aria-invalid={Boolean(fieldErrors.registrationDate)}
-                    required
-                    value={form.registrationDate}
-                    onChange={(e) => handleFormChange('registrationDate', e.target.value)}
-                  />
-                  {fieldErrors.registrationDate && (
-                    <span className="ri-field-error">{fieldErrors.registrationDate}</span>
-                  )}
-                </div>
-
-                <div className="client-form-field">
-                  <label htmlFor="client-address">
-                    Office Address <span className="req-star">*</span>
-                  </label>
+                  <label htmlFor="client-address">Office Address</label>
                   <input
                     id="client-address"
                     type="text"
                     maxLength={500}
                     className={fieldErrors.address ? 'ri-input-invalid' : ''}
-                    required
-                    placeholder="e.g. 4th Floor, Infinity Tower, Sector 62"
+                    placeholder="e.g. 4th Floor, Infinity Tower, Sector 62 (Optional)"
                     value={form.address}
                     onChange={(e) => handleFormChange('address', e.target.value)}
                   />
@@ -2141,61 +2602,64 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     <span className="ri-field-error">{fieldErrors.address}</span>
                   )}
                 </div>
+
+                <div className="client-form-field">
+                  <label htmlFor="client-gst">GST Number</label>
+                  <input
+                    id="client-gst"
+                    type="text"
+                    maxLength={15}
+                    className={fieldErrors.gstNumber ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.gstNumber)}
+                    placeholder="e.g. 24ABCDE1234F1Z5 (Optional)"
+                    value={form.gstNumber}
+                    onChange={(e) => handleFormChange('gstNumber', e.target.value)}
+                  />
+                  {fieldErrors.gstNumber && (
+                    <span className="ri-field-error">{fieldErrors.gstNumber}</span>
+                  )}
+                </div>
               </div>
 
-              {/* Grid Section 6: Aadhaar Card, PAN Card & GST */}
-              {(() => {
-                const renderKycField = ({ field, id, label, maxLength, placeholder, inputMode }) => (
-                  <div key={field} className="client-form-field">
-                    <label htmlFor={id}>
-                      {label} <span className="req-star">*</span>
-                    </label>
-                    <input
-                      id={id}
-                      type="text"
-                      inputMode={inputMode}
-                      maxLength={maxLength}
-                      className={fieldErrors[field] ? 'ri-input-invalid' : ''}
-                      aria-invalid={Boolean(fieldErrors[field])}
-                      required
-                      placeholder={placeholder}
-                      value={form[field]}
-                      onChange={(e) => handleFormChange(field, e.target.value)}
-                    />
-                    {fieldErrors[field] && (
-                      <span className="ri-field-error">{fieldErrors[field]}</span>
-                    )}
-                  </div>
-                );
-                return (
-                  <div className="client-form-row">
-                    <div className="client-form-row">
-                      {renderKycField({
-                        field: 'aadhaarNumber',
-                        id: 'client-aadhaar',
-                        label: 'Aadhaar Card',
-                        inputMode: 'numeric',
-                        maxLength: 12,
-                        placeholder: '12-digit Aadhaar',
-                      })}
-                      {renderKycField({
-                        field: 'panNumber',
-                        id: 'client-pan',
-                        label: 'PAN Card',
-                        maxLength: 10,
-                        placeholder: 'e.g. ABCDE1234F',
-                      })}
-                    </div>
-                    {renderKycField({
-                      field: 'gstNumber',
-                      id: 'client-gst',
-                      label: 'GST Number',
-                      maxLength: 15,
-                      placeholder: 'e.g. 24ABCDE1234F1Z5',
-                    })}
-                  </div>
-                );
-              })()}
+              {/* Grid Section 7: Protected KYC Fields (Aadhaar Card & PAN Card) */}
+              <div className="client-form-row">
+                <div className="client-form-field">
+                  <label htmlFor="client-aadhaar">Aadhaar Card</label>
+                  <input
+                    id="client-aadhaar"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    disabled={loadingEditKyc}
+                    className={fieldErrors.aadhaarNumber ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.aadhaarNumber)}
+                    placeholder={loadingEditKyc ? 'Loading protected KYC…' : '12-digit Aadhaar (Optional)'}
+                    value={form.aadhaarNumber}
+                    onChange={(e) => handleFormChange('aadhaarNumber', e.target.value)}
+                  />
+                  {fieldErrors.aadhaarNumber && (
+                    <span className="ri-field-error">{fieldErrors.aadhaarNumber}</span>
+                  )}
+                </div>
+
+                <div className="client-form-field">
+                  <label htmlFor="client-pan">PAN Card</label>
+                  <input
+                    id="client-pan"
+                    type="text"
+                    maxLength={10}
+                    disabled={loadingEditKyc}
+                    className={fieldErrors.panNumber ? 'ri-input-invalid' : ''}
+                    aria-invalid={Boolean(fieldErrors.panNumber)}
+                    placeholder={loadingEditKyc ? 'Loading protected KYC…' : 'e.g. ABCDE1234F (Optional)'}
+                    value={form.panNumber}
+                    onChange={(e) => handleFormChange('panNumber', e.target.value)}
+                  />
+                  {fieldErrors.panNumber && (
+                    <span className="ri-field-error">{fieldErrors.panNumber}</span>
+                  )}
+                </div>
+              </div>
 
               {/* ════════════════════════════════════════════════════════
                   SERVICES & FEATURES ROW (MULTI-SELECT DROPDOWNS)
@@ -2290,8 +2754,12 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 <div>
                   <h2 className="client-view-title">{viewingClient.companyName}</h2>
                   <div className="client-view-subtitle">
-                    <span className="client-id-badge">{viewingClient.id}</span>
-                    <span className="client-dot-sep">•</span>
+                    {viewingClient.clientCode && (
+                      <>
+                        <span className="client-id-badge">{viewingClient.clientCode}</span>
+                        <span className="client-dot-sep">•</span>
+                      </>
+                    )}
                     <span>Client Name: <strong>{viewingClient.name}</strong></span>
                   </div>
                 </div>
@@ -2476,10 +2944,16 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <div className="client-view-field">
                     <span className="client-field-label">State</span>
                     <span className="client-field-value">
-                      {extractClientState(viewingClient.cityState) || '—'}
+                      {viewingClient.state || extractClientState(viewingClient.cityState) || '—'}
                     </span>
                   </div>
                   <div className="client-view-field">
+                    <span className="client-field-label">Client Code</span>
+                    <span className="client-field-value">
+                      {viewingClient.clientCode || '—'}
+                    </span>
+                  </div>
+                  <div className="client-view-field" style={{ gridColumn: '1 / -1' }}>
                     <span className="client-field-label">Office Address</span>
                     <span className="client-field-value">
                       {viewingClient.address || 'No street address provided.'}
@@ -2490,20 +2964,50 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
               {/* KYC & Tax Details */}
               <div className="client-view-section">
-                <div className="client-section-heading">KYC &amp; Tax Details</div>
+                <div className="client-section-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>KYC &amp; Tax Details</span>
+                  {isAdmin && (viewingClient.hasAadhaar || viewingClient.hasPan) && (
+                    <button
+                      type="button"
+                      className="client-kyc-reveal-btn"
+                      onClick={() => handleToggleRevealKyc(viewingClient)}
+                      disabled={revealingKyc}
+                    >
+                      {revealingKyc
+                        ? 'Loading…'
+                        : revealedKyc?.id === viewingClient.id
+                          ? 'Hide KYC'
+                          : 'Reveal KYC'}
+                    </button>
+                  )}
+                </div>
                 <div className="client-view-grid">
-                  {[
-                    { label: 'Aadhaar Card', value: viewingClient.aadhaarNumber },
-                    { label: 'PAN Card', value: viewingClient.panNumber },
-                    { label: 'GST Number', value: viewingClient.gstNumber },
-                  ].map((item) => (
-                    <div key={item.label} className="client-view-field">
-                      <span className="client-field-label">{item.label}</span>
-                      <span className="client-field-value">
-                        {item.value || '—'}
-                      </span>
-                    </div>
-                  ))}
+                  <div className="client-view-field">
+                    <span className="client-field-label">Aadhaar Card</span>
+                    <span className="client-field-value">
+                      {!isAdmin
+                        ? 'Restricted (Admin only)'
+                        : revealedKyc?.id === viewingClient.id
+                          ? revealedKyc.aadhaarNumber || '—'
+                          : viewingClient.aadhaarMasked || viewingClient.aadhaarNumber || '—'}
+                    </span>
+                  </div>
+                  <div className="client-view-field">
+                    <span className="client-field-label">PAN Card</span>
+                    <span className="client-field-value">
+                      {!isAdmin
+                        ? 'Restricted (Admin only)'
+                        : revealedKyc?.id === viewingClient.id
+                          ? revealedKyc.panNumber || '—'
+                          : viewingClient.panMasked || viewingClient.panNumber || '—'}
+                    </span>
+                  </div>
+                  <div className="client-view-field">
+                    <span className="client-field-label">GST Number</span>
+                    <span className="client-field-value">
+                      {viewingClient.gstNumber || '—'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -2679,9 +3183,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
       )}
 
       {/* ────────────────────────────────────────────────────────
-          BULK IMPORT CLIENTS DIALOG (CSV / XLSX)
+          INTELLIGENT EXCEL / CSV IMPORT DIALOG (ADMIN ONLY)
       ──────────────────────────────────────────────────────── */}
-      {importDialogOpen && (
+      {isAdmin && importDialogOpen && (
         <div
           className="client-modal-overlay"
           onMouseDown={(e) => {
@@ -2697,10 +3201,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
             <div className="client-modal-header">
               <div>
                 <h2 id="import-clients-title" className="client-modal-title">
-                  Bulk Import Clients (CSV / Excel)
+                  Intelligent Client Excel / CSV Import
                 </h2>
                 <p className="client-modal-sub">
-                  Upload your .csv or .xlsx file to add or update hundreds of clients in seconds.
+                  Upload your original company Excel or CSV directly — review auto-detected mappings, pick your Monthly Rental column, and validate rows before importing.
                 </p>
               </div>
               <button
@@ -2718,12 +3222,12 @@ export default function ClientManagementPage({ isAdmin = true }) {
               {/* Step 1: Template Download Bar */}
               <div className="client-import-template-bar">
                 <div className="client-import-template-info">
-                  <strong>Need the exact column format?</strong>
+                  <strong>Upload company spreadsheets directly or download a sample template</strong>
                   <span>
-                    Required: <code>name</code>, <code>companyName</code>,{' '}
-                    <code>mobileNumber</code>. Optional: <code>email</code>,{' '}
-                    <code>whatsappNumber</code>, <code>cityState</code>, <code>monthlyRental</code>,{' '}
-                    <code>services</code>, <code>features</code>, <code>status</code>.
+                    Required fields: <code>Company Name</code>, <code>Client Name</code>,{' '}
+                    <code>Mobile Number</code>, <code>Monthly Rental (₹)</code>,{' '}
+                    <code>Registration Date</code>, <code>Services</code>, <code>Features</code>.
+                    Credential columns (<code>Username</code>, <code>Password</code>, <code>DB Password</code>) are automatically ignored.
                   </span>
                 </div>
                 <div className="client-import-template-btns">
@@ -2732,21 +3236,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     className="client-template-dl-btn"
                     onClick={() => downloadClientTemplate('xlsx')}
                   >
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                      <polyline points="7 10 12 15 17 10" />
-                      <line x1="12" y1="15" x2="12" y2="3" />
-                    </svg>
                     <span>.xlsx Template</span>
                   </button>
                   <button
@@ -2754,21 +3243,6 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     className="client-template-dl-btn"
                     onClick={() => downloadClientTemplate('csv')}
                   >
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                      <polyline points="7 10 12 15 17 10" />
-                      <line x1="12" y1="15" x2="12" y2="3" />
-                    </svg>
                     <span>.csv Template</span>
                   </button>
                 </div>
@@ -2803,11 +3277,11 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 <div className="client-import-drop-icon">📄</div>
                 <div className="client-import-drop-title">
                   {importFileName
-                    ? `Selected: ${importFileName}`
-                    : 'Click to browse or drag & drop your .csv / .xlsx file here'}
+                    ? `Uploaded: ${importFileName}${importAnalysis?.sheetName ? ` (Sheet: ${importAnalysis.sheetName})` : ''}`
+                    : 'Click to browse or drag & drop your original company .xlsx / .xls / .csv file'}
                 </div>
                 <div className="client-import-drop-sub">
-                  Supports Excel (.xlsx, .xls) and CSV spreadsheets
+                  Auto-detects Client Code, First + Last Name, Company Name (GST), Mobile, Email, Join Date, Address (GST), ADHAAR NO, PAN, GSTIN, Services &amp; Features
                 </div>
               </div>
 
@@ -2817,12 +3291,376 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 </div>
               )}
 
-              {/* Step 3: Preview Summary & Options */}
-              {importRows.length > 0 && (
+              {importResult && (
+                <div className="client-import-result-banner" role="status">
+                  <div className="client-import-result-head">
+                    <strong>{importResult.message}</strong>
+                  </div>
+                  <div className="client-import-stats-strip">
+                    <span className="client-import-pill pill-new">
+                      Imported: <strong>{importResult.importedCount}</strong>
+                    </span>
+                    <span className="client-import-pill pill-manual">
+                      Updated: <strong>{importResult.updatedCount}</strong>
+                    </span>
+                    <span className="client-import-pill pill-dup">
+                      Skipped: <strong>{importResult.skippedCount}</strong>
+                    </span>
+                    <span className="client-import-pill pill-err">
+                      Failed: <strong>{importResult.failedCount}</strong>
+                    </span>
+                  </div>
+                  {importResult.errors.length > 0 && (
+                    <div className="client-import-result-errors">
+                      <strong>Failed Row Details:</strong>
+                      <ul>
+                        {importResult.errors.slice(0, 15).map((errItem, idx) => (
+                          <li key={`${errItem.row}-${idx}`}>
+                            Row #{errItem.row}: {errItem.reason}
+                          </li>
+                        ))}
+                        {importResult.errors.length > 15 && (
+                          <li>…and {importResult.errors.length - 15} more error(s).</li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Step 3: Intelligent Column Mapping Screen */}
+              {importAnalysis && (
                 <>
+                  {/* Explicit Monthly Rental Mapping Chooser (Part 3) */}
+                  <div
+                    className={`client-import-rental-card ${
+                      selectedRentalHeader ? 'is-selected' : 'is-required'
+                    }`}
+                  >
+                    <div className="client-import-rental-header">
+                      <div>
+                        <strong>
+                          Monthly Rental (₹) Source Column <span className="req-star">*</span>
+                        </strong>
+                        <p>
+                          {selectedRentalHeader
+                            ? `Using "${selectedRentalHeader}" for Monthly Rental (₹). Other price columns remain ignored.`
+                            : 'Select which spreadsheet column represents Monthly Rental (₹) before importing (no column is selected automatically).'}
+                        </p>
+                      </div>
+                      {!selectedRentalHeader && (
+                        <span className="import-badge badge-choice">Selection Required</span>
+                      )}
+                    </div>
+
+                    <div className="client-import-rental-options">
+                      {(importAnalysis.rentalCandidates.length > 0
+                        ? importAnalysis.rentalCandidates
+                        : importAnalysis.columnInfos
+                            .filter((c) => !c.isSecurityBlocked)
+                            .map((c) => c.headerKey)
+                      ).map((candidateKey) => {
+                        const info = importAnalysis.columnInfos.find(
+                          (c) => c.headerKey === candidateKey
+                        );
+                        const isActive = selectedRentalHeader === candidateKey;
+                        return (
+                          <button
+                            key={candidateKey}
+                            type="button"
+                            className={`client-import-rental-pill ${isActive ? 'active' : ''}`}
+                            onClick={() => handleSelectMonthlyRentalColumn(candidateKey)}
+                          >
+                            <span className="rental-pill-name">{info?.sourceColumn || candidateKey}</span>
+                            <small>
+                              Sample: {info?.sampleValue ? `₹${info.sampleValue}` : 'Empty'}
+                            </small>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Conditional WhatsApp Rule & Missing Required Summary */}
+                  <div className="client-import-config-row">
+                    <label className="client-import-wa-toggle">
+                      <input
+                        type="checkbox"
+                        checked={autoFillWhatsappFromMobile && !hasSeparateWhatsappMapped}
+                        disabled={hasSeparateWhatsappMapped}
+                        onChange={(e) => setAutoFillWhatsappFromMobile(e.target.checked)}
+                      />
+                      <span>
+                        {hasSeparateWhatsappMapped
+                          ? 'Separate WhatsApp column is mapped — empty WhatsApp cells stay blank for review.'
+                          : 'No separate WhatsApp column in sheet — auto-fill WhatsApp Number from Mobile No (uncheck to leave blank for review).'}
+                      </span>
+                    </label>
+                  </div>
+
+                  {missingRequiredMappings.length > 0 && (
+                    <div className="client-form-error" role="status">
+                      Map required RI-Desk fields:{' '}
+                      {missingRequiredMappings.map((f) => f.label).join(', ')}
+                    </div>
+                  )}
+
+                  {/* Column Mapping Review Table (Part 4) */}
+                  <div className="client-import-section-head">
+                    <h3>Column Mapping Review ({importAnalysis.columnInfos.length} source columns)</h3>
+                    <div className="client-import-stats-strip">
+                      <span className="client-import-pill pill-new">
+                        Mapped:{' '}
+                        <strong>
+                          {
+                            importAnalysis.columnInfos.filter(
+                              (c) =>
+                                !c.isSecurityBlocked &&
+                                Boolean(columnMapping[c.headerKey])
+                            ).length
+                          }
+                        </strong>
+                      </span>
+                      <span className="client-import-pill pill-total">
+                        Unmatched / Ignored:{' '}
+                        <strong>
+                          {
+                            importAnalysis.columnInfos.filter(
+                              (c) =>
+                                !c.isSecurityBlocked && !columnMapping[c.headerKey]
+                            ).length
+                          }
+                        </strong>
+                      </span>
+                      <span className="client-import-pill pill-err">
+                        Security Blocked:{' '}
+                        <strong>
+                          {importAnalysis.columnInfos.filter((c) => c.isSecurityBlocked).length}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="client-import-preview-wrap client-import-mapping-wrap">
+                    <table className="client-import-preview-table">
+                      <thead>
+                        <tr>
+                          <th>Source Excel Column</th>
+                          <th>Sample Source Value</th>
+                          <th>Mapping Status</th>
+                          <th>Matched RI-Desk Field</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {importAnalysis.columnInfos.map((colInfo) => {
+                          const targetKey = columnMapping[colInfo.headerKey] || '';
+                          let badgeClass = 'badge-ignored';
+                          let statusText = 'Unmatched (Ignored)';
+
+                          if (colInfo.isSecurityBlocked) {
+                            badgeClass = 'badge-security';
+                            statusText = 'Ignored (Security)';
+                          } else if (
+                            targetKey === 'name' &&
+                            (mappedTargetCounts.get('name') || 0) > 1
+                          ) {
+                            badgeClass = 'badge-combined';
+                            statusText = 'Combined → Client Name';
+                          } else if (targetKey && targetKey === colInfo.autoMatchedField) {
+                            badgeClass = 'badge-new';
+                            statusText = 'Auto-Matched';
+                          } else if (targetKey) {
+                            badgeClass = 'badge-manual';
+                            statusText = 'Manual Override';
+                          } else if (colInfo.isRentalCandidate) {
+                            badgeClass = 'badge-choice';
+                            statusText = 'Candidate (Needs Choice)';
+                          }
+
+                          return (
+                            <tr
+                              key={colInfo.headerKey}
+                              className={colInfo.isSecurityBlocked ? 'row-security' : ''}
+                            >
+                              <td>
+                                <strong>{colInfo.sourceColumn}</strong>
+                              </td>
+                              <td className="client-import-sample-cell">
+                                {colInfo.sampleValue || <span className="client-no-items">—</span>}
+                              </td>
+                              <td>
+                                <span className={`import-badge ${badgeClass}`}>{statusText}</span>
+                              </td>
+                              <td>
+                                {colInfo.isSecurityBlocked ? (
+                                  <span className="client-security-locked-label">
+                                    Blocked — Credentials are never imported
+                                  </span>
+                                ) : (
+                                  <select
+                                    className="client-import-map-select"
+                                    value={targetKey}
+                                    aria-label={`Map column ${colInfo.sourceColumn}`}
+                                    onChange={(e) =>
+                                      handleColumnMappingChange(colInfo.headerKey, e.target.value)
+                                    }
+                                  >
+                                    <option value="">Ignore column (Do not import)</option>
+                                    {RI_DESK_CLIENT_FIELDS.map((field) => (
+                                      <option key={field.key} value={field.key}>
+                                        {field.label}
+                                        {field.required ? ' *' : ''}
+                                        {field.multiColumn ? ' (Combinable)' : ''}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Missing Required Cell Fallbacks */}
+                  {(importSummary.missingClientCodeCount > 0 ||
+                    importSummary.missingRegDateCount > 0 ||
+                    importSummary.missingCompanyCount > 0 ||
+                    importSummary.missingServicesCount > 0 ||
+                    importSummary.missingFeaturesCount > 0) && (
+                    <div className="client-import-fallback-card">
+                      <div className="client-import-fallback-head">
+                        <strong>Blank Required Spreadsheet Cells Detected</strong>
+                        <span>
+                          Apply optional fallback values for rows whose spreadsheet cells are empty (valid source values stay unchanged).
+                        </span>
+                      </div>
+
+                      <div className="client-import-fallback-controls">
+                        {importSummary.missingClientCodeCount > 0 && (
+                          <label className="client-import-wa-toggle">
+                            <input
+                              type="checkbox"
+                              checked={autoGenerateImportCodes}
+                              onChange={(e) => setAutoGenerateImportCodes(e.target.checked)}
+                            />
+                            <span>
+                              <strong>{importSummary.missingClientCodeCount}</strong> row(s) have a blank Client Code — automatically generate unique sequential Client Codes (next: {nextSuggestedClientCode}). Existing codes are never overwritten.
+                            </span>
+                          </label>
+                        )}
+
+                        {importSummary.missingRegDateCount > 0 && (
+                          <div className="client-import-fallback-row">
+                            <span className="fallback-label">
+                              <strong>{importSummary.missingRegDateCount}</strong> row(s) missing Join / Registration Date:
+                            </span>
+                            <div className="fallback-input-group">
+                              <input
+                                type="date"
+                                value={defaultImportRegDate}
+                                onChange={(e) => setDefaultImportRegDate(e.target.value)}
+                                aria-label="Fallback Registration Date"
+                              />
+                              <button
+                                type="button"
+                                className="client-import-mini-btn"
+                                onClick={() => setDefaultImportRegDate(getTodayDateInput())}
+                              >
+                                Use Today
+                              </button>
+                              {defaultImportRegDate && (
+                                <button
+                                  type="button"
+                                  className="client-import-mini-btn muted"
+                                  onClick={() => setDefaultImportRegDate('')}
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {importSummary.missingCompanyCount > 0 && (
+                          <label className="client-import-wa-toggle">
+                            <input
+                              type="checkbox"
+                              checked={fallbackCompanyFromName}
+                              onChange={(e) => setFallbackCompanyFromName(e.target.checked)}
+                            />
+                            <span>
+                              <strong>{importSummary.missingCompanyCount}</strong> row(s) have a blank Company Name — fill from Display Name or Client Name when blank.
+                            </span>
+                          </label>
+                        )}
+
+                        {importSummary.missingServicesCount > 0 && serviceNames.length > 0 && (
+                          <div className="client-import-fallback-row">
+                            <span className="fallback-label">
+                              <strong>{importSummary.missingServicesCount}</strong> row(s) missing Services — default fallback:
+                            </span>
+                            <div className="fallback-chip-list">
+                              {serviceNames.map((svc) => {
+                                const active = defaultImportServices.includes(svc);
+                                return (
+                                  <button
+                                    key={svc}
+                                    type="button"
+                                    className={`fallback-chip ${active ? 'active' : ''}`}
+                                    onClick={() =>
+                                      setDefaultImportServices((prev) =>
+                                        prev.includes(svc)
+                                          ? prev.filter((item) => item !== svc)
+                                          : [...prev, svc]
+                                      )
+                                    }
+                                  >
+                                    {svc}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {importSummary.missingFeaturesCount > 0 && featureNames.length > 0 && (
+                          <div className="client-import-fallback-row">
+                            <span className="fallback-label">
+                              <strong>{importSummary.missingFeaturesCount}</strong> row(s) missing Features — default fallback:
+                            </span>
+                            <div className="fallback-chip-list">
+                              {featureNames.map((feat) => {
+                                const active = defaultImportFeatures.includes(feat);
+                                return (
+                                  <button
+                                    key={feat}
+                                    type="button"
+                                    className={`fallback-chip ${active ? 'active' : ''}`}
+                                    onClick={() =>
+                                      setDefaultImportFeatures((prev) =>
+                                        prev.includes(feat)
+                                          ? prev.filter((item) => item !== feat)
+                                          : [...prev, feat]
+                                      )
+                                    }
+                                  >
+                                    {feat}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step 4: Duplicate Handling & Row Validation Preview (Part 5) */}
                   <div className="client-import-options-row">
                     <label className="client-import-mode-label">
-                      If Mobile Number already exists:
+                      Duplicate Client Code / Mobile Handling:
                     </label>
                     <div className="client-import-mode-pills">
                       <button
@@ -2832,33 +3670,53 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       >
                         Skip Duplicates
                       </button>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          className={`client-import-mode-btn ${duplicateMode === 'update' ? 'active' : ''}`}
-                          onClick={() => setDuplicateMode('update')}
-                        >
-                          Update Existing
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className={`client-import-mode-btn ${duplicateMode === 'update' ? 'active' : ''}`}
+                        onClick={() => setDuplicateMode('update')}
+                      >
+                        Update Existing Records
+                      </button>
                     </div>
                   </div>
 
                   <div className="client-import-stats-strip">
-                    <span className="client-import-pill pill-total">
-                      Total Rows: <strong>{importSummary.total}</strong>
-                    </span>
-                    <span className="client-import-pill pill-new">
-                      New Clients: <strong>{importSummary.validNewCount}</strong>
-                    </span>
-                    <span className="client-import-pill pill-dup">
-                      Existing / Duplicates: <strong>{importSummary.duplicateCount}</strong>
-                    </span>
-                    {importSummary.invalidCount > 0 && (
-                      <span className="client-import-pill pill-err">
-                        Invalid Rows: <strong>{importSummary.invalidCount}</strong>
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      className={`client-import-pill pill-total pill-filter-btn ${
+                        importPreviewFilter === 'all' ? 'active' : ''
+                      }`}
+                      onClick={() => setImportPreviewFilter('all')}
+                    >
+                      All Rows: <strong>{importSummary.total}</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className={`client-import-pill pill-new pill-filter-btn ${
+                        importPreviewFilter === 'ready' ? 'active' : ''
+                      }`}
+                      onClick={() => setImportPreviewFilter('ready')}
+                    >
+                      Valid New: <strong>{importSummary.validNewCount}</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className={`client-import-pill pill-dup pill-filter-btn ${
+                        importPreviewFilter === 'duplicate' ? 'active' : ''
+                      }`}
+                      onClick={() => setImportPreviewFilter('duplicate')}
+                    >
+                      Duplicates: <strong>{importSummary.duplicateCount}</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className={`client-import-pill pill-err pill-filter-btn ${
+                        importPreviewFilter === 'error' ? 'active' : ''
+                      }`}
+                      onClick={() => setImportPreviewFilter('error')}
+                    >
+                      Invalid / Errors: <strong>{importSummary.invalidCount}</strong>
+                    </button>
                   </div>
 
                   <div className="client-import-preview-wrap">
@@ -2866,35 +3724,55 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       <thead>
                         <tr>
                           <th>Row</th>
-                          <th>Name</th>
-                          <th>Company</th>
+                          <th>Client Code</th>
+                          <th>Company Name</th>
+                          <th>Client Name</th>
                           <th>Mobile</th>
+                          <th>WhatsApp</th>
                           <th>State</th>
                           <th>Rental</th>
-                          <th>Status</th>
+                          <th>Reg. Date</th>
+                          <th>Status / Validation</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {importSummary.annotatedRows.slice(0, 100).map((row) => (
+                        {importSummary.filteredRows.slice(0, 100).map((row) => (
                           <tr key={row._rowNumber} className={`row-${row._status}`}>
                             <td>#{row._rowNumber}</td>
-                            <td>{row.name || '—'}</td>
+                            <td>
+                              {row.clientCode ? (
+                                <>
+                                  {row.clientCode}
+                                  {row._autoGeneratedCode && (
+                                    <span className="client-auto-tag">Auto</span>
+                                  )}
+                                </>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
                             <td>{row.companyName || '—'}</td>
+                            <td>{row.name || '—'}</td>
                             <td>{row.mobileNumber || '—'}</td>
-                            <td>{extractClientState(row.cityState) || '—'}</td>
+                            <td>{row.whatsappNumber || '—'}</td>
+                            <td>{row.state || '—'}</td>
                             <td>{formatCurrency(row.monthlyRental)}</td>
+                            <td>{row.registrationDate || '—'}</td>
                             <td>
                               {row._status === 'new' && (
                                 <span className="import-badge badge-new">Ready (New)</span>
                               )}
                               {row._status === 'duplicate' && (
-                                <span className="import-badge badge-dup">
-                                  {isAdmin && duplicateMode === 'update' ? 'Will Update' : 'Skip (Exists)'}
+                                <span
+                                  className="import-badge badge-dup"
+                                  title={row._statusReason}
+                                >
+                                  {duplicateMode === 'update' ? 'Will Update' : 'Skip'} · {row._statusReason}
                                 </span>
                               )}
                               {row._status === 'error' && (
-                                <span className="import-badge badge-err">
-                                  {row._validationError}
+                                <span className="import-badge badge-err" title={row._statusReason}>
+                                  {row._statusReason}
                                 </span>
                               )}
                             </td>
@@ -2902,9 +3780,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
                         ))}
                       </tbody>
                     </table>
-                    {importSummary.annotatedRows.length > 100 && (
+                    {importSummary.filteredRows.length > 100 && (
                       <div className="client-import-preview-more">
-                        Showing first 100 of {importSummary.annotatedRows.length} rows. All valid rows will be imported.
+                        Showing first 100 of {importSummary.filteredRows.length} matching rows. All valid records will be processed on import.
+                      </div>
+                    )}
+                    {importSummary.filteredRows.length === 0 && (
+                      <div className="client-import-preview-more">
+                        No rows match the selected preview filter.
                       </div>
                     )}
                   </div>
@@ -2919,17 +3802,24 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 onClick={closeImportDialog}
                 disabled={importing}
               >
-                Cancel
+                {importResult ? 'Close' : 'Cancel'}
               </button>
               <button
                 type="button"
                 className="ticket-create-button client-modal-submit-btn"
                 onClick={handleConfirmBulkImport}
-                disabled={importing || importSummary.actionableCount === 0}
+                disabled={
+                  importing ||
+                  !importAnalysis ||
+                  !selectedRentalHeader ||
+                  importSummary.actionableCount === 0
+                }
               >
                 {importing
                   ? 'Importing Clients...'
-                  : `Import ${importSummary.actionableCount} Client${importSummary.actionableCount === 1 ? '' : 's'}`}
+                  : importSummary.invalidCount > 0 && importSummary.actionableCount > 0
+                    ? `Import ${importSummary.actionableCount} Valid Client${importSummary.actionableCount === 1 ? '' : 's'} (${importSummary.invalidCount} Invalid)`
+                    : `Import ${importSummary.actionableCount} Client${importSummary.actionableCount === 1 ? '' : 's'}`}
               </button>
             </div>
           </div>

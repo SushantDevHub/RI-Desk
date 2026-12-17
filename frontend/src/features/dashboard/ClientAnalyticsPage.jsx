@@ -537,6 +537,21 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                           onClick={() => openClientHistory(client)}
                         >
                           {client.name}
+                          {client.clientCode ? (
+                            <span
+                              style={{
+                                marginLeft: 6,
+                                padding: '1px 6px',
+                                borderRadius: 999,
+                                background: '#eef2ff',
+                                color: '#3730a3',
+                                fontSize: '10.5px',
+                                fontWeight: 700,
+                              }}
+                            >
+                              {client.clientCode}
+                            </span>
+                          ) : null}
                         </button>
                         <strong>{client.totalTickets}</strong>
                       </li>
@@ -576,6 +591,21 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                           onClick={() => openClientHistory(client)}
                         >
                           {client.name}
+                          {client.clientCode ? (
+                            <span
+                              style={{
+                                marginLeft: 6,
+                                padding: '1px 6px',
+                                borderRadius: 999,
+                                background: '#eef2ff',
+                                color: '#3730a3',
+                                fontSize: '10.5px',
+                                fontWeight: 700,
+                              }}
+                            >
+                              {client.clientCode}
+                            </span>
+                          ) : null}
                         </button>
                         <strong>{client.totalTickets}</strong>
                       </li>
@@ -709,6 +739,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                   <table className="client-analytics-table">
                     <thead>
                       <tr>
+                        <th scope="col">Client Code</th>
                         <th scope="col">Name</th>
                         <th scope="col">Mobile</th>
                         <th scope="col">Account Status</th>
@@ -729,6 +760,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                               highlightedClientKey === client.clientKey ? 'is-highlighted' : ''
                             }
                           >
+                            <td>{client.clientCode || '—'}</td>
                             <td>
                               <button
                                 type="button"
@@ -783,7 +815,10 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
           >
             <header className="client-analytics-history-header">
               <div>
-                <h2 id="client-analytics-history-title">{selectedClient.name}</h2>
+                <h2 id="client-analytics-history-title">
+                  {selectedClient.name}
+                  {selectedClient.clientCode ? ` (${selectedClient.clientCode})` : ''}
+                </h2>
                 <p>
                   {historyPeriodLabel} · Ticket history
                   {selectedClient.mobile ? ` · ${selectedClient.mobile}` : ''}

@@ -4,6 +4,20 @@ import { fileURLToPath } from 'url';
 import { getPool } from '../config/db.js';
 import { getAllTickets, getAllTicketsSync } from './ticketStore.js';
 import { isSafeStringId } from './inputValidation.js';
+import {
+  normalizeClientCode,
+  normalizeStateValue,
+  redactClientForViewer,
+  stripForbiddenCredentialKeys,
+  validateCreateOrImportClientRow,
+} from '../modules/clients/clientService.js';
+import {
+  CLIENT_CODE_LOCK_NAME,
+  allocateNextClientCode,
+  buildUsedClientCodeSet,
+  extractMaxClientCodeNumber,
+  generateNextClientCode,
+} from '../modules/clients/clientCodeService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
@@ -202,8 +216,10 @@ export function normalizeClientStatus(value) {
 
 function mapClientRow(row) {
   if (!row) return null;
+  const { state, cityState } = normalizeStateValue(row.state, row.cityState);
   return {
     id: String(row.id),
+    clientCode: normalizeClientCode(row.clientCode),
     name: row.name || '',
     companyName: row.companyName || '',
     address: row.address || '',
@@ -211,7 +227,8 @@ function mapClientRow(row) {
     mobileNumber: row.mobileNumber || '',
     email: row.email || '',
     whatsappNumber: row.whatsappNumber || '',
-    cityState: row.cityState || '',
+    state,
+    cityState,
     monthlyRental: Number.isFinite(Number(row.monthlyRental)) ? Number(row.monthlyRental) : 0,
     registrationDate: row.registrationDate || '',
     aadhaarNumber: row.aadhaarNumber || '',
@@ -231,8 +248,10 @@ function mapClientRow(row) {
 
 function buildClientDbParams(c) {
   const now = new Date().toISOString();
+  const { state, cityState } = normalizeStateValue(c.state, c.cityState);
   return [
     String(c.id),
+    normalizeClientCode(c.clientCode),
     String(c.name || ''),
     String(c.companyName || ''),
     c.address ?? '',
@@ -240,7 +259,8 @@ function buildClientDbParams(c) {
     String(c.mobileNumber || ''),
     String(c.email || ''),
     String(c.whatsappNumber || ''),
-    String(c.cityState || ''),
+    state,
+    cityState,
     Number.isFinite(Number(c.monthlyRental)) ? Number(c.monthlyRental) : 0,
     String(c.registrationDate || ''),
     String(c.aadhaarNumber || ''),
@@ -412,10 +432,17 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
   const indexByName = new Map();
   const indexByTicketId = new Map();
 
+  const usedCodes = buildUsedClientCodeSet(mergedClients);
+  const seqState = { nextNum: extractMaxClientCodeNumber(mergedClients) + 1 };
+
   mergedClients.forEach((c, idx) => {
     const m = String(c.id || '').match(/^CLI-(\d+)$/i);
     if (m) {
       nextCliNumber = Math.max(nextCliNumber, Number(m[1]) + 1);
+    }
+    const existingCode = normalizeClientCode(c.clientCode);
+    if (existingCode) {
+      usedCodes.add(existingCode.toLowerCase());
     }
     const cMob = String(c.mobileNumber || '').replace(/\D/g, '');
     if (cMob && !indexByMobile.has(cMob)) {
@@ -499,18 +526,19 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
         existing.createdBy === 'Ticket Sync'
           ? Array.from(new Set([...existingServices, ...servicesFromTickets]))
           : existingServices;
-      const features = (Array.isArray(existing.features)
-        ? existing.features
-        : []
-      ).filter((f) => f !== 'SMS');
+      const features = Array.isArray(existing.features) ? [...existing.features] : [];
+      const { state, cityState } = normalizeStateValue(existing.state, existing.cityState);
 
       mergedClients[existingIndex] = {
         ...existing,
+        clientCode: normalizeClientCode(existing.clientCode),
         name: existing.name || group.name,
         companyName: existing.companyName || group.companyName || group.name,
         mobileNumber: existing.mobileNumber || group.mobileNumber,
         email: existing.email || group.email || '',
-        whatsappNumber: existing.whatsappNumber || existing.mobileNumber || group.mobileNumber,
+        whatsappNumber: existing.whatsappNumber || '',
+        state,
+        cityState,
         services: mergedServices,
         features,
         servicesFeatures: Array.from(new Set([...mergedServices, ...features])),
@@ -528,15 +556,18 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
       const features = [];
       const newClient = {
         id: `CLI-${nextCliNumber++}`,
+        clientCode: allocateNextClientCode(usedCodes, seqState),
         name: group.name || 'Client',
         companyName: group.companyName || group.name || 'Client Company',
         address: '',
         website: '',
         mobileNumber: group.mobileNumber || '',
         email: group.email || '',
-        whatsappNumber: group.mobileNumber || '',
+        whatsappNumber: '',
+        state: '',
         cityState: '',
         monthlyRental: 0,
+        registrationDate: '',
         services: servicesFromTickets,
         features,
         servicesFeatures: [...servicesFromTickets],
@@ -571,12 +602,14 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
   });
 
   mergedClients.forEach((client) => {
-    if (Array.isArray(client.features)) {
-      client.features = client.features.filter((f) => f !== 'SMS');
+    const { state, cityState } = normalizeStateValue(client.state, client.cityState);
+    let code = normalizeClientCode(client.clientCode);
+    if (!code) {
+      code = allocateNextClientCode(usedCodes, seqState);
     }
-    if (Array.isArray(client.servicesFeatures)) {
-      client.servicesFeatures = client.servicesFeatures.filter((f) => f !== 'SMS');
-    }
+    client.clientCode = code;
+    client.state = state;
+    client.cityState = cityState;
   });
 
   syncJsonBackup(mergedClients);
@@ -585,12 +618,13 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
 
 const CLIENT_UPSERT_SQL = `
   INSERT INTO clients
-    (id, name, companyName, address, website, mobileNumber, email, whatsappNumber,
-     cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
+    (id, clientCode, name, companyName, address, website, mobileNumber, email, whatsappNumber,
+     state, cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
      services, features, servicesFeatures, status,
      createdBy, ticketCount, tickets, createdAt, updatedAt)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON DUPLICATE KEY UPDATE
+    clientCode = VALUES(clientCode),
     name = VALUES(name),
     companyName = VALUES(companyName),
     address = VALUES(address),
@@ -598,6 +632,7 @@ const CLIENT_UPSERT_SQL = `
     mobileNumber = VALUES(mobileNumber),
     email = VALUES(email),
     whatsappNumber = VALUES(whatsappNumber),
+    state = VALUES(state),
     cityState = VALUES(cityState),
     monthlyRental = VALUES(monthlyRental),
     registrationDate = VALUES(registrationDate),
@@ -659,15 +694,15 @@ export async function saveAllClients(items) {
   syncJsonBackup(items);
 }
 
-export async function findClientById(id) {
-  if (!isSafeStringId(id)) return null;
-  const cleanId = id.trim();
+export async function findClientByCode(code) {
+  const cleanCode = normalizeClientCode(code);
+  if (!cleanCode) return null;
 
   const pool = getPool();
   if (pool) {
     const [rows] = await pool.execute(
-      'SELECT * FROM clients WHERE LOWER(id) = LOWER(?) LIMIT 1',
-      [cleanId]
+      'SELECT * FROM clients WHERE LOWER(TRIM(clientCode)) = LOWER(?) LIMIT 1',
+      [cleanCode]
     );
     if (rows.length > 0) {
       return mapClientRow(rows[0]);
@@ -675,53 +710,141 @@ export async function findClientById(id) {
   }
 
   const items = await getAllClients();
-  return items.find((item) => String(item.id).toLowerCase() === cleanId.toLowerCase()) || null;
+  return (
+    items.find(
+      (item) => normalizeClientCode(item.clientCode).toLowerCase() === cleanCode.toLowerCase()
+    ) || null
+  );
+}
+
+export async function findClientById(idOrCode) {
+  if (!isSafeStringId(idOrCode) && !normalizeClientCode(idOrCode)) return null;
+  const cleanKey = String(idOrCode || '').trim();
+  if (!cleanKey) return null;
+
+  const pool = getPool();
+  if (pool) {
+    const [rows] = await pool.execute(
+      `SELECT * FROM clients
+       WHERE LOWER(id) = LOWER(?) OR LOWER(TRIM(clientCode)) = LOWER(?)
+       ORDER BY CASE WHEN LOWER(id) = LOWER(?) THEN 0 ELSE 1 END
+       LIMIT 1`,
+      [cleanKey, cleanKey, cleanKey]
+    );
+    if (rows.length > 0) {
+      return mapClientRow(rows[0]);
+    }
+  }
+
+  const items = await getAllClients();
+  return (
+    items.find((item) => String(item.id).toLowerCase() === cleanKey.toLowerCase()) ||
+    items.find(
+      (item) => normalizeClientCode(item.clientCode).toLowerCase() === cleanKey.toLowerCase()
+    ) ||
+    null
+  );
 }
 
 const CLIENT_INSERT_SQL = `
   INSERT INTO clients
-    (id, name, companyName, address, website, mobileNumber, email, whatsappNumber,
-     cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
+    (id, clientCode, name, companyName, address, website, mobileNumber, email, whatsappNumber,
+     state, cityState, monthlyRental, registrationDate, aadhaarNumber, panNumber, gstNumber,
      services, features, servicesFeatures, status,
      createdBy, ticketCount, tickets, createdAt, updatedAt)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
-export async function addClient(item) {
+export async function addClient(item, { autoGenerateCode = false } = {}) {
   const pool = getPool();
   await clearDeletedClientSyncKeys(item, pool);
 
+  const explicitCode = normalizeClientCode(item?.clientCode);
+  const shouldAutoGenerateCode = Boolean(autoGenerateCode || !explicitCode);
+
   if (pool) {
-    let candidate = { ...item };
-    for (let attempt = 0; attempt < 5; attempt++) {
-      try {
-        await pool.execute(CLIENT_INSERT_SQL, buildClientDbParams(candidate));
-        break;
-      } catch (err) {
-        if (err?.code !== 'ER_DUP_ENTRY' || attempt === 4) {
-          throw err;
+    const conn = await pool.getConnection();
+    let candidate = {
+      ...item,
+      clientCode: explicitCode,
+    };
+
+    try {
+      await conn.query('SELECT GET_LOCK(?, 10)', [CLIENT_CODE_LOCK_NAME]);
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const [existingRows] = await conn.query('SELECT id, clientCode FROM clients');
+        if (!candidate.id || attempt > 0) {
+          const nextNum =
+            existingRows.reduce((max, row) => {
+              const m = String(row.id || '').match(/^CLI-(\d+)$/i);
+              return m ? Math.max(max, Number(m[1])) : max;
+            }, 1000) + 1;
+          candidate.id = candidate.id && attempt === 0 ? candidate.id : `CLI-${nextNum}`;
         }
-        const [idRows] = await pool.query('SELECT id FROM clients');
-        const nextNum =
-          idRows.reduce((max, row) => {
-            const m = String(row.id || '').match(/^CLI-(\d+)$/i);
-            return m ? Math.max(max, Number(m[1])) : max;
-          }, 1000) + 1;
-        candidate = { ...candidate, id: `CLI-${nextNum}` };
+
+        if (shouldAutoGenerateCode) {
+          candidate.clientCode = generateNextClientCode(existingRows);
+        }
+
+        try {
+          await conn.execute(CLIENT_INSERT_SQL, buildClientDbParams(candidate));
+          break;
+        } catch (err) {
+          if (err?.code !== 'ER_DUP_ENTRY') {
+            throw err;
+          }
+          const dupMsg = String(err.message || '').toLowerCase();
+          const isCodeDup = dupMsg.includes('unique_client_code') || dupMsg.includes('clientcode');
+          if (isCodeDup && !shouldAutoGenerateCode) {
+            const conflictErr = new Error(
+              `Client Code "${candidate.clientCode}" is already assigned to another client.`
+            );
+            conflictErr.statusCode = 409;
+            conflictErr.code = 'DUPLICATE_CLIENT_CODE';
+            throw conflictErr;
+          }
+          if (attempt === 9) {
+            throw err;
+          }
+          if (!isCodeDup || dupMsg.includes('primary')) {
+            candidate.id = '';
+          }
+        }
       }
+    } finally {
+      await conn.query('SELECT RELEASE_LOCK(?)', [CLIENT_CODE_LOCK_NAME]).catch(() => {});
+      conn.release();
     }
+
     const created = await findClientById(candidate.id);
     await refreshClientsBackup(pool);
     return created || candidate;
   }
 
   const items = await getAllClients();
-  items.unshift(item);
+  let finalCode = explicitCode;
+  if (shouldAutoGenerateCode) {
+    finalCode = generateNextClientCode(items);
+  } else if (
+    items.some((c) => normalizeClientCode(c.clientCode).toLowerCase() === finalCode.toLowerCase())
+  ) {
+    const conflictErr = new Error(
+      `Client Code "${finalCode}" is already assigned to another client.`
+    );
+    conflictErr.statusCode = 409;
+    conflictErr.code = 'DUPLICATE_CLIENT_CODE';
+    throw conflictErr;
+  }
+
+  const saved = { ...item, clientCode: finalCode };
+  items.unshift(saved);
   syncJsonBackup(items);
-  return item;
+  return saved;
 }
 
 const CLIENT_UPDATABLE_COLUMNS = new Set([
+  'clientCode',
   'name',
   'companyName',
   'address',
@@ -729,6 +852,7 @@ const CLIENT_UPDATABLE_COLUMNS = new Set([
   'mobileNumber',
   'email',
   'whatsappNumber',
+  'state',
   'cityState',
   'monthlyRental',
   'registrationDate',
@@ -746,13 +870,26 @@ const CLIENT_UPDATABLE_COLUMNS = new Set([
 ]);
 
 export async function updateClient(id, updates) {
-  if (!isSafeStringId(id)) return null;
-  const cleanId = id.trim();
+  if (!isSafeStringId(id) && !normalizeClientCode(id)) return null;
+  const cleanKey = String(id || '').trim();
+  const resolvedExisting = await findClientById(cleanKey);
+  if (!resolvedExisting) return null;
+  const cleanId = resolvedExisting.id;
 
   const stampedUpdates = {
     ...updates,
     updatedAt: new Date().toISOString(),
   };
+
+  if (stampedUpdates.clientCode !== undefined) {
+    const cleanCode = normalizeClientCode(stampedUpdates.clientCode);
+    if (!cleanCode) {
+      const err = new Error('Client Code is required and cannot be empty.');
+      err.statusCode = 400;
+      throw err;
+    }
+    stampedUpdates.clientCode = cleanCode;
+  }
 
   const pool = getPool();
   if (pool) {
@@ -760,7 +897,7 @@ export async function updateClient(id, updates) {
       ([key]) => CLIENT_UPDATABLE_COLUMNS.has(key) && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)
     );
     if (entries.length === 0) {
-      return await findClientById(cleanId);
+      return resolvedExisting;
     }
 
     const setClauses = entries.map(([key]) => `\`${key}\` = ?`).join(', ');
@@ -781,29 +918,39 @@ export async function updateClient(id, updates) {
     });
     values.push(cleanId);
 
-    const [result] = await pool.execute(
-      `UPDATE clients SET ${setClauses} WHERE LOWER(id) = LOWER(?)`,
-      values
-    );
+    try {
+      const [result] = await pool.execute(
+        `UPDATE clients SET ${setClauses} WHERE LOWER(id) = LOWER(?)`,
+        values
+      );
 
-    if (result.affectedRows === 0) {
-      // Ticket-synced clients may exist in JSON/tickets before being persisted to MySQL
-      const existing = await findClientById(cleanId);
-      if (!existing) {
-        return null;
+      if (result.affectedRows === 0) {
+        const mergedClient = {
+          ...resolvedExisting,
+          ...stampedUpdates,
+          id: resolvedExisting.id,
+          clientCode: stampedUpdates.clientCode || resolvedExisting.clientCode || '',
+          createdBy:
+            resolvedExisting.createdBy === 'Ticket Sync'
+              ? 'Admin User'
+              : resolvedExisting.createdBy || 'Admin User',
+          status: normalizeClientStatus(
+            stampedUpdates.status !== undefined ? stampedUpdates.status : resolvedExisting.status
+          ),
+          updatedAt: stampedUpdates.updatedAt,
+        };
+        await pool.execute(CLIENT_UPSERT_SQL, buildClientDbParams(mergedClient));
       }
-      const mergedClient = {
-        ...existing,
-        ...stampedUpdates,
-        id: existing.id,
-        createdBy:
-          existing.createdBy === 'Ticket Sync' ? 'Admin User' : existing.createdBy || 'Admin User',
-        status: normalizeClientStatus(
-          stampedUpdates.status !== undefined ? stampedUpdates.status : existing.status
-        ),
-        updatedAt: stampedUpdates.updatedAt,
-      };
-      await pool.execute(CLIENT_UPSERT_SQL, buildClientDbParams(mergedClient));
+    } catch (err) {
+      if (err?.code === 'ER_DUP_ENTRY') {
+        const conflictErr = new Error(
+          `Client Code "${stampedUpdates.clientCode || ''}" is already assigned to another client.`
+        );
+        conflictErr.statusCode = 409;
+        conflictErr.code = 'DUPLICATE_CLIENT_CODE';
+        throw conflictErr;
+      }
+      throw err;
     }
 
     const updated = await findClientById(cleanId);
@@ -816,6 +963,22 @@ export async function updateClient(id, updates) {
     (item) => String(item.id).toLowerCase() === cleanId.toLowerCase()
   );
   if (index === -1) return null;
+
+  if (stampedUpdates.clientCode) {
+    const dup = items.find(
+      (item, idx) =>
+        idx !== index &&
+        normalizeClientCode(item.clientCode).toLowerCase() === stampedUpdates.clientCode.toLowerCase()
+    );
+    if (dup) {
+      const conflictErr = new Error(
+        `Client Code "${stampedUpdates.clientCode}" is already assigned to another client.`
+      );
+      conflictErr.statusCode = 409;
+      conflictErr.code = 'DUPLICATE_CLIENT_CODE';
+      throw conflictErr;
+    }
+  }
 
   const currentItem = items[index];
   items[index] = {
@@ -864,101 +1027,154 @@ export async function deleteClient(id) {
  */
 export async function bulkUpsertClients(
   rawRows = [],
-  { duplicateMode = 'skip', createdBy = 'Bulk Import' } = {}
+  {
+    duplicateMode = 'skip',
+    autoGenerateMissingCodes = false,
+    createdBy = 'Bulk Import',
+    existingClientsOverride = null,
+    dbPool = undefined,
+  } = {}
 ) {
-  const existingClients = await getAllClients();
+  const existingClients = Array.isArray(existingClientsOverride)
+    ? existingClientsOverride
+    : await getAllClients();
   const byMobile = new Map();
+  const byClientCode = new Map();
+  const usedCodes = buildUsedClientCodeSet(existingClients);
+  const seqState = { nextNum: extractMaxClientCodeNumber(existingClients) + 1 };
   let nextNumber = 1001;
+
+  const registerClientIndex = (client) => {
+    const normMob = String(client.mobileNumber || '').replace(/\D/g, '');
+    if (normMob) {
+      byMobile.set(normMob, client);
+      if (normMob.length === 12 && normMob.startsWith('91')) {
+        byMobile.set(normMob.slice(2), client);
+      }
+    }
+    const normCode = normalizeClientCode(client.clientCode).toLowerCase();
+    if (normCode) {
+      byClientCode.set(normCode, client);
+      usedCodes.add(normCode);
+    }
+  };
 
   existingClients.forEach((client) => {
     const match = String(client.id || '').match(/^CLI-(\d+)$/i);
     if (match) {
       nextNumber = Math.max(nextNumber, Number(match[1]) + 1);
     }
-    const normMob = String(client.mobileNumber || '').replace(/\D/g, '');
-    if (normMob) {
-      byMobile.set(normMob, client);
-    }
+    registerClientIndex(client);
   });
 
   const toInsert = [];
   const toUpdate = [];
   const errors = [];
+  const skippedRows = [];
   let skippedCount = 0;
+  let generatedCodeCount = 0;
   const now = new Date().toISOString();
 
-  rawRows.forEach((raw, idx) => {
-    const rowNumber = raw._rowNumber || idx + 2;
-    const trimmedName = String(raw.name || '').trim();
-    const trimmedCompany = String(raw.companyName || '').trim();
-    const rawMobile = String(raw.mobileNumber || '').trim();
-    const digitsMobile = rawMobile.replace(/\D/g, '');
+  rawRows.forEach((rawInput, idx) => {
+    const rowNumber = Number(rawInput?._rowNumber) || idx + 2;
+    const raw = stripForbiddenCredentialKeys(rawInput);
 
-    if (!trimmedName) {
-      errors.push({ row: rowNumber, reason: 'Contact person name is required.' });
-      return;
-    }
-    if (!trimmedCompany) {
-      errors.push({ row: rowNumber, reason: 'Company name is required.' });
-      return;
-    }
-    if (!digitsMobile || digitsMobile.length < 7) {
-      errors.push({ row: rowNumber, reason: 'Valid mobile number is required.' });
-      return;
-    }
+    const parsedServices = Array.isArray(raw.services)
+      ? raw.services
+      : cleanStringArray(raw.services);
+    const parsedFeatures = Array.isArray(raw.features)
+      ? raw.features
+      : cleanStringArray(raw.features);
 
-    const cleanedServices = cleanStringArray(raw.services);
-    const cleanedFeatures = cleanStringArray(raw.features).filter((f) => f !== 'SMS');
-    const mergedServicesFeatures = Array.from(
-      new Set([
-        ...cleanedServices,
-        ...cleanedFeatures,
-        ...cleanStringArray(raw.servicesFeatures).filter((f) => f !== 'SMS'),
-      ])
+    const validation = validateCreateOrImportClientRow(
+      {
+        ...raw,
+        services: parsedServices,
+        features: parsedFeatures,
+      },
+      { flexibleDate: true, requireClientCode: false }
     );
 
-    const parsedRental = Number(String(raw.monthlyRental ?? 0).replace(/[^0-9.-]/g, ''));
-    const monthlyRental = Number.isFinite(parsedRental) && parsedRental >= 0 ? parsedRental : 0;
-    const status = normalizeClientStatus(raw.status);
-    const rawWa = String(raw.whatsappNumber || '').trim();
-    if (rawWa && !/^\d{10}$/.test(rawWa)) {
-      errors.push({ row: rowNumber, reason: 'WhatsApp number must contain exactly 10 digits.' });
+    if (!validation.valid) {
+      errors.push({
+        row: rowNumber,
+        clientCode: normalizeClientCode(raw.clientCode),
+        reason: validation.error,
+        reasons: validation.errors,
+      });
       return;
     }
-    const whatsapp = rawWa || (/^\d{10}$/.test(digitsMobile) ? digitsMobile : '');
 
-    const existing = byMobile.get(digitsMobile);
+    const clean = validation.normalized;
+    const mergedServicesFeatures = Array.from(
+      new Set([
+        ...clean.services,
+        ...clean.features,
+        ...cleanStringArray(raw.servicesFeatures),
+      ])
+    );
+    const status = normalizeClientStatus(clean.status);
+    const codeKey = clean.clientCode ? clean.clientCode.toLowerCase() : '';
+    const canonicalMob =
+      clean.mobileDigits.length === 12 && clean.mobileDigits.startsWith('91')
+        ? clean.mobileDigits.slice(2)
+        : clean.mobileDigits;
+
+    const existingByCode = codeKey ? byClientCode.get(codeKey) : null;
+    const existingByMob = byMobile.get(clean.mobileDigits) || byMobile.get(canonicalMob) || null;
+
+    if (existingByCode && existingByMob && existingByCode.id !== existingByMob.id) {
+      errors.push({
+        row: rowNumber,
+        clientCode: clean.clientCode,
+        reason: `Conflict: Client Code "${clean.clientCode}" and Mobile "${clean.mobileNumber}" match different existing clients.`,
+      });
+      return;
+    }
+
+    const existing = existingByCode || existingByMob;
     if (existing) {
       if (duplicateMode === 'update') {
+        const existingCodeNorm = normalizeClientCode(existing.clientCode);
+        if (
+          !existingByCode &&
+          existingByMob &&
+          clean.clientCode &&
+          existingCodeNorm &&
+          clean.clientCode.toLowerCase() !== existingCodeNorm.toLowerCase()
+        ) {
+          errors.push({
+            row: rowNumber,
+            clientCode: clean.clientCode,
+            reason: `Conflict: Mobile matches existing Client Code "${existingCodeNorm}"; cannot overwrite with "${clean.clientCode}".`,
+          });
+          return;
+        }
+        const resolvedExistingCode =
+          existingCodeNorm || clean.clientCode || allocateNextClientCode(usedCodes, seqState);
+        const { state, cityState } = normalizeStateValue(
+          clean.state || existing.state,
+          clean.cityState || existing.cityState
+        );
         const updatedRecord = {
           ...existing,
-          name: trimmedName,
-          companyName: trimmedCompany,
-          address: raw.address !== undefined ? String(raw.address).trim() : existing.address || '',
-          website: raw.website !== undefined ? String(raw.website).trim() : existing.website || '',
-          mobileNumber: digitsMobile,
-          email: raw.email !== undefined ? String(raw.email).trim() : existing.email || '',
-          whatsappNumber: whatsapp,
-          cityState: raw.cityState !== undefined ? String(raw.cityState).trim() : existing.cityState || '',
-          monthlyRental: raw.monthlyRental !== undefined && raw.monthlyRental !== '' ? monthlyRental : existing.monthlyRental || 0,
-          registrationDate:
-            raw.registrationDate !== undefined
-              ? String(raw.registrationDate).trim()
-              : existing.registrationDate || '',
-          aadhaarNumber:
-            raw.aadhaarNumber !== undefined
-              ? String(raw.aadhaarNumber).replace(/\D/g, '')
-              : existing.aadhaarNumber || '',
-          panNumber:
-            raw.panNumber !== undefined
-              ? String(raw.panNumber).trim().toUpperCase()
-              : existing.panNumber || '',
-          gstNumber:
-            raw.gstNumber !== undefined
-              ? String(raw.gstNumber).trim().toUpperCase()
-              : existing.gstNumber || '',
-          services: cleanedServices.length > 0 ? cleanedServices : existing.services || [],
-          features: cleanedFeatures.length > 0 ? cleanedFeatures : existing.features || [],
+          clientCode: resolvedExistingCode,
+          name: clean.name,
+          companyName: clean.companyName,
+          address: clean.address || existing.address || '',
+          website: clean.website || existing.website || '',
+          mobileNumber: clean.mobileNumber,
+          email: clean.email || existing.email || '',
+          whatsappNumber: clean.whatsappNumber || existing.whatsappNumber || '',
+          state,
+          cityState,
+          monthlyRental: clean.monthlyRental,
+          registrationDate: clean.registrationDate || existing.registrationDate || '',
+          aadhaarNumber: clean.aadhaarNumber || existing.aadhaarNumber || '',
+          panNumber: clean.panNumber || existing.panNumber || '',
+          gstNumber: clean.gstNumber || existing.gstNumber || '',
+          services: clean.services.length > 0 ? clean.services : existing.services || [],
+          features: clean.features.length > 0 ? clean.features : existing.features || [],
           servicesFeatures:
             mergedServicesFeatures.length > 0
               ? mergedServicesFeatures
@@ -966,31 +1182,67 @@ export async function bulkUpsertClients(
           status,
           updatedAt: now,
         };
-        toUpdate.push(updatedRecord);
-        byMobile.set(digitsMobile, updatedRecord);
+        const existingIdx = toUpdate.findIndex((item) => item.id === existing.id);
+        if (existingIdx !== -1) {
+          toUpdate[existingIdx] = updatedRecord;
+        } else {
+          const insertIdx = toInsert.findIndex((item) => item.id === existing.id);
+          if (insertIdx !== -1) {
+            toInsert[insertIdx] = updatedRecord;
+          } else {
+            toUpdate.push(updatedRecord);
+          }
+        }
+        registerClientIndex(updatedRecord);
       } else {
         skippedCount++;
+        skippedRows.push({
+          row: rowNumber,
+          clientCode: clean.clientCode,
+          reason: existingByCode
+            ? `Skipped duplicate Client Code (${clean.clientCode})`
+            : `Skipped duplicate Mobile Number (${clean.mobileNumber})`,
+        });
       }
       return;
     }
 
+    let finalCode = clean.clientCode;
+    let isGenerated = false;
+    if (!finalCode) {
+      if (!autoGenerateMissingCodes) {
+        errors.push({
+          row: rowNumber,
+          clientCode: '',
+          reason: 'Client Code is required (enable auto-generation for blank Client Codes).',
+        });
+        return;
+      }
+      finalCode = allocateNextClientCode(usedCodes, seqState);
+      isGenerated = true;
+      generatedCodeCount++;
+    }
+
     const newClient = {
       id: `CLI-${nextNumber++}`,
-      name: trimmedName,
-      companyName: trimmedCompany,
-      address: String(raw.address || '').trim(),
-      website: String(raw.website || '').trim(),
-      mobileNumber: digitsMobile,
-      email: String(raw.email || '').trim(),
-      whatsappNumber: whatsapp,
-      cityState: String(raw.cityState || '').trim(),
-      monthlyRental,
-      registrationDate: String(raw.registrationDate || '').trim(),
-      aadhaarNumber: String(raw.aadhaarNumber || '').replace(/\D/g, ''),
-      panNumber: String(raw.panNumber || '').trim().toUpperCase(),
-      gstNumber: String(raw.gstNumber || '').trim().toUpperCase(),
-      services: cleanedServices,
-      features: cleanedFeatures,
+      _autoGeneratedCode: isGenerated,
+      clientCode: finalCode,
+      name: clean.name,
+      companyName: clean.companyName,
+      address: clean.address,
+      website: clean.website,
+      mobileNumber: clean.mobileNumber,
+      email: clean.email,
+      whatsappNumber: clean.whatsappNumber,
+      state: clean.state,
+      cityState: clean.cityState,
+      monthlyRental: clean.monthlyRental,
+      registrationDate: clean.registrationDate,
+      aadhaarNumber: clean.aadhaarNumber,
+      panNumber: clean.panNumber,
+      gstNumber: clean.gstNumber,
+      services: clean.services,
+      features: clean.features,
       servicesFeatures: mergedServicesFeatures,
       status,
       createdAt: now,
@@ -1001,42 +1253,95 @@ export async function bulkUpsertClients(
     };
 
     toInsert.push(newClient);
-    byMobile.set(digitsMobile, newClient);
+    registerClientIndex(newClient);
   });
 
-  const pool = getPool();
-  for (const doc of [...toInsert, ...toUpdate]) {
-    await clearDeletedClientSyncKeys(doc, pool);
-  }
-  if (pool) {
+  const pool = dbPool !== undefined ? dbPool : getPool();
+  const pendingWrites = [...toInsert, ...toUpdate];
+  if (pool && pendingWrites.length > 0) {
     const conn = await pool.getConnection();
+    let heldLock = false;
     try {
+      if (typeof conn.query === 'function') {
+        await conn.query('SELECT GET_LOCK(?, 10)', [CLIENT_CODE_LOCK_NAME]);
+        heldLock = true;
+        // Re-sync generated IDs and codes with latest DB rows under advisory lock
+        const [liveRows] = await conn.query('SELECT id, clientCode FROM clients');
+        const liveUsedCodes = buildUsedClientCodeSet(liveRows);
+        const liveSeq = { nextNum: extractMaxClientCodeNumber(liveRows) + 1 };
+        let liveNextCli = liveRows.reduce((max, r) => {
+          const m = String(r.id || '').match(/^CLI-(\d+)$/i);
+          return m ? Math.max(max, Number(m[1])) : max;
+        }, 1000) + 1;
+
+        for (const doc of toInsert) {
+          if (liveRows.some((r) => String(r.id).toLowerCase() === String(doc.id).toLowerCase())) {
+            doc.id = `CLI-${liveNextCli++}`;
+          }
+          if (doc._autoGeneratedCode) {
+            if (liveUsedCodes.has(String(doc.clientCode).toLowerCase())) {
+              doc.clientCode = allocateNextClientCode(liveUsedCodes, liveSeq);
+            } else {
+              liveUsedCodes.add(String(doc.clientCode).toLowerCase());
+            }
+          }
+        }
+      }
+
       await conn.beginTransaction();
-      for (const doc of [...toInsert, ...toUpdate]) {
+      for (const doc of pendingWrites) {
         await conn.execute(CLIENT_UPSERT_SQL, buildClientDbParams(doc));
       }
       await conn.commit();
     } catch (txErr) {
       await conn.rollback();
+      if (txErr?.code === 'ER_DUP_ENTRY') {
+        const conflictErr = new Error(
+          'Bulk import aborted because a duplicate Client Code already exists in the database.'
+        );
+        conflictErr.statusCode = 409;
+        conflictErr.code = 'DUPLICATE_CLIENT_CODE';
+        throw conflictErr;
+      }
       throw txErr;
     } finally {
+      if (heldLock && typeof conn.query === 'function') {
+        await conn.query('SELECT RELEASE_LOCK(?)', [CLIENT_CODE_LOCK_NAME]).catch(() => {});
+      }
       conn.release();
     }
-    await refreshClientsBackup(pool);
-  } else {
-    const updateMap = new Map(toUpdate.map((u) => [u.id, u]));
-    const updatedList = existingClients.map((c) => updateMap.get(c.id) || c);
-    const finalClients = [...toInsert.reverse(), ...updatedList];
-    syncJsonBackup(finalClients);
+    if (!Array.isArray(existingClientsOverride)) {
+      for (const doc of pendingWrites) {
+        await clearDeletedClientSyncKeys(doc, pool);
+      }
+      await refreshClientsBackup(pool);
+    }
+  } else if (!pool && pendingWrites.length > 0) {
+    if (!Array.isArray(existingClientsOverride)) {
+      for (const doc of pendingWrites) {
+        await clearDeletedClientSyncKeys(doc, null);
+      }
+      const updateMap = new Map(toUpdate.map((u) => [u.id, u]));
+      const updatedList = existingClients.map((c) => updateMap.get(c.id) || c);
+      const finalClients = [...toInsert.reverse(), ...updatedList];
+      syncJsonBackup(finalClients);
+    }
   }
 
   return {
     importedCount: toInsert.length,
     updatedCount: toUpdate.length,
     skippedCount,
+    generatedCodeCount,
+    failedCount: errors.length,
     errorCount: errors.length,
     errors,
-    importedClients: toInsert,
-    updatedClients: toUpdate,
+    skippedRows,
+    importedClients: toInsert.map(({ _autoGeneratedCode, ...client }) =>
+      redactClientForViewer(client, { isAdmin: true, includeRawKyc: false })
+    ),
+    updatedClients: toUpdate.map((client) =>
+      redactClientForViewer(client, { isAdmin: true, includeRawKyc: false })
+    ),
   };
 }

@@ -14,7 +14,7 @@ import {
   saveAllTickets,
 } from '../../utils/ticketStore.js';
 import { getStatusesByEntity } from '../../utils/statusStore.js';
-import { addTicketComment } from '../../utils/ticketTrackingStore.js';
+import { addTicketComment } from '../../utils/ticketCommentsStore.js';
 import { getPool } from '../../config/db.js';
 import { clearTicketInactivityAlertHistory } from './inactivityMonitorService.js';
 
