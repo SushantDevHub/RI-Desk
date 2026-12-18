@@ -1,7 +1,6 @@
 import './config/env.js';
 import http from 'http';
 import express from 'express';
-import cors from 'cors';
 import {
   connectDB,
   isDatabaseConnected,
@@ -27,9 +26,10 @@ import notificationSettingsRoutes from './routes/notificationSettings.js';
 import raiseTicketRoutes from './modules/tickets/ticketRoutes.js';
 import supportRoutes from './modules/support/supportRoutes.js';
 import {
-  getAllowedOriginList,
   isOriginAllowed,
+  normalizeOriginUrl,
 } from './utils/publicAppUrl.js';
+import { createCorsPolicy } from './utils/corsPolicy.js';
 import {
   initSocketServer,
   closeSocketServer,
@@ -61,24 +61,22 @@ app.use((req, res, next) => {
 const rawCorsConfig = String(process.env.ALLOWED_ORIGINS || '');
 if (rawCorsConfig.includes('*')) {
   console.warn(
-    '\x1b[33m[Security Warning]\x1b[0m Wildcard "*" in ALLOWED_ORIGINS is ignored when credentials are enabled. Specify explicit origins.'
+    '\x1b[33m[Security Warning]\x1b[0m Wildcard "*" in ALLOWED_ORIGINS is ignored. Specify explicit origins.'
   );
 }
-const allowedOrigins = getAllowedOriginList(process.env.ALLOWED_ORIGINS);
+const { allowedOrigins, middleware: corsMiddleware } = createCorsPolicy(rawCorsConfig);
 
-app.use(
-  cors({
-    origin(origin, callback) {
-      if (isOriginAllowed(origin, allowedOrigins)) {
-        return callback(null, true);
-      }
-      const corsErr = new Error('Origin not allowed by CORS');
-      corsErr.status = 403;
-      return callback(corsErr);
-    },
-    credentials: true,
-  })
-);
+app.use((req, res, next) => {
+  const origin = req.get('Origin');
+  if (origin && !isOriginAllowed(origin, allowedOrigins)) {
+    console.warn(
+      `[CORS] Rejected ${req.method} ${req.path} from ${normalizeOriginUrl(origin) || 'invalid origin'}`
+    );
+  }
+  next();
+});
+
+app.use(corsMiddleware);
 
 // Scoped JSON payload limits (8mb for ticket screenshots, 5mb for bulk imports, 256kb default)
 const largeTicketJson = express.json({ limit: '8mb' });
@@ -129,6 +127,7 @@ app.get('/', (req, res) => {
 
 // Unknown API routes -> JSON 404
 app.use('/api', (req, res) => {
+  console.warn(`[API 404] ${req.method} ${req.path}`);
   return res.status(404).json({ error: 'API endpoint not found.' });
 });
 
