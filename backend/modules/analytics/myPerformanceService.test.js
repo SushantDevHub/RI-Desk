@@ -106,6 +106,18 @@ test('weekly performance uses ISO week boundaries for assigned and resolved tick
   assert.equal(report.summary.open, 1);
   assert.equal(report.summary.resolved, 1);
   assert.equal(report.summary.resolvedByMe, 2);
+  assert.deepEqual(
+    report.weeklyResolutionTrend.map(({ day, totalTickets }) => [day, totalTickets]),
+    [
+      ['Mon', 0],
+      ['Tue', 0],
+      ['Wed', 0],
+      ['Thu', 0],
+      ['Fri', 0],
+      ['Sat', 0],
+      ['Sun', 1],
+    ]
+  );
 });
 
 test('monthly trend includes resolved assigned tickets even when another employee resolved them', () => {

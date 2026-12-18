@@ -1,5 +1,6 @@
 const PRIORITIES = ['high', 'medium', 'low'];
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function toTimestampMs(value) {
   if (!value) return Number.NaN;
@@ -64,6 +65,19 @@ export function buildMyPerformanceReport(
     totalTickets: 0,
     monthIndex: index + 1,
   }));
+  const weeklyCounts = WEEKDAY_LABELS.map((day) => ({
+    day,
+    totalTickets: 0,
+  }));
+
+  if (range.period === 'weekly') {
+    for (const ticket of resolvedAssignedTickets) {
+      const resolvedAt = new Date(toTimestampMs(ticket.resolvedAt));
+      if (Number.isNaN(resolvedAt.getTime())) continue;
+      const dayIndex = (resolvedAt.getUTCDay() + 6) % 7;
+      weeklyCounts[dayIndex].totalTickets += 1;
+    }
+  }
 
   for (const ticket of trendRows) {
     if (
@@ -112,6 +126,7 @@ export function buildMyPerformanceReport(
       slaEligible: durations.length,
     },
     priorityDistribution,
+    weeklyResolutionTrend: range.period === 'weekly' ? weeklyCounts : [],
     dailyResolutionTrend: dailyCounts,
     monthlyResolutionTrend: monthlyCounts,
     recentActivity: [...ticketRows]

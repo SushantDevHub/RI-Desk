@@ -17,6 +17,9 @@ import {
 } from 'recharts';
 import { API_BASE } from '../../config/api.js';
 import { getToken } from '../auth/authApi.js';
+import TablePagination from '../../components/TablePagination.jsx';
+import { getPaginationSlice } from '../../components/paginationUtils.js';
+import { openInputCalendarPicker } from '../../utils/formNavigation.js';
 import '../../styles/ClientAnalyticsPage.css';
 
 const CHART_COLORS = [
@@ -32,6 +35,7 @@ const CHART_COLORS = [
   '#e11d48',
 ];
 const HISTORY_PAGE_SIZE = 50;
+const ANALYTICS_TABLE_PAGE_SIZE = 10;
 
 function formatDate(value) {
   if (!value) return '—';
@@ -165,12 +169,17 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
   const [historySummary, setHistorySummary] = useState(null);
   const [historyPeriodMeta, setHistoryPeriodMeta] = useState(null);
   const [historyPage, setHistoryPage] = useState(1);
-  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyTotalPages, setHistoryTotalPages] = useState(1);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
+  const [employeesPage, setEmployeesPage] = useState(1);
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  useEffect(() => {
+    setEmployeesPage(1);
+  }, [period, month, week, year]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -219,6 +228,10 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
 
   const selectedEmployeeKey = selectedEmployee?.employeeKey || '';
   useEffect(() => {
+    setEmployeesPage(1);
+  }, [period, month, week, year]);
+
+  useEffect(() => {
     if (!selectedEmployeeKey) return undefined;
 
     const controller = new AbortController();
@@ -250,9 +263,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
           throw new Error(data.error || 'Failed to load employee ticket history.');
         }
         if (active) {
-          setHistory((previous) =>
-            historyPage === 1 ? data.tickets || [] : [...previous, ...(data.tickets || [])]
-          );
+          setHistory(Array.isArray(data.tickets) ? data.tickets : []);
           setHistorySummary(data.summary || null);
           setHistoryPeriodMeta({
             period: data.period || period,
@@ -260,7 +271,16 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
             month: data.month,
             week: data.week,
           });
-          setHistoryHasMore(Boolean(data.hasMore));
+          const computedPages =
+            Number(data.totalPages) ||
+            Math.max(
+              1,
+              Math.ceil(
+                Number(data.summary?.totalResolvedTickets || 0) /
+                  Number(data.pageSize || HISTORY_PAGE_SIZE)
+              )
+            );
+          setHistoryTotalPages(computedPages);
         }
       } catch (loadError) {
         if (active && loadError.name !== 'AbortError') {
@@ -299,6 +319,11 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
     report?.weeklyWaveChart?.reduce((total, day) => total + day.totalTickets, 0) || 0;
   const leaderboard = report?.leaderboard || [];
   const employees = report?.employees || [];
+  const {
+    safePage: safeEmployeesPage,
+    totalPages: employeesTotalPages,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, employeesPage, ANALYTICS_TABLE_PAGE_SIZE);
   const yearlyChartData = useMemo(() => {
     const chart = report?.yearlyLineChart;
     if (!chart?.labels || !chart?.series) return [];
@@ -323,7 +348,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
     setHistorySummary(null);
     setHistoryPeriodMeta(null);
     setHistoryPage(1);
-    setHistoryHasMore(false);
+    setHistoryTotalPages(1);
     setHistoryError('');
   }
 
@@ -392,6 +417,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                 type="week"
                 className="analytics-filter-range"
                 value={week}
+                onClick={openInputCalendarPicker}
                 onChange={(event) => handleWeekChange(event.target.value)}
                 aria-label="Analytics week"
               />
@@ -403,6 +429,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                 type="month"
                 className="analytics-filter-range"
                 value={month}
+                onClick={openInputCalendarPicker}
                 onChange={(event) => handleMonthChange(event.target.value)}
                 aria-label="Analytics month"
               />
@@ -546,7 +573,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                     ))}
                   </ol>
                 ) : (
-                  <div className="client-analytics-empty">No employees found.</div>
+                  <div className="client-analytics-empty">No resolved tickets by employees in this period.</div>
                 )}
               </section>
             </div>
@@ -582,7 +609,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                     ))}
                   </ol>
                 ) : (
-                  <div className="client-analytics-empty">No employees found.</div>
+                  <div className="client-analytics-empty">No resolved tickets by employees in this period.</div>
                 )}
               </section>
 
@@ -686,6 +713,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                 </span>
               </div>
               {employees.length ? (
+                <>
                 <div className="client-analytics-table-wrap">
                   <table className="client-analytics-table">
                     <thead>
@@ -700,7 +728,7 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                       </tr>
                     </thead>
                     <tbody>
-                      {employees.map((employee) => (
+                      {paginatedEmployees.map((employee) => (
                         <tr
                           key={employee.employeeKey}
                           className={highlightedEmployeeKey === employee.employeeKey ? 'is-highlighted' : ''}
@@ -729,6 +757,13 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  currentPage={safeEmployeesPage}
+                  totalPages={employeesTotalPages}
+                  onPageChange={setEmployeesPage}
+                  alwaysShow={true}
+                />
+              </>
               ) : (
                 <div className="client-analytics-empty">No employees found.</div>
               )}
@@ -847,23 +882,13 @@ export default function EmployeeAnalyticsPage({ showPageTitle = true } = {}) {
               </div>
             )}
 
-            {(historyHasMore || historyError) && (
-              <div className="client-analytics-history-footer">
-                <button
-                  type="button"
-                  className="client-analytics-secondary-button"
-                  onClick={() =>
-                    setHistoryPage((current) => current + (historyError ? 0 : 1))
-                  }
-                  disabled={historyLoading}
-                >
-                  {historyLoading
-                    ? 'Loading…'
-                    : historyError
-                      ? 'Retry loading tickets'
-                      : `Load older tickets (${HISTORY_PAGE_SIZE})`}
-                </button>
-              </div>
+            {historyTotalPages > 1 && (
+              <TablePagination
+                currentPage={historyPage}
+                totalPages={historyTotalPages}
+                onPageChange={setHistoryPage}
+                compact={true}
+              />
             )}
           </section>
         </div>

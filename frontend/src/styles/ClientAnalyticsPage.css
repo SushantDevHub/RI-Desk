@@ -93,6 +93,10 @@
   border-left: 3px solid #2563eb;
 }
 
+.client-analytics-filters input.analytics-filter-range {
+  min-width: 172px;
+}
+
 .client-analytics-filters select:hover,
 .client-analytics-filters input:hover {
   border-color: #94a3b8;
@@ -346,8 +350,7 @@
 }
 
 .client-analytics-client-link:focus-visible,
-.client-analytics-modal-close:focus-visible,
-.client-analytics-secondary-button:focus-visible {
+.client-analytics-modal-close:focus-visible {
   outline: 3px solid rgba(79, 70, 229, 0.3);
   outline-offset: 2px;
 }
@@ -665,37 +668,6 @@
 .client-analytics-status.is-in-progress {
   color: #1d4ed8;
   background: #eff6ff;
-}
-
-.client-analytics-history-footer {
-  display: flex;
-  justify-content: center;
-  padding: 12px 16px;
-  border-top: 1px solid #e2e8f0;
-}
-
-.client-analytics-secondary-button {
-  padding: 8px 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 7px;
-  color: #334155;
-  background: #ffffff;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
-}
-
-.client-analytics-secondary-button:not(:disabled):hover {
-  border-color: #a5b4fc;
-  background: #eef2ff;
-  transform: translateY(-1px);
-}
-
-.client-analytics-secondary-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
 }
 
 @keyframes client-analytics-enter {

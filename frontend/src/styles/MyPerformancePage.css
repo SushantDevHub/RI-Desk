@@ -111,6 +111,10 @@
   border-left: 3px solid #2563eb;
 }
 
+.my-performance-filters input.analytics-filter-range {
+  min-width: 172px;
+}
+
 .my-performance-filters select:hover,
 .my-performance-filters input:hover {
   border-color: #94a3b8;

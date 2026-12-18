@@ -114,3 +114,18 @@ export function handleFormEnterKeyDown(event) {
     form.requestSubmit();
   }
 }
+
+/**
+ * Opens the native browser calendar/picker when clicking anywhere inside a date, week, or month input.
+ */
+export function openInputCalendarPicker(event) {
+  const input = event?.currentTarget;
+  if (!input || input.disabled || typeof input.showPicker !== 'function') {
+    return;
+  }
+  try {
+    input.showPicker();
+  } catch {
+    // Ignore browsers that block showPicker when unsupported or already open
+  }
+}

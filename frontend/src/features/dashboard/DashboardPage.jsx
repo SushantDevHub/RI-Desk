@@ -525,6 +525,14 @@ export default function DashboardPage({
   const active = getActiveTabFromPath(location.pathname);
   const mastersSubTab = getMastersSubTabFromPath(location.pathname);
   const extrasSubTab = getExtrasSubTabFromPath(location.pathname);
+  const isMobileMoreActive = [
+    'masters',
+    'extras',
+    'notification-settings',
+    'employee-analytics',
+    'client-analytics',
+    'my-performance',
+  ].includes(active);
 
   function setActive(targetTab, subTab = 'category') {
     let targetPath = '/dashboard';
@@ -579,8 +587,53 @@ export default function DashboardPage({
   const [employeesOpen, setEmployeesOpen] = useState(false);
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const mobileMoreButtonRef = useRef(null);
+  const mobileMoreCloseButtonRef = useRef(null);
   const [contactDialog, setContactDialog] = useState(null);
   const mainRef = useRef(null);
+
+  function closeMobileMore() {
+    setMobileMoreOpen(false);
+    mobileMoreButtonRef.current?.focus();
+  }
+
+  useEffect(() => {
+    setMobileMoreOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileMoreOpen) return undefined;
+
+    mobileMoreCloseButtonRef.current?.focus();
+
+    function handleMobileMoreKeyDown(event) {
+      if (event.key === 'Escape') {
+        setMobileMoreOpen(false);
+        mobileMoreButtonRef.current?.focus();
+        return;
+      }
+
+      if (event.key !== 'Tab') return;
+
+      const dialog = document.querySelector('.db-mobile-more-sheet');
+      const focusable = dialog?.querySelectorAll('button:not(:disabled)');
+      if (!focusable?.length) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', handleMobileMoreKeyDown);
+    return () => document.removeEventListener('keydown', handleMobileMoreKeyDown);
+  }, [mobileMoreOpen]);
 
   useEffect(() => {
     if (mainRef.current && mainRef.current.scrollTop > 0) {
@@ -3400,6 +3453,215 @@ export default function DashboardPage({
             </button>
           )}
         </div>
+
+        {mobileMoreOpen && (
+          <>
+            <button
+              type="button"
+              className="db-mobile-more-backdrop"
+              onClick={closeMobileMore}
+              aria-label="Close More navigation"
+            />
+            <section
+              className="db-mobile-more-sheet"
+              id="db-mobile-more-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="db-mobile-more-title"
+            >
+              <div className="db-mobile-more-header">
+                <h2 id="db-mobile-more-title">More</h2>
+                <button
+                  type="button"
+                  className="db-mobile-more-close"
+                  ref={mobileMoreCloseButtonRef}
+                  onClick={closeMobileMore}
+                  aria-label="Close More navigation"
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              </div>
+              <nav className="db-mobile-more-links" aria-label="More navigation">
+                {isAdmin ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`db-mobile-more-link ${active === 'masters' ? 'active' : ''}`}
+                      onClick={() => {
+                        setActive('masters', mastersSubTab);
+                        closeMobileMore();
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <ellipse cx="12" cy="5" rx="9" ry="3" />
+                        <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+                        <path d="M3 12a9 3 0 0 0 18 0" />
+                      </svg>
+                      <span>Masters</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`db-mobile-more-link ${
+                        active === 'employee-analytics' || active === 'client-analytics' ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        setActive('employee-analytics');
+                        closeMobileMore();
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M3 3v18h18" />
+                        <path d="m19 9-5 5-4-4-5 5" />
+                      </svg>
+                      <span>Analytics</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`db-mobile-more-link ${active === 'notification-settings' ? 'active' : ''}`}
+                      onClick={() => {
+                        setActive('notification-settings');
+                        closeMobileMore();
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                      </svg>
+                      <span>Notifications</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`db-mobile-more-link ${active === 'extras' ? 'active' : ''}`}
+                      onClick={() => {
+                        setActive('extras', extrasSubTab);
+                        closeMobileMore();
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="2" y="7" width="20" height="5" />
+                        <line x1="12" y1="22" x2="12" y2="7" />
+                        <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
+                        <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
+                      </svg>
+                      <span>Extras</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={`db-mobile-more-link ${active === 'my-performance' ? 'active' : ''}`}
+                    onClick={() => {
+                      setActive('my-performance');
+                      closeMobileMore();
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 3v18h18" />
+                      <path d="M7 14l4-4 3 3 6-7" />
+                    </svg>
+                    <span>Analytics</span>
+                  </button>
+                )}
+              </nav>
+            </section>
+          </>
+        )}
+
+        <nav className="db-mobile-bottom-nav" aria-label="Primary navigation">
+          <button
+            type="button"
+            className={`db-mobile-nav-item ${active === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setActive('dashboard')}
+            aria-current={active === 'dashboard' ? 'page' : undefined}
+          >
+            <span className="db-mobile-nav-icon">{NAV[0].icon}</span>
+            <span>Dashboard</span>
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className={`db-mobile-nav-item ${
+                active === 'employees' || active === 'create-employee' ? 'active' : ''
+              }`}
+              onClick={() => setActive('employees')}
+              aria-current={
+                active === 'employees' || active === 'create-employee' ? 'page' : undefined
+              }
+            >
+              <span className="db-mobile-nav-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </span>
+              <span>Employees</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`db-mobile-nav-item ${active === 'clients' ? 'active' : ''}`}
+            onClick={() => setActive('clients')}
+            aria-current={active === 'clients' ? 'page' : undefined}
+          >
+            <span className="db-mobile-nav-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 21h18" />
+                <path d="M5 21V7l8-4v18" />
+                <path d="M19 21V11l-6-3" />
+                <path d="M9 9h1" />
+                <path d="M9 13h1" />
+                <path d="M9 17h1" />
+              </svg>
+            </span>
+            <span>Clients</span>
+          </button>
+          <button
+            type="button"
+            className={`db-mobile-nav-item ${active === 'tickets' ? 'active' : ''}`}
+            onClick={() => setActive('tickets')}
+            aria-current={active === 'tickets' ? 'page' : undefined}
+          >
+            <span className="db-mobile-nav-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M4 4h16v16H4z" />
+                <path d="M8 9h8M8 13h8M8 17h5" />
+              </svg>
+            </span>
+            <span>Tickets</span>
+          </button>
+          <button
+            type="button"
+            className={`db-mobile-nav-item ${isMobileMoreActive ? 'active' : ''}`}
+            ref={mobileMoreButtonRef}
+            onClick={() => setMobileMoreOpen((open) => !open)}
+            aria-expanded={mobileMoreOpen}
+            aria-haspopup="dialog"
+            aria-controls={mobileMoreOpen ? 'db-mobile-more-dialog' : undefined}
+          >
+            <span className="db-mobile-nav-icon">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="19" cy="12" r="1.8" />
+              </svg>
+            </span>
+            <span>More</span>
+          </button>
+        </nav>
 
         {/* ─────────────────────────────────────
             MAIN CONTENT

@@ -33,7 +33,7 @@ export function createEmployeeAnalyticsRouter({ getDbPool = getPool } = {}) {
         ),
         pool.execute(
           `SELECT t.id, t.status, t.createdAt, t.resolvedAt,
-                  t.assignedToId, t.assignedEmployeeId
+                  t.assignedToId, t.assignedEmployeeId, t.assignedTo
            FROM tickets AS t
            WHERE (t.createdAt >= ? AND t.createdAt < ?)
               OR (LOWER(TRIM(t.status)) = 'resolved'
