@@ -1,0 +1,1298 @@
+[1mdiff --git a/backend/modules/analytics/myPerformanceService.js b/backend/modules/analytics/myPerformanceService.js[m
+[1mnew file mode 100644[m
+[1mindex 0000000..72ccd0c[m
+[1m--- /dev/null[m
+[1m+++ b/backend/modules/analytics/myPerformanceService.js[m
+[36m@@ -0,0 +1,123 @@[m
+[32m+[m[32mconst PRIORITIES = ['high', 'medium', 'low'];[m
+[32m+[m[32mconst MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];[m
+[32m+[m
+[32m+[m[32mfunction isInRange(value, range) {[m
+[32m+[m[32m  const timestamp = Date.parse(value || '');[m
+[32m+[m[32m  return Number.isFinite(timestamp) &&[m
+[32m+[m[32m    timestamp >= Date.parse(range.startAt) &&[m
+[32m+[m[32m    timestamp < Date.parse(range.endAt);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction isAssignedTo(ticket, employeeId) {[m
+[32m+[m[32m  const id = String(employeeId);[m
+[32m+[m[32m  return String(ticket.assignedToId ?? '') === id ||[m
+[32m+[m[32m    String(ticket.assignedEmployeeId ?? '') === id;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction durationInHours(ticket) {[m
+[32m+[m[32m  const start = Date.parse(ticket.createdAt || '');[m
+[32m+[m[32m  const end = Date.parse(ticket.resolvedAt || '');[m
+[32m+[m[32m  return Number.isFinite(start) && Number.isFinite(end) && end >= start[m
+[32m+[m[32m    ? (end - start) / (60 * 60 * 1000)[m
+[32m+[m[32m    : null;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mexport function buildMyPerformanceReport([m
+[32m+[m[32m  employeeId,[m
+[32m+[m[32m  ticketRows = [],[m
+[32m+[m[32m  trendRows = [],[m
+[32m+[m[32m  range,[m
+[32m+[m[32m  trendMonth = range.month[m
+[32m+[m[32m) {[m
+[32m+[m[32m  const assignedTickets = ticketRows.filter([m
+[32m+[m[32m    (ticket) => isAssignedTo(ticket, employeeId) && isInRange(ticket.createdAt, range)[m
+[32m+[m[32m  );[m
+[32m+[m[32m  const resolvedByMe = ticketRows.filter([m
+[32m+[m[32m    (ticket) => String(ticket.resolvedById ?? '') === String(employeeId) &&[m
+[32m+[m[32m      isInRange(ticket.resolvedAt, range)[m
+[32m+[m[32m  );[m
+[32m+[m[32m  const durations = resolvedByMe[m
+[32m+[m[32m    .map(durationInHours)[m
+[32m+[m[32m    .filter((hours) => hours !== null);[m
+[32m+[m[32m  const slaMet = durations.filter((hours) => hours <= 24).length;[m
+[32m+[m[32m  const dailyCounts = Array.from({ length: new Date(Date.UTC(range.year, trendMonth, 0)).getUTCDate() }, (_, index) => ({[m
+[32m+[m[32m    day: index + 1,[m
+[32m+[m[32m    totalTickets: 0,[m
+[32m+[m[32m  }));[m
+[32m+[m[32m  const monthlyCounts = MONTH_LABELS.map((month, index) => ({[m
+[32m+[m[32m    month,[m
+[32m+[m[32m    totalTickets: 0,[m
+[32m+[m[32m    monthIndex: index + 1,[m
+[32m+[m[32m  }));[m
+[32m+[m
+[32m+[m[32m  for (const ticket of trendRows) {[m
+[32m+[m[32m    if (String(ticket.resolvedById ?? '') !== String(employeeId)) continue;[m
+[32m+[m[32m    const resolvedAt = new Date(ticket.resolvedAt || '');[m
+[32m+[m[32m    if (Number.isNaN(resolvedAt.getTime()) || resolvedAt.getUTCFullYear() !== range.year) continue;[m
+[32m+[m
+[32m+[m[32m    monthlyCounts[resolvedAt.getUTCMonth()].totalTickets += 1;[m
+[32m+[m[32m    if (resolvedAt.getUTCMonth() + 1 === trendMonth) {[m
+[32m+[m[32m      dailyCounts[resolvedAt.getUTCDate() - 1].totalTickets += 1;[m
+[32m+[m[32m    }[m
+[32m+[m[32m  }[m
+[32m+[m
+[32m+[m[32m  const priorityDistribution = PRIORITIES.map((priority) => ({[m
+[32m+[m[32m    priority,[m
+[32m+[m[32m    totalTickets: assignedTickets.filter([m
+[32m+[m[32m      (ticket) => String(ticket.priority || '').toLowerCase() === priority[m
+[32m+[m[32m    ).length,[m
+[32m+[m[32m  }));[m
+[32m+[m
+[32m+[m[32m  return {[m
+[32m+[m[32m    period: range.period,[m
+[32m+[m[32m    year: range.year,[m
+[32m+[m[32m    month: range.month,[m
+[32m+[m[32m    trendMonth,[m
+[32m+[m[32m    startAt: range.startAt,[m
+[32m+[m[32m    endAt: range.endAt,[m
+[32m+[m[32m    slaTargetHours: 24,[m
+[32m+[m[32m    summary: {[m
+[32m+[m[32m      totalAssigned: assignedTickets.length,[m
+[32m+[m[32m      open: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'open').length,[m
+[32m+[m[32m      inProgress: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'in-progress').length,[m
+[32m+[m[32m      resolved: assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'resolved').length,[m
+[32m+[m[32m      resolvedByMe: resolvedByMe.length,[m
+[32m+[m[32m      resolutionRate: assignedTickets.length[m
+[32m+[m[32m        ? (assignedTickets.filter((ticket) => String(ticket.status || '').toLowerCase() === 'resolved').length /[m
+[32m+[m[32m          assignedTickets.length) * 100[m
+[32m+[m[32m        : 0,[m
+[32m+[m[32m      averageResolutionHours: durations.length[m
+[32m+[m[32m        ? durations.reduce((total, hours) => total + hours, 0) / durations.length[m
+[32m+[m[32m        : null,[m
+[32m+[m[32m      slaAchievement: durations.length ? (slaMet / durations.length) * 100 : 0,[m
+[32m+[m[32m      slaMet,[m
+[32m+[m[32m      slaEligible: durations.length,[m
+[32m+[m[32m    },[m
+[32m+[m[32m    priorityDistribution,[m
+[32m+[m[32m    dailyResolutionTrend: dailyCounts,[m
+[32m+[m[32m    monthlyResolutionTrend: monthlyCounts,[m
+[32m+[m[32m    recentActivity: [...ticketRows][m
+[32m+[m[32m      .filter((ticket) =>[m
+[32m+[m[32m        (isAssignedTo(ticket, employeeId) && isInRange(ticket.createdAt, range)) ||[m
+[32m+[m[32m        (String(ticket.resolvedById ?? '') === String(employeeId) && isInRange(ticket.resolvedAt, range))[m
+[32m+[m[32m      )[m
+[32m+[m[32m      .sort((a, b) => Date.parse(b.updatedAt || b.resolvedAt || b.createdAt || 0) -[m
+[32m+[m[32m        Date.parse(a.updatedAt || a.resolvedAt || a.createdAt || 0))[m
+[32m+[m[32m      .slice(0, 8)[m
+[32m+[m[32m      .map((ticket) => ({[m
+[32m+[m[32m        id: String(ticket.id),[m
+[32m+[m[32m        subject: String(ticket.subject || 'Untitled ticket'),[m
+[32m+[m[32m        status: String(ticket.status || 'open'),[m
+[32m+[m[32m        priority: String(ticket.priority || 'medium'),[m
+[32m+[m[32m        updatedAt: ticket.updatedAt || ticket.resolvedAt || ticket.createdAt || null,[m
+[32m+[m[32m      })),[m
+[32m+[m[32m  };[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mexport function getMyPerformanceYearRange(year) {[m
+[32m+[m[32m  return {[m
+[32m+[m[32m    startAt: new Date(Date.UTC(year, 0, 1)).toISOString(),[m
+[32m+[m[32m    endAt: new Date(Date.UTC(year + 1, 0, 1)).toISOString(),[m
+[32m+[m[32m  };[m
+[32m+[m[32m}[m
+[32m+[m
+[1mdiff --git a/backend/modules/analytics/myPerformanceService.test.js b/backend/modules/analytics/myPerformanceService.test.js[m
+[1mnew file mode 100644[m
+[1mindex 0000000..71ef04b[m
+[1m--- /dev/null[m
+[1m+++ b/backend/modules/analytics/myPerformanceService.test.js[m
+[36m@@ -0,0 +1,75 @@[m
+[32m+[m[32mimport assert from 'node:assert/strict';[m
+[32m+[m[32mimport test from 'node:test';[m
+[32m+[m
+[32m+[m[32mimport { buildMyPerformanceReport } from './myPerformanceService.js';[m
+[32m+[m[32mimport { parseEmployeeAnalyticsPeriod } from './employeeAnalyticsService.js';[m
+[32m+[m
+[32m+[m[32mtest('builds personal performance metrics and trends from the supplied employee tickets', () => {[m
+[32m+[m[32m  const range = parseEmployeeAnalyticsPeriod([m
+[32m+[m[32m    { period: 'monthly', year: '2025', month: '2' },[m
+[32m+[m[32m    new Date('2025-02-15T12:00:00.000Z')[m
+[32m+[m[32m  );[m
+[32m+[m[32m  const tickets = [[m
+[32m+[m[32m    {[m
+[32m+[m[32m      id: 'A-1', subject: 'Open ticket', status: 'open', priority: 'high',[m
+[32m+[m[32m      assignedToId: 7, createdAt: '2025-02-02T00:00:00.000Z', updatedAt: '2025-02-03T00:00:00.000Z',[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      id: 'A-2', subject: 'In progress', status: 'in-progress', priority: 'medium',[m
+[32m+[m[32m      assignedEmployeeId: 7, createdAt: '2025-02-03T00:00:00.000Z',[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      id: 'A-3', subject: 'Resolved quickly', status: 'resolved', priority: 'low',[m
+[32m+[m[32m      assignedToId: 7, resolvedById: 7, createdAt: '2025-02-04T00:00:00.000Z',[m
+[32m+[m[32m      resolvedAt: '2025-02-04T12:00:00.000Z', updatedAt: '2025-02-04T12:00:00.000Z',[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      id: 'A-4', subject: 'Resolved late', status: 'resolved', priority: 'high',[m
+[32m+[m[32m      assignedToId: 7, resolvedById: 7, createdAt: '2025-02-01T00:00:00.000Z',[m
+[32m+[m[32m      resolvedAt: '2025-02-02T01:00:00.000Z', updatedAt: '2025-02-02T01:00:00.000Z',[m
+[32m+[m[32m    },[m
+[32m+[m[32m    {[m
+[32m+[m[32m      id: 'B-1', subject: 'Other employee', status: 'resolved', priority: 'high',[m
+[32m+[m[32m      assignedToId: 8, resolvedById: 8, createdAt: '2025-02-05T00:00:00.000Z',[m
+[32m+[m[32m      resolvedAt: '2025-02-05T01:00:00.000Z',[m
+[32m+[m[32m    },[m
+[32m+[m[32m  ];[m
+[32m+[m
+[32m+[m[32m  const report = buildMyPerformanceReport(7, tickets, tickets, range, 2);[m
+[32m+[m
+[32m+[m[32m  assert.deepEqual(report.summary, {[m
+[32m+[m[32m    totalAssigned: 4,[m
+[32m+[m[32m    open: 1,[m
+[32m+[m[32m    inProgress: 1,[m
+[32m+[m[32m    resolved: 2,[m
+[32m+[m[32m    resolvedByMe: 2,[m
+[32m+[m[32m    resolutionRate: 50,[m
+[32m+[m[32m    averageResolutionHours: 18.5,[m
+[32m+[m[32m    slaAchievement: 50,[m
+[32m+[m[32m    slaMet: 1,[m
+[32m+[m[32m    slaEligible: 2,[m
+[32m+[m[32m  });[m
+[32m+[m[32m  assert.deepEqual(report.priorityDistribution, [[m
+[32m+[m[32m    { priority: 'high', totalTickets: 2 },[m
+[32m+[m[32m    { priority: 'medium', totalTickets: 1 },[m
+[32m+[m[32m    { priority: 'low', totalTickets: 1 },[m
+[32m+[m[32m  ]);[m
+[32m+[m[32m  assert.equal(report.dailyResolutionTrend[3].totalTickets, 1);[m
+[32m+[m[32m  assert.equal(report.monthlyResolutionTrend[1].totalTickets, 2);[m
+[32m+[m[32m  assert.equal(report.recentActivity.some((ticket) => ticket.id === 'B-1'), false);[m
+[32m+[m[32m});[m
+[32m+[m
+[32m+[m[32mtest('empty periods return zero percentages and no average resolution time', () => {[m
+[32m+[m[32m  const range = parseEmployeeAnalyticsPeriod([m
+[32m+[m[32m    { period: 'yearly', year: '2025' },[m
+[32m+[m[32m    new Date('2025-02-15T12:00:00.000Z')[m
+[32m+[m[32m  );[m
+[32m+[m[32m  const report = buildMyPerformanceReport(7, [], [], range, 2);[m
+[32m+[m
+[32m+[m[32m  assert.equal(report.summary.totalAssigned, 0);[m
+[32m+[m[32m  assert.equal(report.summary.resolutionRate, 0);[m
+[32m+[m[32m  assert.equal(report.summary.slaAchievement, 0);[m
+[32m+[m[32m  assert.equal(report.summary.averageResolutionHours, null);[m
+[32m+[m[32m  assert.equal(report.dailyResolutionTrend.length, 28);[m
+[32m+[m[32m  assert.equal(report.monthlyResolutionTrend.length, 12);[m
+[32m+[m[32m});[m
+[1mdiff --git a/backend/routes/myPerformance.js b/backend/routes/myPerformance.js[m
+[1mnew file mode 100644[m
+[1mindex 0000000..cbb1f32[m
+[1m--- /dev/null[m
+[1m+++ b/backend/routes/myPerformance.js[m
+[36m@@ -0,0 +1,109 @@[m
+[32m+[m[32mimport express from 'express';[m
+[32m+[m[32mimport { getPool } from '../config/db.js';[m
+[32m+[m[32mimport { authenticate } from '../middleware/verifyToken.js';[m
+[32m+[m[32mimport { parseEmployeeAnalyticsPeriod } from '../modules/analytics/employeeAnalyticsService.js';[m
+[32m+[m[32mimport {[m
+[32m+[m[32m  buildMyPerformanceReport,[m
+[32m+[m[32m  getMyPerformanceYearRange,[m
+[32m+[m[32m} from '../modules/analytics/myPerformanceService.js';[m
+[32m+[m
+[32m+[m[32mconst router = express.Router();[m
+[32m+[m
+[32m+[m[32mrouter.get('/', authenticate, async (req, res) => {[m
+[32m+[m[32m  try {[m
+[32m+[m[32m    if (req.user?.role !== 'employee') {[m
+[32m+[m[32m      return res.status(403).json({ error: 'Employee access required.' });[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    const employeeId = String(req.user.id ?? '').trim();[m
+[32m+[m[32m    if (!/^\d+$/.test(employeeId) || Number(employeeId) < 1) {[m
+[32m+[m[32m      return res.status(403).json({ error: 'A valid employee account is required.' });[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    const range = parseEmployeeAnalyticsPeriod(req.query || {});[m
+[32m+[m[32m    if (range.period === 'weekly') {[m
+[32m+[m[32m      return res.status(400).json({ error: 'Period must be monthly or yearly.' });[m
+[32m+[m[32m    }[m
+[32m+[m[32m    const trendMonth = Number(req.query.month ?? new Date().getUTCMonth() + 1);[m
+[32m+[m[32m    if (!Number.isInteger(trendMonth) || trendMonth < 1 || trendMonth > 12) {[m
+[32m+[m[32m      return res.status(400).json({ error: 'Month must be between 1 and 12.' });[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    const pool = getPool();[m
+[32m+[m[32m    if (!pool) {[m
+[32m+[m[32m      return res.status(503).json({[m
+[32m+[m[32m        error: 'My Performance is unavailable while the database is disconnected.',[m
+[32m+[m[32m      });[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    const trendRange = getMyPerformanceYearRange(range.year);[m
+[32m+[m[32m    const ticketRange = range.period === 'monthly'[m
+[32m+[m[32m      ? { startAt: range.startAt, endAt: range.endAt }[m
+[32m+[m[32m      : { startAt: trendRange.startAt, endAt: trendRange.endAt };[m
+[32m+[m[32m    const [ticketResult, trendResult, yearResult] = await Promise.all([[m
+[32m+[m[32m      pool.execute([m
+[32m+[m[32m        `SELECT id, subject, status, priority, createdAt, updatedAt,[m
+[32m+[m[32m                resolvedAt, resolvedById, assignedToId, assignedEmployeeId[m
+[32m+[m[32m         FROM tickets[m
+[32m+[m[32m         WHERE ([m
+[32m+[m[32m           ((assignedToId = ? OR assignedEmployeeId = ?)[m
+[32m+[m[32m             AND createdAt >= ? AND createdAt < ?)[m
+[32m+[m[32m           OR (resolvedById = ? AND resolvedAt >= ? AND resolvedAt < ?)[m
+[32m+[m[32m         )[m
+[32m+[m[32m         ORDER BY updatedAt DESC, id DESC`,[m
+[32m+[m[32m        [[m
+[32m+[m[32m          employeeId, employeeId, ticketRange.startAt, ticketRange.endAt,[m
+[32m+[m[32m          employeeId, ticketRange.startAt, ticketRange.endAt,[m
+[32m+[m[32m        ][m
+[32m+[m[32m      ),[m
+[32m+[m[32m      pool.execute([m
+[32m+[m[32m        `SELECT resolvedAt, resolvedById[m
+[32m+[m[32m         FROM tickets[m
+[32m+[m[32m         WHERE resolvedById = ? AND resolvedAt >= ? AND resolvedAt < ?`,[m
+[32m+[m[32m        [employeeId, trendRange.startAt, trendRange.endAt][m
+[32m+[m[32m      ),[m
+[32m+[m[32m      pool.execute([m
+[32m+[m[32m        `SELECT ticketYear FROM ([m
+[32m+[m[32m           SELECT LEFT(createdAt, 4) AS ticketYear[m
+[32m+[m[32m           FROM tickets[m
+[32m+[m[32m           WHERE (assignedToId = ? OR assignedEmployeeId = ?)[m
+[32m+[m[32m           UNION[m
+[32m+[m[32m           SELECT LEFT(resolvedAt, 4) AS ticketYear[m
+[32m+[m[32m           FROM tickets[m
+[32m+[m[32m           WHERE resolvedById = ?[m
+[32m+[m[32m         ) AS employee_years[m
+[32m+[m[32m         WHERE ticketYear REGEXP '^[0-9]{4}$'[m
+[32m+[m[32m         ORDER BY ticketYear DESC`,[m
+[32m+[m[32m        [employeeId, employeeId, employeeId][m
+[32m+[m[32m      ),[m
+[32m+[m[32m    ]);[m
+[32m+[m
+[32m+[m[32m    const report = buildMyPerformanceReport([m
+[32m+[m[32m      employeeId,[m
+[32m+[m[32m      ticketResult[0],[m
+[32m+[m[32m      trendResult[0],[m
+[32m+[m[32m      range,[m
+[32m+[m[32m      trendMonth[m
+[32m+[m[32m    );[m
+[32m+[m[32m    const currentYear = new Date().getUTCFullYear();[m
+[32m+[m[32m    report.availableYears = [[m
+[32m+[m[32m      ...new Set([[m
+[32m+[m[32m        currentYear,[m
+[32m+[m[32m        ...yearResult[0][m
+[32m+[m[32m          .map((row) => Number(row.year))[m
+[32m+[m[32m          .filter((year) => Number.isInteger(year) && year >= 1900 && year <= currentYear),[m
+[32m+[m[32m      ]),[m
+[32m+[m[32m    ].sort((a, b) => b - a);[m
+[32m+[m
+[32m+[m[32m    res.setHeader('Cache-Control', 'no-store');[m
+[32m+[m[32m    return res.json(report);[m
+[32m+[m[32m  } catch (error) {[m
+[32m+[m[32m    if (error?.statusCode) {[m
+[32m+[m[32m      return res.status(error.statusCode).json({ error: error.message });[m
+[32m+[m[32m    }[m
+[32m+[m[32m    console.error('My Performance query error:', error);[m
+[32m+[m[32m    return res.status(500).json({ error: 'Failed to load My Performance.' });[m
+[32m+[m[32m  }[m
+[32m+[m[32m});[m
+[32m+[m
+[32m+[m[32mexport default router;[m
+[1mdiff --git a/backend/server.js b/backend/server.js[m
+[1mindex e39ef88..886b0fa 100644[m
+[1m--- a/backend/server.js[m
+[1m+++ b/backend/server.js[m
+[36m@@ -10,6 +10,7 @@[m [mimport {[m
+ import authRoutes from './routes/auth.js';[m
+ import ticketsRoutes from './routes/tickets.js';[m
+ import employeeAnalyticsRoutes from './routes/employeeAnalytics.js';[m
+[32m+[m[32mimport myPerformanceRoutes from './routes/myPerformance.js';[m
+ import clientAnalyticsRoutes from './routes/clientAnalytics.js';[m
+ import usersRoutes from './routes/users.js';[m
+ import designationsRoutes from './routes/designations.js';[m
+[36m@@ -79,6 +80,7 @@[m [mapp.use(defaultJson);[m
+ [m
+ app.use('/api/tickets', raiseTicketRoutes);[m
+ app.use('/api/employee-analytics', employeeAnalyticsRoutes);[m
+[32m+[m[32mapp.use('/api/my-performance', myPerformanceRoutes);[m
+ app.use('/api/client-analytics', clientAnalyticsRoutes);[m
+ app.use('/api/auth', authRoutes);[m
+ app.use('/api/tickets', ticketsRoutes);[m
+[1mdiff --git a/frontend/src/features/dashboard/DashboardPage.jsx b/frontend/src/features/dashboard/DashboardPage.jsx[m
+[1mindex 122e7e1..4711dcb 100644[m
+[1m--- a/frontend/src/features/dashboard/DashboardPage.jsx[m
+[1m+++ b/frontend/src/features/dashboard/DashboardPage.jsx[m
+[36m@@ -45,6 +45,7 @@[m [mconst loadMastersPage = () => import('../masters/MastersPage.jsx');[m
+ const loadExtrasPage = () => import('../extras/ExtrasPage.jsx');[m
+ const loadNotificationSettingsPage = () => import('../notifications/NotificationSettingsPage.jsx');[m
+ const loadAdminProfilePage = () => import('./AdminProfilePage.jsx');[m
+[32m+[m[32mconst loadMyPerformancePage = () => import('./MyPerformancePage.jsx');[m
+ [m
+ const EmployeeListPage = lazy(loadEmployeeListPage);[m
+ const CreateEmployeePage = lazy(loadCreateEmployeePage);[m
+[36m@@ -54,6 +55,7 @@[m [mconst MastersPage = lazy(loadMastersPage);[m
+ const ExtrasPage = lazy(loadExtrasPage);[m
+ const NotificationSettingsPage = lazy(loadNotificationSettingsPage);[m
+ const AdminProfilePage = lazy(loadAdminProfilePage);[m
+[32m+[m[32mconst MyPerformancePage = lazy(loadMyPerformancePage);[m
+ [m
+ const TAB_CHUNK_LOADERS = {[m
+   employees: loadEmployeeListPage,[m
+[36m@@ -65,6 +67,7 @@[m [mconst TAB_CHUNK_LOADERS = {[m
+   profile: loadAdminProfilePage,[m
+   'employee-analytics': loadAnalyticsPage,[m
+   'client-analytics': loadAnalyticsPage,[m
+[32m+[m[32m  'my-performance': loadMyPerformancePage,[m
+ };[m
+ [m
+ function prefetchTabChunk(tabKey) {[m
+[36m@@ -425,6 +428,7 @@[m [mconst NAV = [[m
+ function getActiveTabFromPath(pathname = '') {[m
+   const p = pathname.toLowerCase();[m
+   if (p.includes('/employees/create')) return 'create-employee';[m
+[32m+[m[32m  if (p.includes('/my-performance')) return 'my-performance';[m
+   if (p.includes('/employees')) return 'employees';[m
+   if (p.includes('/client-analytics')) return 'client-analytics';[m
+   if (p.includes('/employee-analytics') || p === '/analytics' || p.startsWith('/analytics/')) return 'employee-analytics';[m
+[36m@@ -513,6 +517,7 @@[m [mexport default function DashboardPage({[m
+     else if (targetTab === 'client-analytics') targetPath = '/client-analytics';[m
+     else if (targetTab === 'clients') targetPath = '/clients';[m
+     else if (targetTab === 'tickets') targetPath = '/tickets';[m
+[32m+[m[32m    else if (targetTab === 'my-performance') targetPath = '/my-performance';[m
+     else if (targetTab === 'masters') targetPath = `/masters/${subTab || 'category'}`;[m
+     else if (targetTab === 'notification-settings') targetPath = '/notification-settings';[m
+     else if (targetTab === 'extras') targetPath = `/extras/${subTab || 'whatsapp'}`;[m
+[36m@@ -537,7 +542,9 @@[m [mexport default function DashboardPage({[m
+ [m
+   // Prevent non-admin access to admin tabs[m
+   useEffect(() => {[m
+[31m-    if (user && user.role !== 'admin') {[m
+[32m+[m[32m    if (user && user.role !== 'employee' && active === 'my-performance') {[m
+[32m+[m[32m      navigate('/dashboard', { replace: true });[m
+[32m+[m[32m    } else if (user && user.role !== 'admin') {[m
+       if ([m
+         active === 'employees' ||[m
+         active === 'create-employee' ||[m
+[36m@@ -2979,6 +2986,35 @@[m [mexport default function DashboardPage({[m
+             <span>Tickets</span>[m
+           </button>[m
+ [m
+[32m+[m[32m          {isEmployee && ([m
+[32m+[m[32m            <button[m
+[32m+[m[32m              type="button"[m
+[32m+[m[32m              className={`db-nav-item ${active === 'my-performance' ? 'active' : ''}`}[m
+[32m+[m[32m              onMouseEnter={() => prefetchTabChunk('my-performance')}[m
+[32m+[m[32m              onFocus={() => prefetchTabChunk('my-performance')}[m
+[32m+[m[32m              onClick={() => {[m
+[32m+[m[32m                setActive('my-performance');[m
+[32m+[m[32m                setMobileMenuOpen(false);[m
+[32m+[m[32m              }}[m
+[32m+[m[32m            >[m
+[32m+[m[32m              <svg[m
+[32m+[m[32m                width="16"[m
+[32m+[m[32m                height="16"[m
+[32m+[m[32m                viewBox="0 0 24 24"[m
+[32m+[m[32m                fill="none"[m
+[32m+[m[32m                stroke="currentColor"[m
+[32m+[m[32m                strokeWidth="2"[m
+[32m+[m[32m                strokeLinecap="round"[m
+[32m+[m[32m                strokeLinejoin="round"[m
+[32m+[m[32m                aria-hidden="true"[m
+[32m+[m[32m              >[m
+[32m+[m[32m                <path d="M3 3v18h18" />[m
+[32m+[m[32m                <path d="M7 14l4-4 3 3 6-7" />[m
+[32m+[m[32m              </svg>[m
+[32m+[m[32m              <span>Analytics</span>[m
+[32m+[m[32m            </button>[m
+[32m+[m[32m          )}[m
+[32m+[m
+           {/* Admin-only Masters menu */}[m
+           {isAdmin && ([m
+             <button[m
+[36m@@ -3115,7 +3151,11 @@[m [mexport default function DashboardPage({[m
+         <div className="db-main" ref={mainRef}>[m
+           <PageRenderBoundary resetKey={`${active}:${location.pathname}`}>[m
+           <div key={active} className="ri-page-enter">[m
+[31m-          {active === 'tickets' ? ([m
+[32m+[m[32m          {active === 'my-performance' && isEmployee ? ([m
+[32m+[m[32m            <Suspense fallback={<AppLoader compact message="Loading My Performance" />}>[m
+[32m+[m[32m              <MyPerformancePage user={user} />[m
+[32m+[m[32m            </Suspense>[m
+[32m+[m[32m          ) : active === 'tickets' ? ([m
+             <TicketManagementPage />[m
+           ) : (active === 'employee-analytics' || active === 'client-analytics') && isAdmin ? ([m
+             <Suspense fallback={<AppLoader compact message="Loading Analytics" />}>[m
+[1mdiff --git a/frontend/src/features/dashboard/MyPerformancePage.jsx b/frontend/src/features/dashboard/MyPerformancePage.jsx[m
+[1mnew file mode 100644[m
+[1mindex 0000000..13bdcba[m
+[1m--- /dev/null[m
+[1m+++ b/frontend/src/features/dashboard/MyPerformancePage.jsx[m
+[36m@@ -0,0 +1,342 @@[m
+[32m+[m[32mimport { useEffect, useState } from 'react';[m
+[32m+[m[32mimport {[m
+[32m+[m[32m  Area,[m
+[32m+[m[32m  AreaChart,[m
+[32m+[m[32m  Bar,[m
+[32m+[m[32m  BarChart,[m
+[32m+[m[32m  CartesianGrid,[m
+[32m+[m[32m  Cell,[m
+[32m+[m[32m  Pie,[m
+[32m+[m[32m  PieChart,[m
+[32m+[m[32m  ResponsiveContainer,[m
+[32m+[m[32m  Sector,[m
+[32m+[m[32m  Tooltip,[m
+[32m+[m[32m  XAxis,[m
+[32m+[m[32m  YAxis,[m
+[32m+[m[32m} from 'recharts';[m
+[32m+[m[32mimport { API_BASE } from '../../config/api.js';[m
+[32m+[m[32mimport { getToken } from '../auth/authApi.js';[m
+[32m+[m[32mimport '../../styles/MyPerformancePage.css';[m
+[32m+[m
+[32m+[m[32mconst PRIORITY_COLORS = {[m
+[32m+[m[32m  high: '#f97367',[m
+[32m+[m[32m  medium: '#f5ad45',[m
+[32m+[m[32m  low: '#5bc6a5',[m
+[32m+[m[32m};[m
+[32m+[m
+[32m+[m[32mfunction getCurrentMonth() {[m
+[32m+[m[32m  const now = new Date();[m
+[32m+[m[32m  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction formatActivityDate(value) {[m
+[32m+[m[32m  if (!value) return 'Date unavailable';[m
+[32m+[m[32m  const date = new Date(value);[m
+[32m+[m[32m  if (Number.isNaN(date.getTime())) return 'Date unavailable';[m
+[32m+[m[32m  return date.toLocaleString('en-IN', {[m
+[32m+[m[32m    day: 'numeric',[m
+[32m+[m[32m    month: 'short',[m
+[32m+[m[32m    hour: 'numeric',[m
+[32m+[m[32m    minute: '2-digit',[m
+[32m+[m[32m  });[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction PerformanceTooltip({ active, payload, label }) {[m
+[32m+[m[32m  if (!active || !payload?.length) return null;[m
+[32m+[m[32m  return ([m
+[32m+[m[32m    <div className="my-performance-tooltip">[m
+[32m+[m[32m      <span>{label}</span>[m
+[32m+[m[32m      <strong>{payload[0].value} resolved {payload[0].value === 1 ? 'ticket' : 'tickets'}</strong>[m
+[32m+[m[32m    </div>[m
+[32m+[m[32m  );[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction SelectablePrioritySector({ highlightedPriority, midAngle, payload, ...sectorProps }) {[m
+[32m+[m[32m  const isSelected = payload?.priority === highlightedPriority;[m
+[32m+[m[32m  const angle = (-(Number(midAngle) || 0) * Math.PI) / 180;[m
+[32m+[m[32m  const offset = isSelected ? 7 : 0;[m
+[32m+[m
+[32m+[m[32m  return ([m
+[32m+[m[32m    <Sector[m
+[32m+[m[32m      {...sectorProps}[m
+[32m+[m[32m      stroke="#ffffff"[m
+[32m+[m[32m      strokeWidth={1}[m
+[32m+[m[32m      style={{[m
+[32m+[m[32m        ...sectorProps.style,[m
+[32m+[m[32m        transform: `translate(${Math.cos(angle) * offset}px, ${Math.sin(angle) * offset}px)`,[m
+[32m+[m[32m        transition: 'transform 180ms ease-out',[m
+[32m+[m[32m      }}[m
+[32m+[m[32m    />[m
+[32m+[m[32m  );[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mfunction MetricCard({ label, value, note, tone }) {[m
+[32m+[m[32m  return ([m
+[32m+[m[32m    <div className={`db-stat-card my-performance-metric is-${tone}`}>[m
+[32m+[m[32m      <dt className="db-stat-label">{label}</dt>[m
+[32m+[m[32m      <dd className="db-stat-num">[m
+[32m+[m[32m        <span>{value}</span>[m
+[32m+[m[32m        <small className="my-performance-metric-note">{note}</small>[m
+[32m+[m[32m      </dd>[m
+[32m+[m[32m    </div>[m
+[32m+[m[32m  );[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32mexport default function MyPerformancePage({ user }) {[m
+[32m+[m[32m  const currentMonth = getCurrentMonth();[m
+[32m+[m[32m  const [period, setPeriod] = useState('monthly');[m
+[32m+[m[32m  const [month, setMonth] = useState(currentMonth);[m
+[32m+[m[32m  const [year, setYear] = useState(String(new Date().getUTCFullYear()));[m
+[32m+[m[32m  const [report, setReport] = useState(null);[m
+[32m+[m[32m  const [loading, setLoading] = useState(true);[m
+[32m+[m[32m  const [error, setError] = useState('');[m
+[32m+[m[32m  const [refreshKey, setRefreshKey] = useState(0);[m
+[32m+[m[32m  const [highlightedPriority, setHighlightedPriority] = useState('');[m
+[32m+[m
+[32m+[m[32m  useEffect(() => {[m
+[32m+[m[32m    const controller = new AbortController();[m
+[32m+[m[32m    let active = true;[m
+[32m+[m
+[32m+[m[32m    async function loadPerformance() {[m
+[32m+[m[32m      setLoading(true);[m
+[32m+[m[32m      setError('');[m
+[32m+[m[32m      try {[m
+[32m+[m[32m        const [monthYear, monthNumber] = month.split('-');[m
+[32m+[m[32m        const query = new URLSearchParams({[m
+[32m+[m[32m          period,[m
+[32m+[m[32m          year: period === 'monthly' ? monthYear : year,[m
+[32m+[m[32m          month: String(Number(monthNumber)),[m
+[32m+[m[32m        });[m
+[32m+[m[32m        const response = await fetch(`${API_BASE}/my-performance?${query}`, {[m
+[32m+[m[32m          headers: { Authorization: `Bearer ${getToken()}` },[m
+[32m+[m[32m          signal: controller.signal,[m
+[32m+[m[32m        });[m
+[32m+[m[32m        const data = await response.json().catch(() => ({}));[m
+[32m+[m[32m        if (!response.ok) throw new Error(data.error || 'Failed to load My Performance.');[m
+[32m+[m[32m        if (active) setReport(data);[m
+[32m+[m[32m      } catch (loadError) {[m
+[32m+[m[32m        if (active && loadError.name !== 'AbortError') {[m
+[32m+[m[32m          setError(loadError.message || 'Failed to load My Performance.');[m
+[32m+[m[32m        }[m
+[32m+[m[32m      } finally {[m
+[32m+[m[32m        if (active) setLoading(false);[m
+[32m+[m[32m      }[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m[32m    loadPerformance();[m
+[32m+[m[32m    return () => {[m
+[32m+[m[32m      active = false;[m
+[32m+[m[32m      controller.abort();[m
+[32m+[m[32m    };[m
+[32m+[m[32m  }, [period, month, year, refreshKey]);[m
+[32m+[m
+[32m+[m[32m  const summary = report?.summary || {};[m
+[32m+[m[32m  const selectedYear = period === 'monthly' ? month.slice(0, 4) : year;[m
+[32m+[m
+[32m+[m[32m  function togglePriorityHighlight(entry) {[m
+[32m+[m[32m    const priority = entry?.priority || entry?.payload?.priority;[m
+[32m+[m[32m    if (priority) {[m
+[32m+[m[32m      setHighlightedPriority((current) => current === priority ? '' : priority);[m
+[32m+[m[32m    }[m
+[32m+[m[32m  }[m
+[32m+[m
+[32m+[m[32m  return ([m
+[32m+[m[32m    <main className="my-performance-page" aria-busy={loading}>[m
+[32m+[m[32m      <header className="my-performance-header">[m
+[32m+[m[32m        <div className="my-performance-title">[m
+[32m+[m[32m          <div className="my-performance-eyebrow"><span /> MY ANALYTICS</div>[m
+[32m+[m[32m          <p>Hi{user?.name ? `, ${user.name.split(' ')[0]}` : ''}. Here’s your ticket performance at a glance.</p>[m
+[32m+[m[32m        </div>[m
+[32m+[m[32m        <div className="my-performance-filters" aria-label="Performance filters">[m
+[32m+[m[32m          <label>[m
+[32m+[m[32m            <span>View</span>[m
+[32m+[m[32m            <select value={period} onChange={(event) => setPeriod(event.target.value)} aria-label="Performance period">[m
+[32m+[m[32m              <option value="monthly">Monthly</option>[m
+[32m+[m[32m              <option value="yearly">Yearly</option>[m
+[32m+[m[32m            </select>[m
+[32m+[m[32m          </label>[m
+[32m+[m[32m          {period === 'monthly' ? ([m
+[32m+[m[32m            <label>[m
+[32m+[m[32m              <span>Month</span>[m
+[32m+[m[32m              <input[m
+[32m+[m[32m                type="month"[m
+[32m+[m[32m                value={month}[m
+[32m+[m[32m                max={currentMonth}[m
+[32m+[m[32m                onChange={(event) => setMonth(event.target.value || currentMonth)}[m
+[32m+[m[32m                aria-label="Performance month"[m
+[32m+[m[32m              />[m
+[32m+[m[32m            </label>[m
+[32m+[m[32m          ) : ([m
+[32m+[m[32m            <label>[m
+[32m+[m[32m              <span>Year</span>[m
+[32m+[m[32m              <select value={year} onChange={(event) => setYear(event.target.value)} aria-label="Performance year">[m
+[32m+[m[32m                {(report?.availableYears?.length ? report.availableYears : [new Date().getUTCFullYear()])[m
+[32m+[m[32m                  .map((option) => <option key={option} value={option}>{option}</option>)}[m
+[32m+[m[32m              </select>[m
+[32m+[m[32m            </label>[m
+[32m+[m[32m          )}[m
+[32m+[m[32m        </div>[m
+[32m+[m[32m      </header>[m
+[32m+[m
+[32m+[m[32m      <section className="my-performance-period" aria-live="polite">[m
+[32m+[m[32m        <span className="my-performance-period-mark" aria-hidden="true">↗</span>[m
+[32m+[m[32m        <div>[m
+[32m+[m[32m          <strong>{period === 'monthly'[m
+[32m+[m[32m            ? new Date(`${month}-01T00:00:00.000Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })[m
+[32m+[m[32m            : selectedYear}[m
+[32m+[m[32m          </strong>[m
+[32m+[m[32m          <span>Your personal performance snapshot</span>[m
+[32m+[m[32m        </div>[m
+[32m+[m[32m        {loading ? <span className="my-performance-sync">Updating</span> : null}[m
+[32m+[m[32m      </section>[m
+[32m+[m
+[32m+[m[32m      {error ? ([m
+[32m+[m[32m        <div className="my-performance-error" role="alert">[m
+[32m+[m[32m          <div><strong>We couldn’t load your performance.</strong><span>{error}</span></div>[m
+[32m+[m[32m          <button type="button" onClick={() => setRefreshKey((key) => key + 1)}>Try again</button>[m
+[32m+[m[32m        </div>[m
+[32m+[m[32m      ) : ([m
+[32m+[m[32m        <>[m
+[32m+[m[32m          <section className="my-performance-kpi-section" aria-label="Ticket performance metrics">[m
+[32m+[m[32m            <dl className="db-stat-grid my-performance-kpis">[m
+[32m+[m[32m            <MetricCard label="Assigned tickets" value={summary.totalAssigned ?? '—'} note="In this period" tone="blue" />[m
+[32m+[m[32m            <MetricCard label="Open" value={summary.open ?? '—'} note="Awaiting action" tone="amber" />[m
+[32m+[m[32m            <MetricCard label="In progress" value={summary.inProgress ?? '—'} note="Being worked on" tone="violet" />[m
+[32m+[m[32m            <MetricCard label="Resolved" value={summary.resolved ?? '—'} note="Tickets assigned to you" tone="green" />[m
+[32m+[m[32m            </dl>[m
+[32m+[m[32m          </section>[m
+[32m+[m
+[32m+[m[32m          <section className="my-performance-charts" aria-label="Resolution analytics">[m
+[32m+[m[32m            <article className="my-performance-panel my-performance-trend-panel">[m
+[32m+[m[32m              <div className="my-performance-panel-heading">[m
+[32m+[m[32m                <div><span className="my-performance-section-kicker">RESOLUTION PACE</span><h2>Daily resolution trend</h2></div>[m
+[32m+[m[32m                <span className="my-performance-chart-period">[m
+[32m+[m[32m                  {new Date(`${selectedYear}-${String(Number(month.slice(5, 7))).padStart(2, '0')}-01T00:00:00.000Z`)[m
+[32m+[m[32m                    .toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })}[m
+[32m+[m[32m                </span>[m
+[32m+[m[32m              </div>[m
+[32m+[m[32m              <div className="my-performance-chart">[m
+[32m+[m[32m                <ResponsiveContainer width="100%" height="100%">[m
+[32m+[m[32m                  <AreaChart data={report?.dailyResolutionTrend || []} margin={{ top: 12, right: 12, left: -18, bottom: 0 }}>[m
+[32m+[m[32m                    <defs>[m
+[32m+[m[32m                      <linearGradient id="myPerformanceDailyFill" x1="0" y1="0" x2="0" y2="1">[m
+[32m+[m[32m                        <stop offset="0%" stopColor="#5278f6" stopOpacity={0.22} />[m
+[32m+[m[32m                        <stop offset="100%" stopColor="#5278f6" stopOpacity={0.015} />[m
+[32m+[m[32m                      </linearGradient>[m
+[32m+[m[32m                    </defs>[m
+[32m+[m[32m                    <CartesianGrid vertical={false} stroke="#edf0f5" />[m
+[32m+[m[32m                    <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />[m
+[32m+[m[32m                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />[m
+[32m+[m[32m                    <Tooltip content={<PerformanceTooltip />} />[m
+[32m+[m[32m                    <Area type="monotone" dataKey="totalTickets" stroke="#5278f6" strokeWidth={2.5} fill="url(#myPerformanceDailyFill)" activeDot={{ r: 5, strokeWidth: 0 }} />[m
+[32m+[m[32m                  </AreaChart>[m
+[32m+[m[32m                </ResponsiveContainer>[m
+[32m+[m[32m              </div>[m
+[32m+[m[32m            </article>[m
+[32m+[m
+[32m+[m[32m            <article className="my-performance-panel my-performance-trend-panel">[m
+[32m+[m[32m              <div className="my-performance-panel-heading">[m
+[32m+[m[32m                <div><span className="my-performance-section-kicker">YEAR OVERVIEW</span><h2>Monthly resolution trend</h2></div>[m
+[32m+[m[32m                <span className="my-performance-chart-period">{selectedYear}</span>[m
+[32m+[m[32m              </div>[m
+[32m+[m[32m              <div className="my-performance-chart">[m
+[32m+[m[32m                <ResponsiveContainer width="100%" height="100%">[m
+[32m+[m[32m                  <BarChart data={report?.monthlyResolutionTrend || []} margin={{ top: 12, right: 10, left: -18, bottom: 0 }}>[m
+[32m+[m[32m                    <CartesianGrid vertical={false} stroke="#edf0f5" />[m
+[32m+[m[32m                    <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />[m
+[32m+[m[32m                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />[m
+[32m+[m[32m                    <Tooltip content={<PerformanceTooltip />} />[m
+[32m+[m[32m                    <Bar dataKey="totalTickets" fill="#73c9af" radius={[5, 5, 0, 0]} maxBarSize={28} />[m
+[32m+[m[32m                  </BarChart>[m
+[32m+[m[32m                </ResponsiveContainer>[m
+[32m+[m[32m              </div>[m
+[32m+[m[32m            </article>[m
+[32m+[m[32m          </section>[m
+[32m+[m
+[32m+[m[32m          <section className="my-performance-lower">[m
+[32m+[m[32m            <article className="my-performance-panel my-performance-priority-panel">[m
+[32m+[m[32m              <div className="my-performance-panel-heading">[m
+[32m+[m[32m                <div><span className="my-performance-section-kicker">WORKLOAD MIX</span><h2>Priority distribution</h2></div>[m
+[32m+[m[32m                <span className="my-performance-total-badge">{summary.totalAssigned || 0} total</span>[m
+[32m+[m[32m              </div>[m
+[32m+[m[32m              <div className="my-performance-priority-content">[m
+[32m+[m[32m                <div className="my-performance-donut">[m
+[32m+[m[32m                  <ResponsiveContainer width="100%" height="100%">[m
+[32m+[m[32m                    <PieChart>[m
+[32m+[m[32m                      <Pie[m
+[32m+[m[32m                        data={report?.priorityDistribution || []}[m
+[32m+[m[32m                        dataKey="totalTickets"[m
+[32m+[m[32m                        nameKey="priority"[m
+[32m+[m[32m                        innerRadius="65%"[m
+[32m+[m[32m                        outerRadius="88%"[m
+[32m+[m[32m                        paddingAngle={4}[m
+[32m+[m[32m                        stroke="none"[m
+[32m+[m[32m                        shape={(props) => ([m
+[32m+[m[32m                          <SelectablePrioritySector[m
+[32m+[m[32m                            {...props}[m
+[32m+[m[32m                            highlightedPriority={highlightedPriority}[m
+[32m+[m[32m                          />[m
+[32m+[m[32m                        )}[m
+[32m+[m[32m                        onClick={togglePriorityHighlight}[m
+[32m+[m[32m                      >[m
+[32m+[m[32m                        {(report?.priorityDistribution || []).map((entry) => ([m
+[32m+[m[32m                          <Cell[m
+[32m+[m[32m                            key={entry.priority}[m
+[32m+[m[32m                            fill={PRIORITY_COLORS[entry.priority] || '#94a3b8'}[m
+[32m+[m[32m                          />[m
+[32m+[m[32m                        ))}[m
+[32m+[m[32m                      </Pie>[m
+[32m+[m[32m                      <Tooltip />[m
+[32m+[m[32m                    </PieChart>[m
+[32m+[m[32m                  </ResponsiveContainer>[m
+[32m+[m[32m                  <div className="my-performance-donut-label"><strong>{summary.totalAssigned || 0}</strong><span>tickets</span></div>[m
+[32m+[m[32m                </div>[m
+[32m+[m[32m                <div className="my-performance-priority-legend">[m
+[32m+[m[32m                  {(report?.priorityDistribution || []).map((entry) => ([m
+[32m+[m[32m                    <div className="my-performance-priority-row" key={entry.priority}>[m
+[32m+[m[32m                      <span className={`my-performance-priority-dot is-${entry.priority}`} />[m
+[32m+[m[32m                      <span>{entry.priority.charAt(0).toUpperCase() + entry.priority.slice(1)}</span>[m
+[32m+[m[32m                      <strong>{entry.totalTickets}</strong>[m
+[32m+[m[32m                    </div>[m
+[32m+[m[32m                  ))}[m
+[32m+[m[32m                </div>[m
+[32m+[m[32m              </div>[m
+[32m+[m[32m            </article>[m
+[32m+[m
+[32m+[m[32m            <article className="my-performance-panel my-performance-activity-panel">[m
+[32m+[m[32m              <div className="my-performance-panel-heading">[m
+[32m+[m[32m                <div><span className="my-performance-section-kicker">LATEST UPDATES</span><h2>Recent ticket activity</h2></div>[m
+[32m+[m[32m                <span className="my-performance-total-badge">{report?.recentActivity?.length || 0} tickets</span>[m
+[32m+[m[32m              </div>[m
+[32m+[m[32m              {report?.recentActivity?.length ? ([m
+[32m+[m[32m                <ul className="my-performance-activity-list">[m
+[32m+[m[32m                  {report.recentActivity.map((ticket) => ([m
+[32m+[m[32m                    <li key={ticket.id}>[m
+[32m+[m[32m                      <span className={`my-performance-activity-icon is-${ticket.status}`} aria-hidden="true">[m
+[32m+[m[32m                        {ticket.status === 'resolved' ? '✓' : ticket.status === 'in-progress' ? '↗' : '•'}[m
+[32m+[m[32m                      </span>[m
+[32m+[m[32m                      <div className="my-performance-activity-copy">[m
+[32m+[m[32m                        <strong>{ticket.subject}</strong>[m
+[32m+[m[32m                        <span>{ticket.id} <i /> {formatActivityDate(ticket.updatedAt)}</span>[m
+[32m+[m[32m                      </div>[m
+[32m+[m[32m                      <span className={`my-performance-status is-${ticket.status}`}>[m
+[32m+[m[32m                        {ticket.status === 'in-progress' ? 'In progress' : ticket.status.charAt(0).toUpperCase() + ticket.status.slice(1)}[m
+[32m+[m[32m                      </span>[m
+[32m+[m[32m                    </li>[m
+[32m+[m[32m                  ))}[m
+[32m+[m[32m                </ul>[m
+[32m+[m[32m              ) : ([m
+[32m+[m[32m                <div className="my-performance-empty">[m
+[32m+[m[32m                  <span aria-hidden="true">✦</span>[m
+[32m+[m[32m                  <strong>No ticket activity yet</strong>[m
+[32m+[m[32m                  <p>Your ticket updates will show here.</p>[m
+[32m+[m[32m                </div>[m
+[32m+[m[32m              )}[m
+[32m+[m[32m            </article>[m
+[32m+[m[32m          </section>[m
+[32m+[m[32m          <p className="my-performance-footnote">SLA achievement is measured against a 24-hour resolution target.</p>[m
+[32m+[m[32m        </>[m
+[32m+[m[32m      )}[m
+[32m+[m[32m    </main>[m
+[32m+[m[32m  );[m
+[32m+[m[32m}[m
+[1mdiff --git a/frontend/src/styles/MyPerformancePage.css b/frontend/src/styles/MyPerformancePage.css[m
+[1mnew file mode 100644[m
+[1mindex 0000000..e0297a2[m
+[1m--- /dev/null[m
+[1m+++ b/frontend/src/styles/MyPerformancePage.css[m
+[36m@@ -0,0 +1,495 @@[m
+[32m+[m[32m.my-performance-page {[m
+[32m+[m[32m  --mp-ink: #182238;[m
+[32m+[m[32m  --mp-muted: #788399;[m
+[32m+[m[32m  --mp-border: #e8ecf3;[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  flex-direction: column;[m
+[32m+[m[32m  gap: 18px;[m
+[32m+[m[32m  min-width: 0;[m
+[32m+[m[32m  color: var(--mp-ink);[m
+[32m+[m[32m  animation: my-performance-enter 240ms ease-out both;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-header,[m
+[32m+[m[32m.my-performance-title,[m
+[32m+[m[32m.my-performance-filters,[m
+[32m+[m[32m.my-performance-period,[m
+[32m+[m[32m.my-performance-panel-heading,[m
+[32m+[m[32m.my-performance-period > div {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-header {[m
+[32m+[m[32m  align-items: flex-end;[m
+[32m+[m[32m  justify-content: space-between;[m
+[32m+[m[32m  gap: 18px;[m
+[32m+[m[32m  flex-wrap: wrap;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-title {[m
+[32m+[m[32m  flex-direction: column;[m
+[32m+[m[32m  gap: 5px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-eyebrow,[m
+[32m+[m[32m.my-performance-section-kicker {[m
+[32m+[m[32m  color: #3020c1;[m
+[32m+[m[32m  font-size: 20px;[m
+[32m+[m[32m  font-weight: 750;[m
+[32m+[m[32m  letter-spacing: 0.13em;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-eyebrow {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 7px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-eyebrow > span {[m
+[32m+[m[32m  width: 7px;[m
+[32m+[m[32m  height: 7px;[m
+[32m+[m[32m  border-radius: 50%;[m
+[32m+[m[32m  background: #5a73ed;[m
+[32m+[m[32m  box-shadow: 0 0 0 4px #edf0ff;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-title h1 {[m
+[32m+[m[32m  margin: 3px 0 0;[m
+[32m+[m[32m  color: #182238;[m
+[32m+[m[32m  font-size: clamp(24px, 3vw, 31px);[m
+[32m+[m[32m  font-weight: 760;[m
+[32m+[m[32m  letter-spacing: -0.045em;[m
+[32m+[m[32m  line-height: 1.15;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-title p {[m
+[32m+[m[32m  margin: 2px 0 0;[m
+[32m+[m[32m  color: var(--mp-muted);[m
+[32m+[m[32m  font-size: 13px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-filters {[m
+[32m+[m[32m  align-items: flex-end;[m
+[32m+[m[32m  gap: 10px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-filters label {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  gap: 5px;[m
+[32m+[m[32m  color: #7d8799;[m
+[32m+[m[32m  font-size: 10px;[m
+[32m+[m[32m  font-weight: 700;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-filters select,[m
+[32m+[m[32m.my-performance-filters input {[m
+[32m+[m[32m  width: 150px;[m
+[32m+[m[32m  height: 39px;[m
+[32m+[m[32m  padding: 0 11px;[m
+[32m+[m[32m  color: #28334a;[m
+[32m+[m[32m  color-scheme: light;[m
+[32m+[m[32m  background: #fff;[m
+[32m+[m[32m  border: 1px solid #e1e6ef;[m
+[32m+[m[32m  border-radius: 10px;[m
+[32m+[m[32m  font: inherit;[m
+[32m+[m[32m  font-size: 12px;[m
+[32m+[m[32m  outline: none;[m
+[32m+[m[32m  box-shadow: 0 2px 7px rgba(25, 39, 68, 0.025);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-filters select:focus-visible,[m
+[32m+[m[32m.my-performance-filters input:focus-visible {[m
+[32m+[m[32m  border-color: #8193f4;[m
+[32m+[m[32m  box-shadow: 0 0 0 3px rgba(83, 112, 239, 0.13);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-period {[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 11px;[m
+[32m+[m[32m  min-height: 58px;[m
+[32m+[m[32m  padding: 10px 15px;[m
+[32m+[m[32m  border: 1px solid #e9ebfb;[m
+[32m+[m[32m  border-radius: 13px;[m
+[32m+[m[32m  background: linear-gradient(100deg, #f8f8ff 0%, #fbfcff 70%, #f5fbf9 100%);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-period-mark {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  width: 34px;[m
+[32m+[m[32m  height: 34px;[m
+[32m+[m[32m  place-items: center;[m
+[32m+[m[32m  color: #566fe5;[m
+[32m+[m[32m  border-radius: 10px;[m
+[32m+[m[32m  background: #e9edff;[m
+[32m+[m[32m  font-size: 18px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-period > div {[m
+[32m+[m[32m  flex-direction: column;[m
+[32m+[m[32m  gap: 2px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-period strong {[m
+[32m+[m[32m  color: #27344e;[m
+[32m+[m[32m  font-size: 12px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-period > div span {[m
+[32m+[m[32m  color: #8992a4;[m
+[32m+[m[32m  font-size: 11px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-sync {[m
+[32m+[m[32m  margin-left: auto;[m
+[32m+[m[32m  color: #6575cf;[m
+[32m+[m[32m  font-size: 10px;[m
+[32m+[m[32m  font-weight: 650;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-kpis {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  grid-template-columns: repeat(4, minmax(0, 1fr));[m
+[32m+[m[32m  gap: 12px;[m
+[32m+[m[32m  margin: 0;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-metric {[m
+[32m+[m[32m  min-width: 0;[m
+[32m+[m[32m  min-height: 108px;[m
+[32m+[m[32m  padding: 16px 18px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-metric.is-blue { --accent: #4f46e5; }[m
+[32m+[m[32m.my-performance-metric.is-amber { --accent: #d97706; }[m
+[32m+[m[32m.my-performance-metric.is-violet { --accent: #7c3aed; }[m
+[32m+[m[32m.my-performance-metric.is-green { --accent: #059669; }[m
+[32m+[m[32m.my-performance-metric.is-teal { --accent: #0891b2; }[m
+[32m+[m
+[32m+[m[32m.my-performance-metric .db-stat-num {[m
+[32m+[m[32m  margin: 0;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-metric-note {[m
+[32m+[m[32m  display: block;[m
+[32m+[m[32m  margin-top: 5px;[m
+[32m+[m[32m  overflow: hidden;[m
+[32m+[m[32m  color: #94a3b8;[m
+[32m+[m[32m  font-size: 10px;[m
+[32m+[m[32m  font-weight: 400;[m
+[32m+[m[32m  letter-spacing: 0;[m
+[32m+[m[32m  line-height: 1.3;[m
+[32m+[m[32m  text-overflow: ellipsis;[m
+[32m+[m[32m  white-space: nowrap;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-charts {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  grid-template-columns: repeat(2, minmax(0, 1fr));[m
+[32m+[m[32m  gap: 14px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-panel {[m
+[32m+[m[32m  min-width: 0;[m
+[32m+[m[32m  overflow: hidden;[m
+[32m+[m[32m  border: 1px solid var(--mp-border);[m
+[32m+[m[32m  border-radius: 15px;[m
+[32m+[m[32m  background: #fff;[m
+[32m+[m[32m  box-shadow: 0 4px 15px rgba(26, 40, 67, 0.035);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-panel-heading {[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: space-between;[m
+[32m+[m[32m  gap: 12px;[m
+[32m+[m[32m  padding: 15px 17px 12px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-panel-heading > div {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  gap: 4px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-panel-heading h2 {[m
+[32m+[m[32m  margin: 0;[m
+[32m+[m[32m  color: #263148;[m
+[32m+[m[32m  font-size: 14px;[m
+[32m+[m[32m  font-weight: 720;[m
+[32m+[m[32m  letter-spacing: -0.015em;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-section-kicker {[m
+[32m+[m[32m  color: #9aa2b1;[m
+[32m+[m[32m  font-size: 8px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-chart-period,[m
+[32m+[m[32m.my-performance-total-badge {[m
+[32m+[m[32m  flex: 0 0 auto;[m
+[32m+[m[32m  padding: 5px 8px;[m
+[32m+[m[32m  color: #79849a;[m
+[32m+[m[32m  border: 1px solid #edf0f5;[m
+[32m+[m[32m  border-radius: 7px;[m
+[32m+[m[32m  background: #fafbfc;[m
+[32m+[m[32m  font-size: 9px;[m
+[32m+[m[32m  font-weight: 650;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-chart {[m
+[32m+[m[32m  height: 220px;[m
+[32m+[m[32m  padding: 0 9px 10px 4px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-tooltip {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  gap: 4px;[m
+[32m+[m[32m  padding: 9px 11px;[m
+[32m+[m[32m  border: 1px solid #e6eaf0;[m
+[32m+[m[32m  border-radius: 9px;[m
+[32m+[m[32m  background: #fff;[m
+[32m+[m[32m  box-shadow: 0 7px 20px rgba(23, 35, 57, 0.12);[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-tooltip span {[m
+[32m+[m[32m  color: #8590a3;[m
+[32m+[m[32m  font-size: 10px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-tooltip strong {[m
+[32m+[m[32m  color: #29364e;[m
+[32m+[m[32m  font-size: 11px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-lower {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  grid-template-columns: minmax(250px, 0.75fr) minmax(0, 1.5fr);[m
+[32m+[m[32m  gap: 14px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-priority-content {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: center;[m
+[32m+[m[32m  gap: clamp(14px, 3vw, 36px);[m
+[32m+[m[32m  min-height: 187px;[m
+[32m+[m[32m  padding: 4px 15px 14px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-donut {[m
+[32m+[m[32m  position: relative;[m
+[32m+[m[32m  width: min(160px, 48%);[m
+[32m+[m[32m  height: 155px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-donut .recharts-wrapper:focus:not(:focus-visible),[m
+[32m+[m[32m.my-performance-donut .recharts-surface:focus:not(:focus-visible),[m
+[32m+[m[32m.my-performance-donut .recharts-pie-sector:focus:not(:focus-visible),[m
+[32m+[m[32m.my-performance-donut :focus:not(:focus-visible) {[m
+[32m+[m[32m  outline: none !important;[m
+[32m+[m[32m  box-shadow: none !important;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-donut .recharts-pie-sector {[m
+[32m+[m[32m  cursor: pointer;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-donut-label {[m
+[32m+[m[32m  position: absolute;[m
+[32m+[m[32m  inset: 0;[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: center;[m
+[32m+[m[32m  flex-direction: column;[m
+[32m+[m[32m  pointer-events: none;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-donut-label strong {[m
+[32m+[m[32m  color: #28344b;[m
+[32m+[m[32m  font-size: 22px;[m
+[32m+[m[32m  font-weight: 750;[m
+[32m+[m[32m  font-variant-numeric: tabular-nums;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-donut-label span {[m
+[32m+[m[32m  color: #929bad;[m
+[32m+[m[32m  font-size: 9px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-priority-legend {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  gap: 13px;[m
+[32m+[m[32m  min-width: 100px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-priority-row {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  grid-template-columns: 8px minmax(0, 1fr) auto;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 8px;[m
+[32m+[m[32m  color: #798398;[m
+[32m+[m[32m  font-size: 10px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-priority-row strong {[m
+[32m+[m[32m  color: #354158;[m
+[32m+[m[32m  font-size: 11px;[m
+[32m+[m[32m  font-variant-numeric: tabular-nums;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-priority-dot {[m
+[32m+[m[32m  width: 7px;[m
+[32m+[m[32m  height: 7px;[m
+[32m+[m[32m  border-radius: 50%;[m
+[32m+[m[32m  background: #f97367;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-priority-dot.is-medium { background: #f5ad45; }[m
+[32m+[m[32m.my-performance-priority-dot.is-low { background: #5bc6a5; }[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-list {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  margin: 0;[m
+[32m+[m[32m  padding: 1px 17px 10px;[m
+[32m+[m[32m  list-style: none;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-list li {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 11px;[m
+[32m+[m[32m  min-width: 0;[m
+[32m+[m[32m  padding: 10px 0;[m
+[32m+[m[32m  border-bottom: 1px solid #f0f2f6;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-list li:last-child { border-bottom: 0; }[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-icon {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  width: 31px;[m
+[32m+[m[32m  height: 31px;[m
+[32m+[m[32m  flex: 0 0 31px;[m
+[32m+[m[32m  place-items: center;[m
+[32m+[m[32m  color: #8b72df;[m
+[32m+[m[32m  border-radius: 9px;[m
+[32m+[m[32m  background: #f3efff;[m
+[32m+[m[32m  font-size: 15px;[m
+[32m+[m[32m  font-weight: 700;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-icon.is-resolved { color: #36a17b; background: #eaf8f2; }[m
+[32m+[m[32m.my-performance-activity-icon.is-open { color: #d19535; background: #fff5e6; }[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-copy {[m
+[32m+[m[32m  display: grid;[m
+[32m+[m[32m  gap: 3px;[m
+[32m+[m[32m  min-width: 0;[m
+[32m+[m[32m  flex: 1;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-copy strong {[m
+[32m+[m[32m  overflow: hidden;[m
+[32m+[m[32m  color: #364159;[m
+[32m+[m[32m  font-size: 10px;[m
+[32m+[m[32m  font-weight: 660;[m
+[32m+[m[32m  text-overflow: ellipsis;[m
+[32m+[m[32m  white-space: nowrap;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-copy > span {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 6px;[m
+[32m+[m[32m  overflow: hidden;[m
+[32m+[m[32m  color: #9aa2b1;[m
+[32m+[m[32m  font-size: 9px;[m
+[32m+[m[32m  white-space: nowrap;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-activity-copy > span i {[m
+[32m+[m[32m  width: 3px;[m
+[32m+[m[32m  height: 3px;[m
+[32m+[m[32m  border-radius: 50%;[m
+[32m+[m[32m  background: #bdc3cf;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-status {[m
+[32m+[m[32m  flex: 0 0 auto;[m
+[32m+[m[32m  padding: 4px 7px;[m
+[32m+[m[32m  color: #bd8732;[m
+[32m+[m[32m  border-radius: 6px;[m
+[32m+[m[32m  background: #fff6e8;[m
+[32m+[m[32m  font-size: 8px;[m
+[32m+[m[32m  font-weight: 700;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-status.is-resolved { color: #328b6b; background: #eaf8f2; }[m
+[32m+[m[32m.my-performance-status.is-in-progress { color: #775fc2; background: #f2efff; }[m
+[32m+[m
+[32m+[m[32m.my-performance-empty {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  min-height: 175px;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: center;[m
+[32m+[m[32m  flex-direction: column;[m
+[32m+[m[32m  color: #a4acba;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-empty > span { color: #7488ed; font-size: 23px; }[m
+[32m+[m[32m.my-performance-empty strong { margin-top: 6px; color: #59657b; font-size: 11px; }[m
+[32m+[m[32m.my-performance-empty p { margin: 4px 0 0; font-size: 10px; }[m
+[32m+[m
+[32m+[m[32m.my-performance-footnote {[m
+[32m+[m[32m  margin: -7px 1px 0;[m
+[32m+[m[32m  color: #a0a7b3;[m
+[32m+[m[32m  font-size: 9px;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-error {[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  justify-content: space-between;[m
+[32m+[m[32m  gap: 16px;[m
+[32m+[m[32m  padding: 16px;[m
+[32m+[m[32m  border: 1px solid #f2d5d4;[m
+[32m+[m[32m  border-radius: 12px;[m
+[32m+[m[32m  background: #fffafa;[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m.my-performance-error > div { display: grid; gap: 4px; }[m
+[32m+[m[32m.my-performance-error strong { color: #8f3734; font-size: 12px; }[m
+[32m+[m[32m.my-performance-error span { color: #a26563; font-size: 11px; }[m
+[32m+[m[32m.my-performance-error button { padding: 8px 12px; color: #fff; border: 0; border-radius: 8px; background: #d45e58; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer; }[m
+[32m+[m
+[32m+[m[32m@keyframes my-performance-enter {[m
+[32m+[m[32m  from { opacity: 0; transform: translateY(5px); }[m
+[32m+[m[32m  to { opacity: 1; transform: translateY(0); }[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m@media (max-width: 980px) {[m
+[32m+[m[32m  .my-performance-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }[m
+[32m+[m[32m  .my-performance-lower { grid-template-columns: minmax(210px, 0.8fr) minmax(0, 1.4fr); }[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m@media (max-width: 720px) {[m
+[32m+[m[32m  .my-performance-page { gap: 14px; }[m
+[32m+[m[32m  .my-performance-header { align-items: flex-start; }[m
+[32m+[m[32m  .my-performance-filters { width: 100%; }[m
+[32m+[m[32m  .my-performance-filters label { flex: 1; }[m
+[32m+[m[32m  .my-performance-filters select,[m
+[32m+[m[32m  .my-performance-filters input { width: 100%; }[m
+[32m+[m[32m  .my-performance-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }[m
+[32m+[m[32m  .my-performance-metric { min-height: 108px; padding: 13px; }[m
+[32m+[m[32m  .my-performance-charts,[m
+[32m+[m[32m  .my-performance-lower { grid-template-columns: minmax(0, 1fr); gap: 11px; }[m
+[32m+[m[32m  .my-performance-chart { height: 205px; }[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m@media (max-width: 380px) {[m
+[32m+[m[32m  .my-performance-title p { font-size: 11px; }[m
+[32m+[m[32m  .my-performance-metric { padding: 11px; }[m
+[32m+[m[32m  .my-performance-metric .db-stat-num { font-size: 21px; }[m
+[32m+[m[32m}[m
+[32m+[m
+[32m+[m[32m@media (prefers-reduced-motion: reduce) {[m
+[32m+[m[32m  .my-performance-page { animation: none; }[m
+[32m+[m[32m}[m

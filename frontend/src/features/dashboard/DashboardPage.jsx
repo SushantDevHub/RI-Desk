@@ -23,6 +23,7 @@ import AskEmployeeDialog from '../tickets/AskEmployeeDialog.jsx';
 import TicketCommentsPanel from '../tickets/TicketCommentsPanel.jsx';
 import { createRealtimeSocket } from '../../utils/socketClient.js';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
 import AppLoader from '../../components/AppLoader.jsx';
 import {
   validateTicketFields,
@@ -2442,32 +2443,12 @@ export default function DashboardPage({
             </tbody>
           </table>
         </div>
-        {onPageChange && totalPages > 1 && (
-          <div className="ticket-pagination-bar">
-            <div className="ticket-pagination-info" aria-hidden="true" />
-
-            <div className="ticket-page-btns">
-              <button
-                type="button"
-                className="ticket-page-btn"
-                onClick={() => onPageChange(Math.max(1, safePage - 1))}
-                disabled={safePage <= 1}
-              >
-                ‹ Prev
-              </button>
-              <span className="ticket-page-indicator">
-                Page <strong>{safePage}</strong> / {totalPages}
-              </span>
-              <button
-                type="button"
-                className="ticket-page-btn"
-                onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
-                disabled={safePage >= totalPages}
-              >
-                Next ›
-              </button>
-            </div>
-          </div>
+        {onPageChange && (
+          <TablePagination
+            currentPage={safePage}
+            totalPages={totalPages}
+            onPageChange={onPageChange}
+          />
         )}
       </>
     );

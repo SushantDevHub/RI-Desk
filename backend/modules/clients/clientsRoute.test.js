@@ -297,6 +297,29 @@ test('Clients API enforces RBAC on KYC/import, supports 16 fields, and detects d
     assert.equal(validCodeEdit.status, 200);
     assert.equal(validEditBody.client.clientCode, 'CL-900');
 
+    // Editing a client with blank whatsappNumber on PUT is rejected (400), valid 10-digit succeeds (200)
+    const emptyWaEdit = await fetch(`http://127.0.0.1:${port}/api/clients/${encodeURIComponent(autoCreateBody.client.id)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ whatsappNumber: '' }),
+    });
+    assert.equal(emptyWaEdit.status, 400);
+
+    const validWaEdit = await fetch(`http://127.0.0.1:${port}/api/clients/${encodeURIComponent(autoCreateBody.client.id)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ whatsappNumber: '9876599999' }),
+    });
+    const validWaEditBody = await validWaEdit.json();
+    assert.equal(validWaEdit.status, 200);
+    assert.equal(validWaEditBody.client.whatsappNumber, '9876599999');
+
     // 3. Searching by Client Code & loading detail by Client Code
     const searchRes = await fetch(`http://127.0.0.1:${port}/api/clients?search=CL-900`, {
       headers: { Authorization: `Bearer ${adminToken}` },

@@ -13,8 +13,11 @@ import {
 import { createRealtimeSocket } from '../../utils/socketClient.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import TicketTimeline from './TicketTimeline.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
+import { getPaginationSlice } from '../../components/paginationUtils.js';
 
 const CLIENT_CODE_REGEX = /^[a-zA-Z0-9._\-\/ #():&]{1,64}$/;
+const SUPPORT_PAGE_SIZE = 10;
 
 const DEFAULT_SUMMARY = { total: 0, open: 0, inProgress: 0, resolved: 0, closed: 0 };
 
@@ -96,6 +99,7 @@ export default function LiveTicketTracker({
   const [dashboardError, setDashboardError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [ticketPage, setTicketPage] = useState(1);
 
   const [selectedTicketId, setSelectedTicketId] = useState(initialTicketId || '');
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -559,6 +563,10 @@ export default function LiveTicketTracker({
     onSessionChange?.(null);
   }
 
+  useEffect(() => {
+    setTicketPage(1);
+  }, [searchQuery, statusFilter]);
+
   const filteredTickets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tickets.filter((ticket) => {
@@ -573,6 +581,12 @@ export default function LiveTicketTracker({
       );
     });
   }, [tickets, searchQuery, statusFilter]);
+
+  const {
+    safePage: safeTicketPage,
+    totalPages: ticketTotalPages,
+    pagedItems: paginatedTickets,
+  } = getPaginationSlice(filteredTickets, ticketPage, SUPPORT_PAGE_SIZE);
 
   // ── 1. OTP Verification Card ──
   if (!verifiedToken) {
@@ -978,8 +992,9 @@ export default function LiveTicketTracker({
           )}
         </div>
       ) : (
+        <>
         <div className="sc-list">
-          {filteredTickets.map((ticket) => (
+          {paginatedTickets.map((ticket) => (
             <article key={ticket.id} className="sc-card sc-ticket-row">
               <div className="sc-ticket-info">
                 <div className="sc-tags">
@@ -1013,6 +1028,17 @@ export default function LiveTicketTracker({
             </article>
           ))}
         </div>
+        {ticketTotalPages > 1 && (
+          <div className="sc-card sc-pagination-card">
+            <TablePagination
+              currentPage={safeTicketPage}
+              totalPages={ticketTotalPages}
+              onPageChange={setTicketPage}
+              compact={true}
+            />
+          </div>
+        )}
+        </>
       )}
     </div>
   );

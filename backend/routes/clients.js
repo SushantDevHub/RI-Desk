@@ -539,6 +539,9 @@ const handleUpdateClient = async (req, res) => {
       }
       const trimmedWhatsapp = String(whatsappNumber || '').trim();
       const normalizedWa = normalizeWhatsAppDigits(trimmedWhatsapp);
+      if (req.method === 'PUT' && (!trimmedWhatsapp || !MOBILE_10_REGEX.test(normalizedWa))) {
+        return res.status(400).json({ error: 'Valid 10-digit WhatsApp Number is required.' });
+      }
       if (trimmedWhatsapp && !MOBILE_10_REGEX.test(normalizedWa)) {
         return res.status(400).json({ error: 'WhatsApp Number must contain 10 digits.' });
       }

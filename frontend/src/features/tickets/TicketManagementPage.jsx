@@ -9,6 +9,7 @@ import AskAdminDialog from './AskAdminDialog.jsx';
 import AskEmployeeDialog from './AskEmployeeDialog.jsx';
 import TicketCommentsPanel from './TicketCommentsPanel.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
 import { validateTicketFields, firstErrorMessage } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import { useMasterCategories } from '../masters/useMasterCategories.js';
@@ -2247,32 +2248,13 @@ export default function TicketManagementPage() {
                 </tbody>
               </table>
             </div>
-            {filteredTickets.length > 0 && totalPages > 1 && (
-              <div className="ticket-pagination-bar">
-                <div className="ticket-pagination-info" aria-hidden="true" />
-
-                <div className="ticket-page-btns">
-                  <button
-                    type="button"
-                    className="ticket-page-btn"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={safeCurrentPage <= 1}
-                  >
-                    ‹ Prev
-                  </button>
-                  <span className="ticket-page-indicator">
-                    Page <strong>{safeCurrentPage}</strong> / {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    className="ticket-page-btn"
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={safeCurrentPage >= totalPages}
-                  >
-                    Next ›
-                  </button>
-                </div>
-              </div>
+            {filteredTickets.length > 0 && (
+              <TablePagination
+                currentPage={safeCurrentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                alwaysShow={true}
+              />
             )}
           </>
         )}

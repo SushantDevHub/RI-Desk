@@ -6,6 +6,7 @@ import {
   getNotificationHistory,
 } from './notificationSettingsApi.js';
 import DateFilterInput from '../../components/DateFilterInput.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
 import '../../styles/NotificationSettingsPage.css';
 
 const MAX_CONTENT_LENGTH = 165;
@@ -571,28 +572,13 @@ export default function NotificationSettingsPage() {
                 </table>
               </div>
 
-              {totalPages > 1 && (
-                <div className="notif-pagination-bar">
-                  <button
-                    type="button"
-                    className="notif-page-btn"
-                    disabled={safePage <= 1}
-                    onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
-                  >
-                    Previous
-                  </button>
-                  <span className="notif-page-indicator">
-                    Page <strong>{safePage}</strong> of <strong>{totalPages}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    className="notif-page-btn"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setHistoryPage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    Next
-                  </button>
-                </div>
+              {totalRecords > 0 && (
+                <TablePagination
+                  currentPage={safePage}
+                  totalPages={totalPages}
+                  onPageChange={setHistoryPage}
+                  alwaysShow={true}
+                />
               )}
             </div>
           </>

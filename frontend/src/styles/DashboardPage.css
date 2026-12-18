@@ -1945,13 +1945,18 @@ html {
 
 .employee-table-card {
   width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   box-shadow:
     0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+.employee-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .employee-table {
