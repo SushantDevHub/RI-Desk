@@ -363,3 +363,29 @@ test('handles real Excel datetime strings, fractional serials, IST Dates, placeh
   assert.equal(matchesClientSearch(visibleClient, 'CL278'), true);
   assert.equal(matchesClientSearch(visibleClient, 'CLI-1262'), false);
 });
+
+test('reads CSV client imports with SheetJS', async () => {
+  const csv = [
+    'Client Code,Company Name (GST),First Name,Last Name,Mobile No,Final Price,Join Date,Services,Features',
+    'CL292,Apex Telecom,Neha,Joshi,9825098250,2200,2026-01-15,Recharge,Web Panel',
+  ].join('\n');
+  const csvBytes = new TextEncoder().encode(csv);
+  const analysis = await readClientSpreadsheetFile({
+    name: 'company-clients.csv',
+    arrayBuffer: async () => csvBytes.buffer,
+  });
+
+  assert.equal(analysis.rawRows.length, 1);
+  assert.equal(analysis.rawRows[0]['Company Name (GST)'], 'Apex Telecom');
+
+  const rows = transformMappedRows(
+    analysis.rawRows,
+    { ...analysis.initialMapping, 'Final Price': 'monthlyRental' },
+    {
+      columnInfos: analysis.columnInfos,
+      autoFillWhatsappFromMobile: true,
+    }
+  );
+  assert.equal(rows[0]._validationError, '');
+  assert.equal(rows[0].clientCode, 'CL292');
+});
