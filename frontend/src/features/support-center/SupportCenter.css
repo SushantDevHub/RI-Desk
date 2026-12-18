@@ -410,6 +410,9 @@
 .sc-comment p { margin: 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
 .sc-reply-bar { display: flex; align-items: center; justify-content: space-between; }
 
+.sc-pagination-card { padding: 10px 14px; }
+.sc-pagination-card .ri-pagination-bar { border-top: 0; padding: 0; background: transparent; }
+
 @keyframes scFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes scStageReveal { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes scGrowX { from { transform: scaleX(0); } to { transform: scaleX(1); } }

@@ -12,6 +12,7 @@ import {
 } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
 
 const ENTITY_META = {
   ticket: { label: 'Tickets', pillClass: 'is-ticket' },
@@ -688,30 +689,12 @@ export default function StatusMasterPanel() {
 
         {/* Pagination */}
         {!loading && filteredStatuses.length > 0 && (
-          <div className="masters-pagination">
-            <span className="masters-pagination-info" aria-hidden="true" />
-            <div className="masters-pagination-controls">
-              <button
-                type="button"
-                className="masters-page-btn"
-                disabled={safePage <= 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              >
-                Prev
-              </button>
-              <span className="masters-page-indicator">
-                Page {safePage} of {totalPages}
-              </span>
-              <button
-                type="button"
-                className="masters-page-btn"
-                disabled={safePage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+          <TablePagination
+            currentPage={safePage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+            alwaysShow={true}
+          />
         )}
       </div>
 

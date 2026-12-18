@@ -4,6 +4,7 @@ import { API_BASE } from '../../config/api.js';
 import ContactClientDialog from '../tickets/ContactClientDialog.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 import MultiSelectDropdown from '../../components/MultiSelectDropdown.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
 import {
   readClientSpreadsheetFile,
   transformMappedRows,
@@ -570,6 +571,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       },
       {
         requireClientCode: Boolean(editingClient) || !autoGenerateClientCode,
+        requireWhatsapp: Boolean(editingClient),
         existingClients: clients,
         excludeClientId: editingClient?.id || '',
       }
@@ -2271,34 +2273,13 @@ export default function ClientManagementPage({ isAdmin = true }) {
               </tbody>
             </table>
           </div>
-          {filteredClients.length > 0 && totalPages > 1 && (
-            <div className="client-pagination-bar">
-              <div className="client-pagination-info" aria-hidden="true" />
-
-              <div className="client-pagination-controls">
-                <div className="client-page-btns">
-                  <button
-                    type="button"
-                    className="client-page-btn"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={safeCurrentPage <= 1}
-                  >
-                    ‹ Prev
-                  </button>
-                  <span className="client-page-indicator">
-                    Page <strong>{safeCurrentPage}</strong> / {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    className="client-page-btn"
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={safeCurrentPage >= totalPages}
-                  >
-                    Next ›
-                  </button>
-                </div>
-              </div>
-            </div>
+          {filteredClients.length > 0 && (
+            <TablePagination
+              currentPage={safeCurrentPage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              alwaysShow={true}
+            />
           )}
         </>
         )}
@@ -2456,7 +2437,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     id="client-mobile"
                     type="tel"
                     inputMode="numeric"
-                    maxLength={15}
+                    maxLength={10}
                     className={fieldErrors.mobileNumber ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.mobileNumber)}
                     required
@@ -2471,14 +2452,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
                 <div className="client-form-field">
                   <div className="client-label-with-action">
-                    <label htmlFor="client-whatsapp">WhatsApp Number</label>
-                    <button
-                      type="button"
-                      className="client-same-mobile-btn"
-                      onClick={handleSameAsMobile}
-                    >
-                      Same as Mobile
-                    </button>
+                    <label htmlFor="client-whatsapp">
+                      WhatsApp Number{' '}
+                      {Boolean(editingClient) && <span className="req-star">*</span>}
+                    </label>
                   </div>
                   <input
                     id="client-whatsapp"
@@ -2487,7 +2464,10 @@ export default function ClientManagementPage({ isAdmin = true }) {
                     maxLength={10}
                     className={fieldErrors.whatsappNumber ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.whatsappNumber)}
-                    placeholder="10-digit WhatsApp number (Optional)"
+                    required={Boolean(editingClient)}
+                    placeholder={
+                      editingClient ? 'e.g. 9823456789' : '10-digit WhatsApp number (Optional)'
+                    }
                     value={form.whatsappNumber}
                     onChange={(e) => handleFormChange('whatsappNumber', e.target.value)}
                   />

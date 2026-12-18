@@ -4,6 +4,8 @@ import { getToken } from '../auth/authApi.js';
 import { API_BASE } from '../../config/api.js';
 import ContactClientDialog from '../tickets/ContactClientDialog.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
+import TablePagination from '../../components/TablePagination.jsx';
+import { getPaginationSlice } from '../../components/paginationUtils.js';
 import {
   sanitizeDigits,
   validateEmployeeForm,
@@ -15,6 +17,7 @@ import { useMasterStatuses } from '../masters/useMasterStatuses.js';
 import '../../styles/DashboardPage.css';
 
 const API_URL = `${API_BASE}/users`;
+const EMPLOYEE_PAGE_SIZE = 10;
 
 const EMPTY_FORM = {
   name: '',
@@ -62,7 +65,14 @@ function notifyEmployeesSync() {
 
 function EyeIcon({ visible }) {
   if (visible) {
-    return (
+    const {
+    safePage,
+    totalPages,
+    startIndex,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
+
+  return (
       <svg
         width="16"
         height="16"
@@ -79,6 +89,13 @@ function EyeIcon({ visible }) {
       </svg>
     );
   }
+
+  const {
+    safePage,
+    totalPages,
+    startIndex,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
 
   return (
     <svg
@@ -122,6 +139,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   const [employeeToDelete, setEmployeeToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [highlightedEmployeeId, setHighlightedEmployeeId] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
   const { designationTitles, getDesignationByTitle } = useMasterDesignations();
   const [contactDialog, setContactDialog] = useState(null);
@@ -142,7 +160,14 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   }
 
   useEffect(() => {
-    return () => {
+    const {
+    safePage,
+    totalPages,
+    startIndex,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
+
+  return () => {
       if (messageTimeoutRef.current) {
         clearTimeout(messageTimeoutRef.current);
       }
@@ -441,6 +466,13 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     }
   }
 
+  const {
+    safePage,
+    totalPages,
+    startIndex,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
+
   return (
     <div className="employee-page">
 
@@ -490,26 +522,27 @@ export default function EmployeeListPage({ onCreateEmployee }) {
       ) : (
         !error && (
           <div className="employee-table-card">
-            <table className="employee-table">
-              <thead>
-                <tr>
-                  <th>Employee</th>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Mobile Number</th>
-                  <th>Designation</th>
-                  <th style={{ width: 120, textAlign: 'center' }}>Employee Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
+            <div className="employee-table-scroll">
+              <table className="employee-table">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Mobile Number</th>
+                    <th>Designation</th>
+                    <th style={{ width: 120, textAlign: 'center' }}>Employee Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
 
-              <tbody>
-                {employees.map((employee, index) => (
-                  <tr
-                    key={employee.id}
-                    className={highlightedEmployeeId === employee.id ? 'employee-row-highlight' : ''}
-                  >
-                    <td>{index + 1}</td>
+                <tbody>
+                  {paginatedEmployees.map((employee, index) => (
+                    <tr
+                      key={employee.id}
+                      className={highlightedEmployeeId === employee.id ? 'employee-row-highlight' : ''}
+                    >
+                      <td>{startIndex + index + 1}</td>
 
                     <td>
                       <strong>{employee.name}</strong>
@@ -584,7 +617,14 @@ export default function EmployeeListPage({ onCreateEmployee }) {
 
                     {(() => {
                       const matchedEmpDesig = getDesignationByTitle(employee.designation);
-                      return (
+                      const {
+    safePage,
+    totalPages,
+    startIndex,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
+
+  return (
                         <td>
                           {matchedEmpDesig ? (
                             <span className="employee-designation-plain">
@@ -626,7 +666,14 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                               borderColor: `${customColor}40`,
                             }
                           : undefined;
-                        return (
+                        const {
+    safePage,
+    totalPages,
+    startIndex,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
+
+  return (
                           <select
                             className={`employee-status-badge-select ${
                               isBuiltIn ? `status-${empStatus}` : ''
@@ -699,8 +746,15 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                     </td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
+            <TablePagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              onPageChange={setCurrentPage}
+              alwaysShow={true}
+            />
           </div>
         )
       )}
@@ -991,7 +1045,14 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                 const selectedEditDesig = matchedEditDesig
                   ? matchedEditDesig.title
                   : String(editingEmployee.designation || '').trim();
-                return (
+                const {
+    safePage,
+    totalPages,
+    startIndex,
+    pagedItems: paginatedEmployees,
+  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
+
+  return (
                   <label htmlFor="edit-designation-select" className="employee-form-full">
                     Designation
                     <select

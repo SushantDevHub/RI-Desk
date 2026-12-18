@@ -395,7 +395,7 @@ export function validateEmployeeForm(
 
 export function validateClientForm(
   data = {},
-  { requireClientCode = false, existingClients = null, excludeClientId = '' } = {}
+  { requireClientCode = false, requireWhatsapp = false, existingClients = null, excludeClientId = '' } = {}
 ) {
   const errors = {};
   const clientCode = String(data.clientCode || '').trim();
@@ -463,7 +463,9 @@ export function validateClientForm(
     errors.mobileNumber = 'Enter a valid Mobile Number (7–15 digits).';
   }
 
-  if (waRaw && !MOBILE_10_REGEX.test(canonicalWa)) {
+  if (!waRaw && requireWhatsapp) {
+    errors.whatsappNumber = 'WhatsApp Number is required.';
+  } else if (waRaw && !MOBILE_10_REGEX.test(canonicalWa)) {
     errors.whatsappNumber = 'Enter a valid 10-digit WhatsApp Number.';
   }
 
