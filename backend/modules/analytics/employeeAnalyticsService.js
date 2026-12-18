@@ -206,6 +206,17 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
       return [normalized.employeeKey, normalized];
     })
   );
+  const employeeNameMatches = new Map();
+  for (const employee of employeeMap.values()) {
+    const cleanName = employee.name.trim().toLowerCase();
+    if (!cleanName) continue;
+    if (!employeeNameMatches.has(cleanName)) {
+      employeeNameMatches.set(cleanName, employee);
+    } else {
+      // Mark ambiguous duplicate names so we only fall back when unambiguous
+      employeeNameMatches.set(cleanName, null);
+    }
+  }
   const monthlyResolvedByEmployee = new Map(
     [...employeeMap.keys()].map((key) => [key, Array(12).fill(0)])
   );
@@ -215,8 +226,12 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
   }));
 
   for (const ticket of ticketRows) {
-    const assignedToId = String(ticket.assignedToId || ticket.assignedEmployeeId || '');
-    const assignedEmployee = employeeMap.get(assignedToId);
+    const assignedToId = String(ticket.assignedToId || ticket.assignedEmployeeId || '').trim();
+    let assignedEmployee = assignedToId ? employeeMap.get(assignedToId) : null;
+    if (!assignedEmployee && !assignedToId && ticket.assignedTo) {
+      assignedEmployee =
+        employeeNameMatches.get(String(ticket.assignedTo).trim().toLowerCase()) || null;
+    }
     if (!assignedEmployee) {
       continue;
     }
@@ -251,7 +266,8 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
       b.totalAssignedTickets - a.totalAssignedTickets ||
       a.name.localeCompare(b.name)
   );
-  const leaderboard = employees.slice(0, 10).map((employee) => ({
+  const resolvedEmployees = employees.filter((employee) => employee.resolvedAssignedTickets > 0);
+  const leaderboard = resolvedEmployees.slice(0, 10).map((employee) => ({
     employeeKey: employee.employeeKey,
     name: employee.name,
     designation: employee.designation,
@@ -259,7 +275,6 @@ export function buildEmployeeAnalytics(employeeRows = [], ticketRows = [], range
     totalTickets: employee.resolvedAssignedTickets,
     totalAssignedTickets: employee.totalAssignedTickets,
   }));
-  const resolvedEmployees = employees.filter((employee) => employee.resolvedAssignedTickets > 0);
 
   return {
     period: range.period,
@@ -379,6 +394,8 @@ export function buildEmployeeHistoryReport(
     tickets,
     page,
     pageSize,
+    totalItems: totalResolvedTickets,
+    totalPages: Math.max(1, Math.ceil(totalResolvedTickets / pageSize)),
     hasMore,
   };
 }

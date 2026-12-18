@@ -344,9 +344,55 @@ test('buildEmployeeHistoryReport filters summary, stats, charts, and tickets str
     { period: 'yearly', year: '2026' },
     new Date('2026-12-16T12:00:00.000Z')
   );
-  const yearlyHistory = buildEmployeeHistoryReport(employee, allTickets, allTickets, yearlyRange);
+  const yearlyHistory = buildEmployeeHistoryReport(employee, allTickets, allTickets, yearlyRange, {
+    page: 1,
+    pageSize: 3,
+  });
   assert.equal(yearlyHistory.summary.totalResolvedTickets, 4);
+  assert.equal(yearlyHistory.totalItems, 4);
+  assert.equal(yearlyHistory.totalPages, 2);
+  assert.equal(yearlyHistory.hasMore, true);
   assert.equal(yearlyHistory.chart.length, 12);
   assert.equal(yearlyHistory.chart[10].totalTickets, 1);
   assert.equal(yearlyHistory.chart[11].totalTickets, 3);
+});
+
+test('employee analytics leaderboard excludes zero-resolved employees and falls back to unique assignedTo name', () => {
+  const range = parseEmployeeAnalyticsPeriod(
+    { period: 'weekly', year: '2026', week: '51' },
+    new Date('2026-12-18T12:00:00.000Z')
+  );
+  const report = buildEmployeeAnalytics(
+    [
+      { id: 2, name: 'Test1', designation: 'Support', status: 'active' },
+      { id: 4, name: 'Devop Web', designation: 'Support', status: 'inactive' },
+      { id: 5, name: 'raju', designation: 'Support', status: 'active' },
+    ],
+    [
+      {
+        id: 'TKT-1005',
+        status: 'resolved',
+        createdAt: '2026-12-11T09:52:07.880Z',
+        resolvedAt: '2026-12-16T06:38:38.488Z',
+        assignedToId: 2,
+      },
+      {
+        id: 'TKT-LEGACY',
+        status: 'resolved',
+        createdAt: '2026-12-15T09:00:00.000Z',
+        resolvedAt: '2026-12-15T12:00:00.000Z',
+        assignedTo: 'raju',
+      },
+    ],
+    range
+  );
+
+  assert.deepEqual(
+    report.leaderboard.map((e) => ({ id: e.employeeKey, total: e.totalTickets })),
+    [
+      { id: '5', total: 1 },
+      { id: '2', total: 1 },
+    ]
+  );
+  assert.equal(report.employees.length, 3);
 });

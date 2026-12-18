@@ -28,21 +28,59 @@ function normalizeSqlMobile(column) {
   return `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(TRIM(${column}), '+', ''), ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), '/', '')`;
 }
 
-function buildClientTicketMatch(identity) {
-  const clauses = [];
-  const params = [];
+function buildClientTicketMatch(
+  identity,
+  { isRegisteredClient = false, requireNameOnSharedContact = false } = {}
+) {
+  const legacyClauses = [];
+  const legacyParams = [];
+
+  const nonConflictingEmailClause = identity.email
+    ? `(COALESCE(NULLIF(TRIM(t.clientEmail), ''), NULLIF(TRIM(t.customerEmail), ''), NULLIF(TRIM(t.email), ''), '') = '' OR LOWER(TRIM(COALESCE(NULLIF(TRIM(t.clientEmail), ''), NULLIF(TRIM(t.customerEmail), ''), NULLIF(TRIM(t.email), ''), ''))) = ?)`
+    : '';
+
+  const nameMatchClause =
+    identity.names.length > 0
+      ? `(${['t.client', 't.customer', 't.companyName']
+          .map((col) => `LOWER(TRIM(COALESCE(${col}, ''))) IN (${identity.names.map(() => '?').join(', ')})`)
+          .join(' OR ')})`
+      : '';
 
   if (identity.mobile) {
     for (const column of ['t.clientMobile', 't.customerMobile']) {
-      clauses.push(`${normalizeSqlMobile(column)} = ?`);
-      params.push(identity.mobile);
+      if (requireNameOnSharedContact && nameMatchClause) {
+        legacyClauses.push(`(${normalizeSqlMobile(column)} = ? AND ${nameMatchClause})`);
+        legacyParams.push(identity.mobile, ...identity.names, ...identity.names, ...identity.names);
+      } else if (nonConflictingEmailClause && nameMatchClause) {
+        legacyClauses.push(
+          `(${normalizeSqlMobile(column)} = ? AND (${nonConflictingEmailClause} OR ${nameMatchClause}))`
+        );
+        legacyParams.push(
+          identity.mobile,
+          identity.email,
+          ...identity.names,
+          ...identity.names,
+          ...identity.names
+        );
+      } else if (nonConflictingEmailClause) {
+        legacyClauses.push(`(${normalizeSqlMobile(column)} = ? AND ${nonConflictingEmailClause})`);
+        legacyParams.push(identity.mobile, identity.email);
+      } else {
+        legacyClauses.push(`${normalizeSqlMobile(column)} = ?`);
+        legacyParams.push(identity.mobile);
+      }
     }
   }
 
   if (identity.email) {
     for (const column of ['t.clientEmail', 't.customerEmail', 't.email']) {
-      clauses.push(`LOWER(TRIM(${column})) = ?`);
-      params.push(identity.email);
+      if (requireNameOnSharedContact && nameMatchClause) {
+        legacyClauses.push(`(LOWER(TRIM(${column})) = ? AND ${nameMatchClause})`);
+        legacyParams.push(identity.email, ...identity.names, ...identity.names, ...identity.names);
+      } else {
+        legacyClauses.push(`LOWER(TRIM(${column})) = ?`);
+        legacyParams.push(identity.email);
+      }
     }
   }
 
@@ -50,15 +88,48 @@ function buildClientTicketMatch(identity) {
     const contactlessTicket =
       `COALESCE(NULLIF(TRIM(t.clientMobile), ''), NULLIF(TRIM(t.customerMobile), ''), '') = '' ` +
       `AND COALESCE(NULLIF(TRIM(t.clientEmail), ''), NULLIF(TRIM(t.customerEmail), ''), NULLIF(TRIM(t.email), ''), '') = ''`;
-    for (const column of ['t.client', 't.customer']) {
+    for (const column of ['t.client', 't.customer', 't.companyName']) {
       for (const name of identity.names) {
-        clauses.push(`(${contactlessTicket} AND LOWER(TRIM(${column})) = ?)`);
-        params.push(name);
+        legacyClauses.push(`(${contactlessTicket} AND LOWER(TRIM(${column})) = ?)`);
+        legacyParams.push(name);
       }
     }
   }
 
-  return { clause: clauses.length ? clauses.join(' OR ') : '1 = 0', params };
+  if (!isRegisteredClient) {
+    if (!legacyClauses.length) return { clause: '1 = 0', params: [] };
+    return {
+      clause: `(COALESCE(NULLIF(TRIM(t.clientId), ''), '') = '' AND COALESCE(NULLIF(TRIM(t.clientCode), ''), '') = '' AND (${legacyClauses.join(' OR ')}))`,
+      params: legacyParams,
+    };
+  }
+
+  const directClauses = [];
+  const directParams = [];
+
+  if (identity.clientId) {
+    directClauses.push(`TRIM(COALESCE(t.clientId, '')) = ?`);
+    directParams.push(identity.clientId);
+  }
+
+  if (identity.clientCode) {
+    directClauses.push(
+      `(COALESCE(NULLIF(TRIM(t.clientId), ''), '') = '' AND LOWER(TRIM(COALESCE(t.clientCode, ''))) = ?)`
+    );
+    directParams.push(identity.clientCode.toLowerCase());
+  }
+
+  if (legacyClauses.length > 0) {
+    directClauses.push(
+      `(COALESCE(NULLIF(TRIM(t.clientId), ''), '') = '' AND COALESCE(NULLIF(TRIM(t.clientCode), ''), '') = '' AND (${legacyClauses.join(' OR ')}))`
+    );
+    directParams.push(...legacyParams);
+  }
+
+  return {
+    clause: directClauses.length ? directClauses.join(' OR ') : '1 = 0',
+    params: directParams,
+  };
 }
 
 export function createClientAnalyticsRouter({
@@ -98,9 +169,9 @@ router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
       }
     } else {
       const [ticketRows] = await pool.execute(
-        `SELECT id, client, customer, clientMobile, customerMobile,
-                clientEmail, customerEmail, email, createdAt, createdById,
-                assignedToId, assignedEmployeeId, assignedTo
+        `SELECT id, clientId, clientCode, companyName, client, customer,
+                clientMobile, customerMobile, clientEmail, customerEmail, email,
+                createdAt, createdById, assignedToId, assignedEmployeeId, assignedTo
          FROM tickets AS t
          WHERE t.id = ? AND ${visibility.clause}
          LIMIT 1`,
@@ -124,11 +195,33 @@ router.get('/clients/:clientKey/tickets', authenticate, async (req, res) => {
       identitySource,
       clientKey.type === 'client'
     );
-    if (!identity.mobile && !identity.email && identity.names.length === 0) {
+    if (!identity.clientId && !identity.clientCode && !identity.mobile && !identity.email && identity.names.length === 0) {
       return res.status(404).json({ error: 'Client history not found.' });
     }
 
-    const match = buildClientTicketMatch(identity);
+    let requireNameOnSharedContact = false;
+    if (clientKey.type === 'client' && (identity.mobile || identity.email)) {
+      const [otherClients] = await pool.execute(
+        `SELECT id, mobileNumber, whatsappNumber, email
+         FROM clients
+         WHERE id <> ?`,
+        [identitySource.id]
+      );
+      requireNameOnSharedContact = (Array.isArray(otherClients) ? otherClients : []).some(
+        (other) => {
+          const otherIdentity = getClientHistoryIdentity(other, true);
+          return (
+            (identity.mobile && otherIdentity.mobile === identity.mobile) ||
+            (identity.email && otherIdentity.email === identity.email)
+          );
+        }
+      );
+    }
+
+    const match = buildClientTicketMatch(identity, {
+      isRegisteredClient: clientKey.type === 'client',
+      requireNameOnSharedContact,
+    });
     const offset = (page - 1) * HISTORY_PAGE_SIZE;
     const safeLimit = HISTORY_PAGE_SIZE + 1;
     const safeOffset = Math.max(0, Math.trunc(offset));
@@ -191,7 +284,8 @@ router.get('/clients', authenticate, async (req, res) => {
          ORDER BY name ASC, id ASC`
       ),
       pool.execute(
-        `SELECT t.id, t.status, t.client, t.customer,
+        `SELECT t.id, t.status, t.clientId, t.clientCode, t.companyName,
+                t.client, t.customer,
                 t.clientMobile, t.customerMobile,
                 t.clientEmail, t.customerEmail, t.email, t.createdAt
          FROM tickets AS t

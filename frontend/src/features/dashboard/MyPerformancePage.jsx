@@ -14,6 +14,8 @@ import {
 } from 'recharts';
 import { API_BASE } from '../../config/api.js';
 import { getToken } from '../auth/authApi.js';
+import TablePagination from '../../components/TablePagination.jsx';
+import { openInputCalendarPicker } from '../../utils/formNavigation.js';
 import '../../styles/ClientAnalyticsPage.css';
 import '../../styles/MyPerformancePage.css';
 
@@ -168,7 +170,7 @@ export default function MyPerformancePage({ user }) {
   const currentMonth = getCurrentMonth();
   const currentWeek = getIsoWeek(new Date());
   const currentYear = String(new Date().getUTCFullYear());
-  const [period, setPeriod] = useState('monthly');
+  const [period, setPeriod] = useState('weekly');
   const [month, setMonth] = useState(currentMonth);
   const [week, setWeek] = useState(currentWeek);
   const [year, setYear] = useState(currentYear);
@@ -182,7 +184,7 @@ export default function MyPerformancePage({ user }) {
   const [historySummary, setHistorySummary] = useState(null);
   const [historyPeriodMeta, setHistoryPeriodMeta] = useState(null);
   const [historyPage, setHistoryPage] = useState(1);
-  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyTotalPages, setHistoryTotalPages] = useState(1);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
 
@@ -252,9 +254,7 @@ export default function MyPerformancePage({ user }) {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Failed to load resolved ticket history.');
         if (active) {
-          setHistory((previous) =>
-            historyPage === 1 ? data.tickets || [] : [...previous, ...(data.tickets || [])]
-          );
+          setHistory(Array.isArray(data.tickets) ? data.tickets : []);
           setHistorySummary(data.summary || null);
           setHistoryPeriodMeta({
             period: data.period || period,
@@ -262,7 +262,16 @@ export default function MyPerformancePage({ user }) {
             month: data.month,
             week: data.week,
           });
-          setHistoryHasMore(Boolean(data.hasMore));
+          const computedPages =
+            Number(data.totalPages) ||
+            Math.max(
+              1,
+              Math.ceil(
+                Number(data.summary?.totalResolvedTickets || 0) /
+                  Number(data.pageSize || HISTORY_PAGE_SIZE)
+              )
+            );
+          setHistoryTotalPages(computedPages);
         }
       } catch (loadError) {
         if (active && loadError.name !== 'AbortError') {
@@ -314,7 +323,7 @@ export default function MyPerformancePage({ user }) {
     setHistorySummary(null);
     setHistoryPeriodMeta(null);
     setHistoryPage(1);
-    setHistoryHasMore(false);
+    setHistoryTotalPages(1);
     setHistoryError('');
   }
 
@@ -325,7 +334,7 @@ export default function MyPerformancePage({ user }) {
 
   function resetAnalyticsFilters() {
     resetHistoryState();
-    setPeriod('monthly');
+    setPeriod('weekly');
     setMonth(currentMonth);
     setWeek(currentWeek);
     setYear(currentYear);
@@ -372,28 +381,28 @@ export default function MyPerformancePage({ user }) {
               <option value="yearly">Yearly</option>
             </select>
           </label>
-          {period === 'monthly' ? (
-            <label>
-              <span>Month</span>
-              <input
-                type="month"
-                className="analytics-filter-range"
-                value={month}
-                max={currentMonth}
-                onChange={(event) => handleMonthChange(event.target.value)}
-                aria-label="Performance month"
-              />
-            </label>
-          ) : period === 'weekly' ? (
+          {period === 'weekly' ? (
             <label>
               <span>Week</span>
               <input
                 type="week"
                 className="analytics-filter-range"
                 value={week}
-                max={currentWeek}
+                onClick={openInputCalendarPicker}
                 onChange={(event) => handleWeekChange(event.target.value)}
                 aria-label="Performance week"
+              />
+            </label>
+          ) : period === 'monthly' ? (
+            <label>
+              <span>Month</span>
+              <input
+                type="month"
+                className="analytics-filter-range"
+                value={month}
+                onClick={openInputCalendarPicker}
+                onChange={(event) => handleMonthChange(event.target.value)}
+                aria-label="Performance month"
               />
             </label>
           ) : (
@@ -411,7 +420,7 @@ export default function MyPerformancePage({ user }) {
               </select>
             </label>
           )}
-          {(period !== 'monthly' || month !== currentMonth) && (
+          {(period !== 'weekly' || week !== currentWeek) && (
             <button
               type="button"
               className="analytics-filter-clear"
@@ -458,18 +467,37 @@ export default function MyPerformancePage({ user }) {
           <section className="my-performance-charts" aria-label="Resolution analytics">
             <article className="my-performance-panel my-performance-trend-panel">
               <div className="my-performance-panel-heading">
-                <div><span className="my-performance-section-kicker">YEAR OVERVIEW</span><h2>Monthly resolution trend</h2></div>
-                <span className="my-performance-chart-period">{selectedYear}</span>
+                {period === 'weekly' ? (
+                  <>
+                    <div><span className="my-performance-section-kicker">WEEK OVERVIEW</span><h2>Weekly resolution trend</h2></div>
+                    <span className="my-performance-chart-period">{activePeriodLabel}</span>
+                  </>
+                ) : (
+                  <>
+                    <div><span className="my-performance-section-kicker">YEAR OVERVIEW</span><h2>Monthly resolution trend</h2></div>
+                    <span className="my-performance-chart-period">{selectedYear}</span>
+                  </>
+                )}
               </div>
               <div className="my-performance-chart">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart accessibilityLayer={false} data={report?.monthlyResolutionTrend || []} margin={{ top: 12, right: 10, left: -18, bottom: 0 }}>
-                    <CartesianGrid vertical={false} stroke="#edf0f5" />
-                    <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
-                    <Tooltip content={<PerformanceTooltip />} cursor={false} />
-                    <Bar dataKey="totalTickets" fill="#73c9af" radius={[5, 5, 0, 0]} maxBarSize={28} />
-                  </BarChart>
+                  {period === 'weekly' ? (
+                    <BarChart accessibilityLayer={false} data={report?.weeklyResolutionTrend || []} margin={{ top: 12, right: 10, left: -12, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#edf0f5" />
+                      <XAxis dataKey="day" interval={0} tickLine={false} axisLine={false} tick={{ fill: '#64748b', fontSize: 12, fontWeight: 500 }} />
+                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
+                      <Tooltip content={<PerformanceTooltip />} cursor={false} />
+                      <Bar dataKey="totalTickets" fill="#16a34a" activeBar={{ fill: '#15803d' }} radius={[6, 6, 0, 0]} maxBarSize={44} />
+                    </BarChart>
+                  ) : (
+                    <BarChart accessibilityLayer={false} data={report?.monthlyResolutionTrend || []} margin={{ top: 12, right: 10, left: -18, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#edf0f5" />
+                      <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#8b94a5', fontSize: 11 }} />
+                      <Tooltip content={<PerformanceTooltip />} cursor={false} />
+                      <Bar dataKey="totalTickets" fill="#73c9af" radius={[5, 5, 0, 0]} maxBarSize={28} />
+                    </BarChart>
+                  )}
                 </ResponsiveContainer>
               </div>
             </article>
@@ -663,23 +691,13 @@ export default function MyPerformancePage({ user }) {
               </div>
             )}
 
-            {(historyHasMore || historyError) && (
-              <div className="client-analytics-history-footer">
-                <button
-                  type="button"
-                  className="client-analytics-secondary-button"
-                  onClick={() =>
-                    setHistoryPage((current) => current + (historyError ? 0 : 1))
-                  }
-                  disabled={historyLoading}
-                >
-                  {historyLoading
-                    ? 'Loading…'
-                    : historyError
-                      ? 'Retry loading tickets'
-                      : `Load older tickets (${HISTORY_PAGE_SIZE})`}
-                </button>
-              </div>
+            {historyTotalPages > 1 && (
+              <TablePagination
+                currentPage={historyPage}
+                totalPages={historyTotalPages}
+                onPageChange={setHistoryPage}
+                compact={true}
+              />
             )}
           </section>
         </div>

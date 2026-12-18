@@ -15,6 +15,9 @@ import {
 } from 'recharts';
 import { API_BASE } from '../../config/api.js';
 import { getToken } from '../auth/authApi.js';
+import TablePagination from '../../components/TablePagination.jsx';
+import { getPaginationSlice } from '../../components/paginationUtils.js';
+import { openInputCalendarPicker } from '../../utils/formNavigation.js';
 import '../../styles/ClientAnalyticsPage.css';
 
 const CHART_COLORS = [
@@ -30,6 +33,7 @@ const CHART_COLORS = [
   '#e11d48',
 ];
 const HISTORY_PAGE_SIZE = 50;
+const ANALYTICS_TABLE_PAGE_SIZE = 10;
 
 function getCurrentMonth() {
   const now = new Date();
@@ -160,12 +164,17 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
   const [historySummary, setHistorySummary] = useState(null);
   const [historyPeriodMeta, setHistoryPeriodMeta] = useState(null);
   const [historyPage, setHistoryPage] = useState(1);
-  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyTotalPages, setHistoryTotalPages] = useState(1);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
+  const [clientsPage, setClientsPage] = useState(1);
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  useEffect(() => {
+    setClientsPage(1);
+  }, [period, month, week, year]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -214,6 +223,10 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
 
   const selectedClientKey = selectedClient?.clientKey || '';
   useEffect(() => {
+    setClientsPage(1);
+  }, [period, month, week, year]);
+
+  useEffect(() => {
     if (!selectedClientKey) return undefined;
 
     const controller = new AbortController();
@@ -245,9 +258,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
           throw new Error(data.error || 'Failed to load ticket history.');
         }
         if (active) {
-          setHistory((previous) =>
-            historyPage === 1 ? data.tickets || [] : [...previous, ...(data.tickets || [])]
-          );
+          setHistory(Array.isArray(data.tickets) ? data.tickets : []);
           setHistorySummary(data.summary || null);
           setHistoryPeriodMeta({
             period: data.period || period,
@@ -255,7 +266,16 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
             month: data.month,
             week: data.week,
           });
-          setHistoryHasMore(Boolean(data.hasMore));
+          const computedPages =
+            Number(data.totalPages) ||
+            Math.max(
+              1,
+              Math.ceil(
+                Number(data.summary?.totalTickets || 0) /
+                  Number(data.pageSize || HISTORY_PAGE_SIZE)
+              )
+            );
+          setHistoryTotalPages(computedPages);
         }
       } catch (loadError) {
         if (active && loadError.name !== 'AbortError') {
@@ -301,13 +321,18 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
     : displayedPeriodLabel;
   const weeklyTicketTotal =
     report?.weeklyWaveChart?.reduce((total, day) => total + day.totalTickets, 0) || 0;
+  const {
+    safePage: safeClientsPage,
+    totalPages: clientsTotalPages,
+    pagedItems: paginatedClients,
+  } = getPaginationSlice(report?.clients || [], clientsPage, ANALYTICS_TABLE_PAGE_SIZE);
 
   function resetHistoryState() {
     setHistory([]);
     setHistorySummary(null);
     setHistoryPeriodMeta(null);
     setHistoryPage(1);
-    setHistoryHasMore(false);
+    setHistoryTotalPages(1);
     setHistoryError('');
   }
 
@@ -381,6 +406,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 type="week"
                 className="analytics-filter-range"
                 value={week}
+                onClick={openInputCalendarPicker}
                 onChange={(event) => handleWeekChange(event.target.value)}
                 aria-label="Analytics week"
               />
@@ -392,6 +418,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 type="month"
                 className="analytics-filter-range"
                 value={month}
+                onClick={openInputCalendarPicker}
                 onChange={(event) => handleMonthChange(event.target.value)}
                 aria-label="Analytics month"
               />
@@ -735,6 +762,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                 </span>
               </div>
               {report.clients.length ? (
+                <>
                 <div className="client-analytics-table-wrap">
                   <table className="client-analytics-table">
                     <thead>
@@ -750,7 +778,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                       </tr>
                     </thead>
                     <tbody>
-                      {report.clients.map((client) => {
+                      {paginatedClients.map((client) => {
                         const isInactive =
                           String(client.status || 'active').toLowerCase() === 'inactive';
                         return (
@@ -790,6 +818,13 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  currentPage={safeClientsPage}
+                  totalPages={clientsTotalPages}
+                  onPageChange={setClientsPage}
+                  alwaysShow={true}
+                />
+              </>
               ) : (
                 <div className="client-analytics-empty">
                   No client ticket activity was found for this period.
@@ -896,23 +931,13 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
               </div>
             )}
 
-            {(historyHasMore || historyError) && (
-              <div className="client-analytics-history-footer">
-                <button
-                  type="button"
-                  className="client-analytics-secondary-button"
-                  onClick={() =>
-                    setHistoryPage((current) => current + (historyError ? 0 : 1))
-                  }
-                  disabled={historyLoading}
-                >
-                  {historyLoading
-                    ? 'Loading…'
-                    : historyError
-                      ? 'Retry loading tickets'
-                      : `Load older tickets (${HISTORY_PAGE_SIZE})`}
-                </button>
-              </div>
+            {historyTotalPages > 1 && (
+              <TablePagination
+                currentPage={historyPage}
+                totalPages={historyTotalPages}
+                onPageChange={setHistoryPage}
+                compact={true}
+              />
             )}
           </section>
         </div>

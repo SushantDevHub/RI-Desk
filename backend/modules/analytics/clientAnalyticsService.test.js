@@ -320,6 +320,76 @@ test('buildClientHistoryReport scopes summary and tickets strictly to the active
   assert.deepEqual(monthlyHistory.tickets.map((t) => t.id), ['TKT-W50', 'TKT-W51']);
 
   const yearlyRange = parseClientAnalyticsPeriod({ period: 'yearly', year: '2026' });
-  const yearlyHistory = buildClientHistoryReport(clientTickets, clientTickets, yearlyRange);
+  const yearlyHistory = buildClientHistoryReport(clientTickets, clientTickets, yearlyRange, {
+    page: 1,
+    pageSize: 2,
+  });
   assert.equal(yearlyHistory.summary.totalTickets, 3);
+  assert.equal(yearlyHistory.totalItems, 3);
+  assert.equal(yearlyHistory.totalPages, 2);
+  assert.equal(yearlyHistory.hasMore, true);
+});
+
+test('buildClientAnalytics prioritizes clientId and clientCode and avoids misattributing shared mobile numbers', () => {
+  const range = parseClientAnalyticsPeriod({ period: 'monthly', month: '2026-12' });
+  const report = buildClientAnalytics(
+    [
+      {
+        id: 'CLI-1004',
+        clientCode: 'CL289',
+        name: 'Devop Web',
+        companyName: 'Devop Web.in',
+        mobileNumber: '6207232311',
+        email: 'webdevop005@gmail.com',
+        status: 'inactive',
+      },
+      {
+        id: 'CLI-1008',
+        clientCode: 'CL285',
+        name: 'rakesh Kumar',
+        companyName: 'allpay.in',
+        mobileNumber: '6207232311',
+        email: 'webdevop005@gmail.com',
+        status: 'active',
+      },
+    ],
+    [
+      {
+        id: 'TKT-1019',
+        clientId: 'CLI-1008',
+        clientCode: 'CL285',
+        client: 'rakesh Kumar',
+        companyName: 'allpay.in',
+        clientMobile: '6207232311',
+        clientEmail: 'webdevop005@gmail.com',
+        status: 'open',
+        createdAt: '2026-12-17T10:05:40.462Z',
+      },
+      {
+        id: 'TKT-1018',
+        client: 'test2',
+        companyName: 'companytest.in',
+        clientMobile: '6207232311',
+        clientEmail: 'test2@gmail.com',
+        status: 'open',
+        createdAt: '2026-12-17T06:42:35.063Z',
+      },
+      {
+        id: 'TKT-1005',
+        client: 'Devop Web',
+        clientMobile: '6207232311',
+        clientEmail: 'webdevop005@gmail.com',
+        status: 'resolved',
+        createdAt: '2026-12-11T09:52:07.880Z',
+      },
+    ],
+    range
+  );
+
+  const byKey = new Map(report.clients.map((c) => [c.clientKey, c]));
+  assert.equal(byKey.get('client:CLI-1008')?.totalTickets, 1);
+  assert.equal(byKey.get('client:CLI-1008')?.clientCode, 'CL285');
+  assert.equal(byKey.get('client:CLI-1004')?.totalTickets, 1);
+  assert.equal(byKey.get('client:CLI-1004')?.clientCode, 'CL289');
+  assert.equal(byKey.get('ticket:TKT-1018')?.totalTickets, 1);
 });

@@ -178,9 +178,12 @@ function getIdentity(record, isClientRecord = false) {
   );
   const names = isClientRecord
     ? [record.name, record.companyName].map(normalizeName).filter(Boolean)
-    : [record.client, record.customer].map(normalizeName).filter(Boolean);
+    : [record.client, record.customer, record.companyName].map(normalizeName).filter(Boolean);
 
   return {
+    clientId: String(
+      isClientRecord ? record.id || '' : record.clientId || ''
+    ).trim(),
     clientCode: String(record?.clientCode || '').trim(),
     mobile,
     email,
@@ -188,7 +191,7 @@ function getIdentity(record, isClientRecord = false) {
     displayName: String(
       isClientRecord
         ? record.name || record.companyName || ''
-        : record.client || record.customer || ''
+        : record.client || record.customer || record.companyName || ''
     ).trim(),
     displayMobile: String(
       isClientRecord
@@ -229,6 +232,95 @@ function compareClients(a, b) {
   return b.totalTickets - a.totalTickets || a.name.localeCompare(b.name);
 }
 
+function resolveMatchingClientGroup(
+  identity,
+  groups,
+  clientByCode,
+  identityCandidates,
+  groupMeta
+) {
+  // 1. Direct relational clientId match always wins
+  if (identity.clientId) {
+    const direct = groups.get(`client:${identity.clientId}`);
+    if (direct) return direct;
+  }
+
+  // 2. Direct Client Code match wins when clientId did not already bind elsewhere
+  if (identity.clientCode) {
+    const byCode = clientByCode.get(identity.clientCode.toLowerCase());
+    if (byCode) return byCode;
+  }
+
+  const keys = getIdentityKeys(identity);
+  const candidates = new Set();
+  const addCandidates = (key) => {
+    if (!key) return;
+    for (const candidate of identityCandidates.get(key) || []) {
+      candidates.add(candidate);
+    }
+  };
+
+  if (keys.mobile) addCandidates(keys.mobile);
+  if (keys.email) addCandidates(keys.email);
+  if (!keys.mobile && !keys.email) {
+    for (const nameKey of keys.names) addCandidates(nameKey);
+  }
+
+  if (candidates.size === 0) return null;
+
+  const candidateList = [...candidates];
+  if (candidateList.length === 1) {
+    const only = candidateList[0];
+    const meta = groupMeta.get(only);
+    const hasNameOverlap = Boolean(
+      meta && identity.names.some((name) => meta.namesSet.has(name))
+    );
+    const hasConflictingEmail = Boolean(
+      identity.email && meta?.email && identity.email !== meta.email
+    );
+    if (hasConflictingEmail && !hasNameOverlap) {
+      return null;
+    }
+    return only;
+  }
+
+  // Disambiguate when multiple clients share a mobile or email
+  let bestGroup = null;
+  let bestScore = -1;
+  let tie = false;
+
+  for (const candidate of candidateList) {
+    const meta = groupMeta.get(candidate);
+    if (!meta) continue;
+    const hasNameOverlap = identity.names.some((name) => meta.namesSet.has(name));
+    const hasEmailMatch = Boolean(identity.email && meta.email === identity.email);
+    const hasConflictingEmail = Boolean(
+      identity.email && meta.email && identity.email !== meta.email
+    );
+    const hasMobileMatch = Boolean(identity.mobile && meta.mobile === identity.mobile);
+
+    if (hasConflictingEmail && !hasNameOverlap) continue;
+    if (!hasNameOverlap && !hasEmailMatch && identity.names.length > 0 && meta.namesSet.size > 0) {
+      continue;
+    }
+
+    let score = 0;
+    if (hasNameOverlap) score += 4;
+    if (hasEmailMatch) score += 2;
+    if (hasMobileMatch) score += 1;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestGroup = candidate;
+      tie = false;
+    } else if (score === bestScore) {
+      tie = true;
+    }
+  }
+
+  return !tie && bestScore > 0 ? bestGroup : null;
+}
+
 export function buildClientAnalytics(
   clientRows,
   ticketRows,
@@ -236,7 +328,9 @@ export function buildClientAnalytics(
   deletedSyncMap = null
 ) {
   const groups = new Map();
-  const identityGroups = new Map();
+  const clientByCode = new Map();
+  const identityCandidates = new Map();
+  const groupMeta = new Map();
   const weeklyDailyCounts = Array(7).fill(0);
   const tombstones =
     deletedSyncMap && typeof deletedSyncMap === 'object' ? deletedSyncMap : null;
@@ -264,9 +358,21 @@ export function buildClientAnalytics(
   }
 
   function registerIdentity(identity, group) {
+    groupMeta.set(group, {
+      mobile: identity.mobile,
+      email: identity.email,
+      namesSet: new Set(identity.names),
+    });
+    if (identity.clientCode) {
+      const codeKey = identity.clientCode.toLowerCase();
+      if (!clientByCode.has(codeKey)) clientByCode.set(codeKey, group);
+    }
     const keys = getIdentityKeys(identity);
     for (const key of [keys.mobile, keys.email, ...keys.names]) {
-      if (key && !identityGroups.has(key)) identityGroups.set(key, group);
+      if (!key) continue;
+      if (!identityCandidates.has(key)) identityCandidates.set(key, []);
+      const list = identityCandidates.get(key);
+      if (!list.includes(group)) list.push(group);
     }
   }
 
@@ -282,22 +388,21 @@ export function buildClientAnalytics(
     if (Number.isNaN(createdAt.getTime())) continue;
 
     const identity = getIdentity(ticket);
-    if (!identity.mobile && !identity.email && identity.names.length === 0) {
+    if (!identity.clientId && !identity.clientCode && !identity.mobile && !identity.email && identity.names.length === 0) {
       if (range.period === 'weekly' && !isTicketFromDeletedClient(ticket, identity, createdAt)) {
         const weekdayIndex = (createdAt.getUTCDay() + 6) % 7;
         weeklyDailyCounts[weekdayIndex] += 1;
       }
       continue;
     }
-    const keys = getIdentityKeys(identity);
-    const group =
-      (keys.mobile && identityGroups.get(keys.mobile)) ||
-      (keys.email && identityGroups.get(keys.email)) ||
-      ((!keys.mobile && !keys.email &&
-        keys.names.map((key) => identityGroups.get(key)).find(Boolean)) ||
-        null);
 
-    let target = group;
+    let target = resolveMatchingClientGroup(
+      identity,
+      groups,
+      clientByCode,
+      identityCandidates,
+      groupMeta
+    );
     if (!target) {
       if (isTicketFromDeletedClient(ticket, identity, createdAt)) {
         continue;
@@ -475,6 +580,8 @@ export function buildClientHistoryReport(
     tickets,
     page,
     pageSize,
+    totalItems: totalTickets,
+    totalPages: Math.max(1, Math.ceil(totalTickets / pageSize)),
     hasMore,
   };
 }
