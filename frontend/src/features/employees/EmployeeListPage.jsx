@@ -1,5 +1,6 @@
 
 import { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { getToken } from '../auth/authApi.js';
 import { API_BASE } from '../../config/api.js';
 import ContactClientDialog from '../tickets/ContactClientDialog.jsx';
@@ -63,41 +64,24 @@ function notifyEmployeesSync() {
   } catch {}
 }
 
+
 function EyeIcon({ visible }) {
-  if (visible) {
-    const {
-    safePage,
-    totalPages,
-    startIndex,
-    pagedItems: paginatedEmployees,
-  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
-
-  return (
-      <svg
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
-        <circle cx="12" cy="12" r="3" />
-      </svg>
-    );
-  }
-
-  const {
-    safePage,
-    totalPages,
-    startIndex,
-    pagedItems: paginatedEmployees,
-  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
-
-  return (
+  return visible ? (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  ) : (
     <svg
       width="16"
       height="16"
@@ -159,20 +143,13 @@ export default function EmployeeListPage({ onCreateEmployee }) {
     }, duration);
   }
 
-  useEffect(() => {
-    const {
-    safePage,
-    totalPages,
-    startIndex,
-    pagedItems: paginatedEmployees,
-  } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
-
+ useEffect(() => {
   return () => {
-      if (messageTimeoutRef.current) {
-        clearTimeout(messageTimeoutRef.current);
-      }
-    };
-  }, []);
+    if (messageTimeoutRef.current) {
+      clearTimeout(messageTimeoutRef.current);
+    }
+  };
+}, []);
 
   // Fetch employees from the backend.
   async function fetchEmployees() {
@@ -760,7 +737,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
       )}
 
       {/* Create Employee popup */}
-      {showCreateDialog && (
+      {showCreateDialog && createPortal((
         <div
           className="employee-dialog-overlay"
           onMouseDown={(event) => {
@@ -973,10 +950,10 @@ export default function EmployeeListPage({ onCreateEmployee }) {
             </form>
           </section>
         </div>
-      )}
+      ), document.body)}
 
       {/* Edit Employee popup */}
-      {editingEmployee && (
+      {editingEmployee && createPortal((
         <div
           className="employee-dialog-overlay"
           onMouseDown={(event) => {
@@ -1229,7 +1206,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
             </form>
           </section>
         </div>
-      )}
+      ), document.body)}
 
       {/* Delete confirmation popup */}
       {employeeToDelete && (

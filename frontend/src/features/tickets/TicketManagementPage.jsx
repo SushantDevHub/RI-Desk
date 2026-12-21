@@ -9,6 +9,7 @@ import AskAdminDialog from './AskAdminDialog.jsx';
 import AskEmployeeDialog from './AskEmployeeDialog.jsx';
 import TicketCommentsPanel from './TicketCommentsPanel.jsx';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
+import ModalPortal from '../../components/ModalPortal.jsx';
 import TablePagination from '../../components/TablePagination.jsx';
 import { validateTicketFields, firstErrorMessage } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
@@ -48,6 +49,7 @@ export function CreateTicketDialog({
   if (!open) return null;
 
   return (
+    <ModalPortal>
     <div
       className="ticket-dialog-overlay"
       onMouseDown={(event) => {
@@ -63,7 +65,6 @@ export function CreateTicketDialog({
         <div className="ticket-dialog-header">
           <div>
             <h2 id="create-ticket-title">Add Ticket</h2>
-            <p>Enter the details of the support request.</p>
           </div>
 
           <button
@@ -91,11 +92,6 @@ export function CreateTicketDialog({
             errors={createFieldErrors}
             categories={categories}
           />
-
-          <p className="ticket-form-hint">
-            New tickets start unassigned. An administrator can assign them afterward.
-          </p>
-
           <div className="ticket-dialog-actions">
             <button
               type="button"
@@ -117,6 +113,7 @@ export function CreateTicketDialog({
         </form>
       </section>
     </div>
+    </ModalPortal>
   );
 }
 
@@ -630,7 +627,7 @@ export function TicketFormFields({
           aria-invalid={Boolean(errors.description)}
           value={values.description}
           onChange={(e) => onChange('description', e.target.value.slice(0, 250))}
-          placeholder="Explain the issue in detail (max 250 characters)..."
+          placeholder="Explain the issue in detail."
           required
         />
         {errors.description && <span className="ri-field-error">{errors.description}</span>}
@@ -2275,6 +2272,7 @@ export default function TicketManagementPage() {
 
       {/* EDIT TICKET DIALOG */}
       {editingTicket && (
+        <ModalPortal>
         <div className="ticket-dialog-overlay">
           <section
             className="ticket-dialog"
@@ -2337,6 +2335,7 @@ export default function TicketManagementPage() {
             </form>
           </section>
         </div>
+        </ModalPortal>
       )}
 
       {/* DELETE CONFIRMATION DIALOG */}
@@ -2362,6 +2361,7 @@ export default function TicketManagementPage() {
 
       {/* VIEW DESCRIPTION DIALOG */}
       {viewingTicket && (
+        <ModalPortal>
         <div
           className="ticket-dialog-overlay"
           onClick={() => setViewingTicket(null)}
@@ -2684,6 +2684,7 @@ export default function TicketManagementPage() {
             </div>
           </section>
         </div>
+        </ModalPortal>
       )}
 
       {/* ═══════════════════════════════════════

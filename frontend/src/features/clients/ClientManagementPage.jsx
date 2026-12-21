@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { getToken } from '../auth/authApi.js';
 import { API_BASE } from '../../config/api.js';
 import ContactClientDialog from '../tickets/ContactClientDialog.jsx';
@@ -2289,7 +2290,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       {/* ────────────────────────────────────────────────────────
           CREATE / EDIT CLIENT MODAL DIALOG
       ──────────────────────────────────────────────────────── */}
-      {isAdmin && dialogOpen && (
+      {isAdmin && dialogOpen && createPortal((
         <div
           className="client-modal-overlay"
           onMouseDown={(e) => {
@@ -2713,12 +2714,12 @@ export default function ClientManagementPage({ isAdmin = true }) {
             </form>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {/* ────────────────────────────────────────────────────────
           VIEW CLIENT DETAILS MODAL
       ──────────────────────────────────────────────────────── */}
-      {viewingClient && (
+      {viewingClient && createPortal((
         <div
           className="client-modal-overlay"
           onMouseDown={(e) => {
@@ -3140,7 +3141,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {/* ────────────────────────────────────────────────────────
           DELETE CONFIRMATION DIALOG (SAME AS DELETE TICKET DIALOG)
@@ -3165,7 +3166,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
       {/* ────────────────────────────────────────────────────────
           INTELLIGENT EXCEL / CSV IMPORT DIALOG (ADMIN ONLY)
       ──────────────────────────────────────────────────────── */}
-      {isAdmin && importDialogOpen && (
+      {isAdmin && importDialogOpen && createPortal((
         <div
           className="client-modal-overlay"
           onMouseDown={(e) => {
@@ -3804,7 +3805,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
             </div>
           </div>
         </div>
-      )}
+      ), document.body)}
 
       {/* ────────────────────────────────────────────────────────
           CONTACT CLIENT DIALOG (PHONE CALL, WHATSAPP, EMAIL)

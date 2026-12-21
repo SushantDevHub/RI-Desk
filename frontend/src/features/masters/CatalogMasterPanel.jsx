@@ -9,6 +9,7 @@ import {
 } from '../../utils/formValidation.js';
 import { handleFormEnterKeyDown } from '../../utils/formNavigation.js';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
+import ModalPortal from '../../components/ModalPortal.jsx';
 import TablePagination from '../../components/TablePagination.jsx';
 
 const CATALOG_CONFIG = {
@@ -618,6 +619,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
 
       {/* Add / Edit Modal */}
       {modalOpen && (
+        <ModalPortal>
         <div
           className="masters-modal-overlay"
           onClick={(e) => {
@@ -752,6 +754,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Two-Step Delete Confirmation */}

@@ -2213,13 +2213,13 @@ background: linear-gradient(#312b9b, #4f46e5);}
 .employee-dialog-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: 1300;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.58);
-  backdrop-filter: blur(2px);
+  background: rgba(15, 23, 42, 0.35);
+  backdrop-filter: blur(6px);
 }
 
 .employee-dialog {
@@ -4305,7 +4305,7 @@ background: linear-gradient(#312b9b, #4f46e5);}
 
 .db-mobile-bottom-nav {
   position: fixed;
-  z-index: 1202;
+  z-index: 20;
   right: 12px;
   bottom: var(--db-mobile-nav-bottom);
   left: 12px;
@@ -4374,7 +4374,7 @@ background: linear-gradient(#312b9b, #4f46e5);}
 
   .db-mobile-more-backdrop {
     position: fixed;
-    z-index: 1200;
+    z-index: 21;
     inset: 0 0 calc(var(--db-mobile-nav-bottom) + var(--db-mobile-nav-height));
     display: block;
     padding: 0;
@@ -4385,7 +4385,7 @@ background: linear-gradient(#312b9b, #4f46e5);}
 
   .db-mobile-more-sheet {
     position: fixed;
-    z-index: 1201;
+    z-index: 22;
     right: 0;
     bottom: calc(var(--db-mobile-nav-bottom) + var(--db-mobile-nav-height));
     left: 0;
