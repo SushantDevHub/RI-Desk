@@ -2,6 +2,7 @@ import cors from 'cors';
 import { getAllowedOriginList, isOriginAllowed } from './publicAppUrl.js';
 
 const REQUIRED_ORIGINS = [
+  'https://ri-desk-beta.vercel.app',
   'https://ri-desk-rvce.vercel.app',
   'https://ri-desk-wz5s.vercel.app',
   'http://localhost:5173',

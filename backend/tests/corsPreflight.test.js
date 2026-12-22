@@ -20,6 +20,7 @@ test('allows explicit RI-Desk origins and handles credential-free CORS preflight
 
   try {
     const allowed = [
+      'https://ri-desk-beta.vercel.app',
       'https://ri-desk-rvce.vercel.app',
       'https://ri-desk-wz5s.vercel.app',
       'http://localhost:5173',
