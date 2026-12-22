@@ -10,6 +10,7 @@ import {
   getAllUsers,
   updateUser,
 } from '../utils/userStore.js';
+import { isDatabaseConnected } from '../config/db.js';
 import { createChannelNotification } from '../utils/notificationStore.js';
 import { dispatchEventNotification } from '../utils/eventNotificationService.js';
 import { authenticate, requireAdmin } from '../middleware/verifyToken.js';
@@ -131,6 +132,18 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     const user = await findUserByMobile(cleanMobile);
 
     if (!user) {
+      if (!isDatabaseConnected()) {
+        const fallbackUsers = await getAllUsers();
+        if (fallbackUsers.length === 0) {
+          console.warn('[Auth Login] Rejected (503): database disconnected and user store is empty.');
+          return res.status(503).json({
+            error: 'Authentication service is unavailable because the database is not connected.',
+          });
+        }
+      }
+      console.warn(
+        `[Auth Login] Rejected (401): user not found (storage=${isDatabaseConnected() ? 'mysql' : 'json-fallback'}).`
+      );
       return res.status(401).json({
         error: 'Invalid mobile number or password.',
       });
@@ -144,12 +157,18 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       : password === user.password;
 
     if (!isPasswordValid) {
+      console.warn(
+        `[Auth Login] Rejected (401): password mismatch (userId=${user.id}, role=${user.role}, hashFormat=${isBcrypt ? 'bcrypt' : 'legacy'}).`
+      );
       return res.status(401).json({
         error: 'Invalid mobile number or password.',
       });
     }
 
     if (user.role !== 'admin' && user.status === 'inactive') {
+      console.warn(
+        `[Auth Login] Rejected (403): inactive account (userId=${user.id}, role=${user.role}).`
+      );
       return res.status(403).json({
         error: 'Your account is currently inactive. Please contact your administrator.',
       });

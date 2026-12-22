@@ -701,13 +701,25 @@ for (const col of clientExtraCols) {
   `);
 }
 
-async function createBootstrapConnection({ host, port, user, password }) {
+function getDbSslConfig() {
+  const raw = String(process.env.DB_SSL || '').trim().toLowerCase();
+  if (!raw || raw === 'false' || raw === '0' || raw === 'off' || raw === 'disable') {
+    return undefined;
+  }
+  if (raw === 'no-verify' || raw === 'insecure') {
+    return { rejectUnauthorized: false };
+  }
+  return { rejectUnauthorized: true };
+}
+
+async function createBootstrapConnection({ host, port, user, password, ssl }) {
   try {
     return await mysql.createConnection({
       host,
       port,
       user,
       password,
+      ...(ssl ? { ssl } : {}),
       charset: 'utf8mb4',
       connectTimeout: 5000,
     });
@@ -720,6 +732,7 @@ async function createBootstrapConnection({ host, port, user, password }) {
           port,
           user,
           password,
+          ...(ssl ? { ssl } : {}),
           charset: 'utf8mb4',
           connectTimeout: 5000,
         });
@@ -752,17 +765,22 @@ export async function connectDB(options = {}) {
 
   const { host, port, user, database } = getDbConfigInfo();
   const password = envConfig.DB_PASSWORD;
+  const ssl = getDbSslConfig();
 
   try {
     if (!quietOnError) {
-      console.log(`[MySQL] Connecting to ${host}:${port} (DB: ${database})...`);
+      console.log(
+        `[MySQL] Connecting to ${host}:${port} (DB: ${database}, SSL: ${ssl ? (ssl.rejectUnauthorized ? 'verify' : 'no-verify') : 'off'})...`
+      );
     }
 
-    const bootstrapConn = await createBootstrapConnection({ host, port, user, password });
-    await bootstrapConn.query(
-      `CREATE DATABASE IF NOT EXISTS \`${database.replace(/`/g, '')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
-    );
-    await bootstrapConn.end();
+    if (isLocalHost(host)) {
+      const bootstrapConn = await createBootstrapConnection({ host, port, user, password, ssl });
+      await bootstrapConn.query(
+        `CREATE DATABASE IF NOT EXISTS \`${database.replace(/`/g, '')}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
+      );
+      await bootstrapConn.end();
+    }
 
     pool = mysql.createPool({
       host,
@@ -770,6 +788,7 @@ export async function connectDB(options = {}) {
       user,
       password,
       database,
+      ...(ssl ? { ssl } : {}),
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
@@ -794,7 +813,9 @@ export async function connectDB(options = {}) {
   } catch (error) {
     dbConnected = false;
     if (!quietOnError) {
-      console.error(`\x1b[31m[MySQL Connection Error]\x1b[0m ${error.message}`);
+      console.error(
+        `\x1b[31m[MySQL Connection Error]\x1b[0m Code: ${error.code || 'UNKNOWN'} | ${error.message}`
+      );
       console.log('[Database] Falling back to local JSON data store until MySQL becomes available.');
     }
     if (autoReconnect) {
