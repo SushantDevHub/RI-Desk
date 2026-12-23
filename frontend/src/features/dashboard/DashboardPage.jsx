@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { Component, useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
@@ -2089,7 +2090,7 @@ export default function DashboardPage({
                                 {capitalize(rawCat)} (no longer active)
                               </span>
                             )}
-                            <select
+                            <RoundedSelect
                               className="ticket-row-badge-select"
                               disabled={!canEditTicketFields(ticket, user)}
                               style={{
@@ -2117,7 +2118,7 @@ export default function DashboardPage({
                                   {cat}
                                 </option>
                               ))}
-                            </select>
+                            </RoundedSelect>
                           </>
                         );
                       })()}
@@ -2126,7 +2127,7 @@ export default function DashboardPage({
 
                   <td>
                     <div className="ticket-row-cell-wrap">
-                      <select
+                      <RoundedSelect
                         className="ticket-row-badge-select"
                         disabled={!canEditTicketFields(ticket, user)}
                         style={{
@@ -2144,7 +2145,7 @@ export default function DashboardPage({
                         <option value="low" style={{ color: '#334155' }}>● Low</option>
                         <option value="medium" style={{ color: '#334155' }}>● Medium</option>
                         <option value="high" style={{ color: '#dc2626', fontWeight: 600 }}>● High</option>
-                      </select>
+                      </RoundedSelect>
                     </div>
                   </td>
 
@@ -2188,7 +2189,7 @@ export default function DashboardPage({
                                 },
                               ];
                           return (
-                            <select
+                            <RoundedSelect
                               className={`ticket-row-badge-select${
                                 isStatusResolved ? ' is-resolved' : ''
                               }`}
@@ -2210,7 +2211,7 @@ export default function DashboardPage({
                                   {opt.label}
                                 </option>
                               ))}
-                            </select>
+                            </RoundedSelect>
                           );
                         })()
                       )}
@@ -2258,7 +2259,7 @@ export default function DashboardPage({
                   <td>
                     {isAdmin ? (
                       <div className="ticket-row-cell-wrap">
-                        <select
+                        <RoundedSelect
                           className="ticket-row-badge-select ticket-row-assigned-select"
                           style={{
                             color: currentAssignedId ? '#1e293b' : '#94a3b8',
@@ -2313,7 +2314,7 @@ export default function DashboardPage({
                               {ticket.assignedTo}
                             </option>
                           )}
-                        </select>
+                        </RoundedSelect>
                       </div>
                     ) : (
                       <span>{ticket.assignedTo || 'Unassigned'}</span>
@@ -3777,7 +3778,7 @@ export default function DashboardPage({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <label className="ticket-pagesize-label">
                     <span>Show:</span>
-                    <select
+                    <RoundedSelect
                       className="ticket-pagesize-select"
                       value={ticketPageSize}
                       onChange={(e) => setTicketPageSize(Number(e.target.value))}
@@ -3787,7 +3788,7 @@ export default function DashboardPage({
                       <option value={25}>25</option>
                       <option value={50}>50</option>
                       <option value={100}>100</option>
-                    </select>
+                    </RoundedSelect>
                   </label>
 
                   {selectedStat && (
@@ -4503,11 +4504,11 @@ export default function DashboardPage({
               <div className="ticket-dialog-actions">
                 <button
                   type="button"
-                  className="ticket-cancel-button"
+                  className="ri-close-btn"
                   onClick={closeEditTicket}
                   disabled={savingTicket}
                 >
-                  Cancel
+                  Close
                 </button>
 
                 <button
@@ -4717,14 +4718,14 @@ export default function DashboardPage({
               <div className="pwd-dialog-actions">
                 <button
                   type="button"
-                  className="pwd-dialog-cancel-btn"
+                  className="ri-close-btn"
                   onClick={() => {
                     resetPasswordForm();
                     setShowPasswordModal(false);
                   }}
                   disabled={passwordLoading}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"
@@ -4886,14 +4887,14 @@ export default function DashboardPage({
               <div className="pwd-dialog-actions">
                 <button
                   type="button"
-                  className="pwd-dialog-cancel-btn"
+                  className="ri-close-btn"
                   onClick={() => {
                     resetPinForm();
                     setShowPinModal(false);
                   }}
                   disabled={pinLoading}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"
@@ -4953,11 +4954,11 @@ export default function DashboardPage({
             <div className="logout-dialog-actions">
               <button
                 type="button"
-                className="logout-cancel-btn"
+                className="ri-close-btn"
                 onClick={handleCancelLogout}
                 autoFocus
               >
-                Cancel
+                Close
               </button>
 
               <button

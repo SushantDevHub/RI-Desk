@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import {
   getNotificationSettings,
@@ -399,7 +400,7 @@ export default function NotificationSettingsPage() {
               </div>
 
               <div className="notif-filters-wrap">
-                <select
+                <RoundedSelect
                   className="notif-filter-select select-event-filter"
                   value={historyFilters.eventKey}
                   onChange={(e) =>
@@ -413,9 +414,9 @@ export default function NotificationSettingsPage() {
                       {ev.label}
                     </option>
                   ))}
-                </select>
+                </RoundedSelect>
 
-                <select
+                <RoundedSelect
                   className="notif-filter-select select-channel-filter"
                   value={historyFilters.channel}
                   onChange={(e) =>
@@ -426,9 +427,9 @@ export default function NotificationSettingsPage() {
                   <option value="">All Platforms</option>
                   <option value="email">Email</option>
                   <option value="whatsapp">WhatsApp</option>
-                </select>
+                </RoundedSelect>
 
-                <select
+                <RoundedSelect
                   className="notif-filter-select select-status-filter"
                   value={historyFilters.status}
                   onChange={(e) =>
@@ -439,7 +440,7 @@ export default function NotificationSettingsPage() {
                   <option value="">All Statuses</option>
                   <option value="sent">Sent</option>
                   <option value="failed">Failed</option>
-                </select>
+                </RoundedSelect>
               </div>
             </div>
 
@@ -478,7 +479,7 @@ export default function NotificationSettingsPage() {
 
                 <label className="notif-pagesize-label">
                   <span>Show</span>
-                  <select
+                  <RoundedSelect
                     className="notif-pagesize-select"
                     value={historyPageSize}
                     onChange={(e) => setHistoryPageSize(Number(e.target.value) || 10)}
@@ -488,7 +489,7 @@ export default function NotificationSettingsPage() {
                     <option value={25}>25</option>
                     <option value={50}>50</option>
                     <option value={100}>100</option>
-                  </select>
+                  </RoundedSelect>
                 </label>
             </div>
 
@@ -759,11 +760,11 @@ export default function NotificationSettingsPage() {
               <div className="notif-modal-footer">
                 <button
                   type="button"
-                  className="notif-btn-secondary"
+                  className="ri-close-btn"
                   onClick={() => setEditingEvent(null)}
                   disabled={savingTemplate}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button type="submit" className="notif-btn-primary" disabled={savingTemplate}>
                   {savingTemplate ? 'Saving Template...' : 'Save Changes'}

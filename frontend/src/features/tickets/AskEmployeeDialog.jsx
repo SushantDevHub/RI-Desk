@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useState, useEffect } from 'react';
 import { getToken } from '../auth/authApi.js';
 import { sendChannelNotification } from '../notifications/notificationApi.js';
@@ -249,7 +250,7 @@ export default function AskEmployeeDialog({
               <label htmlFor="ask-emp-select" className="ask-emp-field-label">
                 Choose Employee <span className="req">*</span>
               </label>
-              <select
+              <RoundedSelect
                 id="ask-emp-select"
                 className="ask-emp-select"
                 value={selectedEmployeeId}
@@ -272,7 +273,7 @@ export default function AskEmployeeDialog({
                       {emp.name}
                     </option>
                   ))}
-              </select>
+              </RoundedSelect>
             </div>
           )}
 

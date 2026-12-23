@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useEffect, useState } from 'react';
 import {
   Bar,
@@ -388,7 +389,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
         <div className="client-analytics-filters">
           <label>
             <span>Period</span>
-            <select
+            <RoundedSelect
               className="analytics-filter-period"
               value={period}
               onChange={(event) => handlePeriodChange(event.target.value)}
@@ -397,7 +398,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
               <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
               <option value="yearly">Yearly</option>
-            </select>
+            </RoundedSelect>
           </label>
           {period === 'weekly' ? (
             <label>
@@ -426,7 +427,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
           ) : (
             <label>
               <span>Year</span>
-              <select
+              <RoundedSelect
                 className="analytics-filter-range"
                 value={year}
                 onChange={(event) => handleYearChange(event.target.value)}
@@ -437,7 +438,7 @@ export default function ClientAnalyticsPage({ showPageTitle = true } = {}) {
                     {availableYear}
                   </option>
                 ))}
-              </select>
+              </RoundedSelect>
             </label>
           )}
           {(period !== 'weekly' || week !== currentWeek) && (

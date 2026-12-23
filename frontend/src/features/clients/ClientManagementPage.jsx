@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { getToken } from '../auth/authApi.js';
@@ -1732,7 +1733,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
         </div>
 
         <div className="client-filters-wrap">
-          <select
+          <RoundedSelect
             className="client-filter-select select-state-filter"
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
@@ -1744,9 +1745,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 {st}
               </option>
             ))}
-          </select>
+          </RoundedSelect>
 
-          <select
+          <RoundedSelect
             className="client-filter-select select-status-filter"
             value={statusFilter}
             onChange={(e) => {
@@ -1764,9 +1765,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 {opt.label} Only
               </option>
             ))}
-          </select>
+          </RoundedSelect>
 
-          <select
+          <RoundedSelect
             className="client-filter-select select-services-filter"
             value={serviceFilter}
             onChange={(e) => {
@@ -1781,9 +1782,9 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 {svc}
               </option>
             ))}
-          </select>
+          </RoundedSelect>
 
-          <select
+          <RoundedSelect
             className="client-filter-select select-features-filter"
             value={featureFilter}
             onChange={(e) => {
@@ -1798,7 +1799,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                 {feat}
               </option>
             ))}
-          </select>
+          </RoundedSelect>
 
           {(search || statusFilter !== 'all' || stateFilter !== 'all' || serviceFilter !== 'all' || featureFilter !== 'all' || cardFilter) && (
             <button
@@ -1825,7 +1826,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
 
         <label className="client-pagesize-label">
           <span>Show:</span>
-          <select
+          <RoundedSelect
             className="client-filter-select client-pagesize-select"
             value={pageSize}
             onChange={(e) => setPageSize(Number(e.target.value))}
@@ -1835,7 +1836,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
-          </select>
+          </RoundedSelect>
         </label>
       </div>
 
@@ -2158,7 +2159,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                             getClientStatusLabel(clientStatus);
 
                           return isAdmin ? (
-                            <select
+                            <RoundedSelect
                               className={`client-status-badge-select ${
                                 builtInClientClasses.has(clientStatus) ? `status-${clientStatus}` : ''
                               }`.trim()}
@@ -2172,7 +2173,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                                   ● {opt.label}
                                 </option>
                               ))}
-                            </select>
+                            </RoundedSelect>
                           ) : (
                             <span
                               className={`client-status-badge ${
@@ -2519,7 +2520,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
               <div className="client-form-row">
                 <div className="client-form-field">
                   <label htmlFor="client-state">State</label>
-                  <select
+                  <RoundedSelect
                     id="client-state"
                     className={`client-form-select ${fieldErrors.state || fieldErrors.cityState ? 'ri-input-invalid' : ''}`}
                     value={form.state}
@@ -2537,7 +2538,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                       ) && (
                         <option value={form.state}>{form.state}</option>
                       )}
-                  </select>
+                  </RoundedSelect>
                   {fieldErrors.state && (
                     <span className="ri-field-error">{fieldErrors.state}</span>
                   )}
@@ -2697,11 +2698,11 @@ export default function ClientManagementPage({ isAdmin = true }) {
               <div className="client-modal-actions ticket-dialog-actions">
                 <button
                   type="button"
-                  className="ticket-cancel-button client-modal-cancel-btn"
+                  className="ri-close-btn"
                   onClick={() => setDialogOpen(false)}
                   disabled={saving}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"
@@ -3478,7 +3479,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                                     Blocked — Credentials are never imported
                                   </span>
                                 ) : (
-                                  <select
+                                  <RoundedSelect
                                     className="client-import-map-select"
                                     value={targetKey}
                                     aria-label={`Map column ${colInfo.sourceColumn}`}
@@ -3494,7 +3495,7 @@ export default function ClientManagementPage({ isAdmin = true }) {
                                         {field.multiColumn ? ' (Combinable)' : ''}
                                       </option>
                                     ))}
-                                  </select>
+                                  </RoundedSelect>
                                 )}
                               </td>
                             </tr>
@@ -3779,11 +3780,11 @@ export default function ClientManagementPage({ isAdmin = true }) {
             <div className="client-import-footer client-modal-actions ticket-dialog-actions">
               <button
                 type="button"
-                className="ticket-cancel-button client-modal-cancel-btn"
+                className="ri-close-btn"
                 onClick={closeImportDialog}
                 disabled={importing}
               >
-                {importResult ? 'Close' : 'Cancel'}
+                Close
               </button>
               <button
                 type="button"

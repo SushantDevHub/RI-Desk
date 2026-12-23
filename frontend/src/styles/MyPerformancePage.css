@@ -85,6 +85,7 @@
 }
 
 .my-performance-filters select,
+.my-performance-filters .ri-select-trigger,
 .my-performance-filters input {
   min-width: 146px;
   height: 38px;
@@ -92,21 +93,23 @@
   color: #334155;
   color-scheme: light;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  border: var(--ri-dropdown-border-width) solid var(--ri-dropdown-border-color);
+  border-radius: var(--ri-dropdown-radius);
   font: inherit;
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   outline: none;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, border-radius 0.15s ease;
 }
 
-.my-performance-filters select.analytics-filter-period {
+.my-performance-filters select.analytics-filter-period,
+.my-performance-filters .ri-select-trigger.analytics-filter-period {
   border-left: 3px solid #6366f1;
 }
 
 .my-performance-filters select.analytics-filter-range,
+.my-performance-filters .ri-select-trigger.analytics-filter-range,
 .my-performance-filters input.analytics-filter-range {
   border-left: 3px solid #2563eb;
 }
@@ -541,6 +544,7 @@
   .my-performance-filters { width: 100%; }
   .my-performance-filters label { flex: 1; }
   .my-performance-filters select,
+  .my-performance-filters .ri-select-trigger,
   .my-performance-filters input { width: 100%; }
   .my-performance-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
   .my-performance-metric { min-height: 108px; padding: 13px; }

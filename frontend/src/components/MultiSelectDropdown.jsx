@@ -95,8 +95,8 @@ export default function MultiSelectDropdown({
         id={id}
         type="button"
         className={`client-form-select client-multi-trigger${
-          invalid ? ' ri-input-invalid' : ''
-        }`}
+          open ? ' is-open' : ''
+        }${invalid ? ' ri-input-invalid' : ''}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-invalid={invalid}
@@ -105,8 +105,19 @@ export default function MultiSelectDropdown({
         <span className={selected.length === 0 ? 'client-multi-placeholder' : ''}>
           {summaryText}
         </span>
-        <span className="client-multi-caret" aria-hidden="true">
-          {open ? '▴' : '▾'}
+        <span className={`client-multi-caret${open ? ' is-open' : ''}`} aria-hidden="true">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
         </span>
       </button>
 

@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import {
   getAdminDesignations,
@@ -424,7 +425,7 @@ export default function DesignationMasterPanel() {
         </div>
 
         <div className="masters-filters-wrap">
-          <select
+          <RoundedSelect
             className="masters-filter-select select-department-filter"
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
@@ -436,9 +437,9 @@ export default function DesignationMasterPanel() {
                 {dept}
               </option>
             ))}
-          </select>
+          </RoundedSelect>
 
-          <select
+          <RoundedSelect
             className="masters-filter-select select-status-filter"
             value={statusFilter}
             onChange={(e) => {
@@ -451,7 +452,7 @@ export default function DesignationMasterPanel() {
             <option value="all">All Statuses</option>
             <option value="active">Active Only</option>
             <option value="inactive">Inactive Only</option>
-          </select>
+          </RoundedSelect>
 
           {hasActiveFilters && (
             <button
@@ -476,7 +477,7 @@ export default function DesignationMasterPanel() {
 
         <label className="masters-pagesize-label">
           <span>Show:</span>
-          <select
+          <RoundedSelect
             className="masters-filter-select masters-pagesize-select"
             value={pageSize}
             onChange={(e) => setPageSize(Number(e.target.value))}
@@ -486,7 +487,7 @@ export default function DesignationMasterPanel() {
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
-          </select>
+          </RoundedSelect>
         </label>
       </div>
 
@@ -564,7 +565,7 @@ export default function DesignationMasterPanel() {
                         </div>
                       </td>
                       <td>
-                        <select
+                        <RoundedSelect
                           className={`masters-status-badge-select status-${
                             isActive ? 'active' : 'inactive'
                           }`}
@@ -576,7 +577,7 @@ export default function DesignationMasterPanel() {
                         >
                           <option value="active">Active</option>
                           <option value="inactive">Inactive</option>
-                        </select>
+                        </RoundedSelect>
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div className="masters-row-actions">
@@ -744,7 +745,7 @@ export default function DesignationMasterPanel() {
 
               <div className="masters-form-group">
                 <label htmlFor="desig-master-status">Status *</label>
-                <select
+                <RoundedSelect
                   id="desig-master-status"
                   className={fieldErrors.status ? 'ri-input-invalid' : ''}
                   aria-invalid={Boolean(fieldErrors.status)}
@@ -757,7 +758,7 @@ export default function DesignationMasterPanel() {
                   <option value="" disabled hidden>All Statuses</option>
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
-                </select>
+                </RoundedSelect>
                 {fieldErrors.status && (
                   <span className="ri-field-error">{fieldErrors.status}</span>
                 )}
@@ -794,11 +795,11 @@ export default function DesignationMasterPanel() {
               <div className="masters-modal-actions">
                 <button
                   type="button"
-                  className="masters-secondary-btn"
+                  className="ri-close-btn"
                   onClick={closeModal}
                   disabled={saving}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"

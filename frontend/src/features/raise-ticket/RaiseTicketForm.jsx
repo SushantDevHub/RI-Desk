@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -469,7 +470,7 @@ export default function RaiseTicketForm({
           <label className="rt-label" htmlFor="rt-category">
             <span>Category <span className="rt-req">*</span></span>
           </label>
-          <select
+          <RoundedSelect
             id="rt-category"
             name="category"
             className={`rt-select ${fieldErrors.category ? 'rt-input-error' : ''}`}
@@ -484,7 +485,7 @@ export default function RaiseTicketForm({
                 {cat.name}
               </option>
             ))}
-          </select>
+          </RoundedSelect>
           {fieldErrors.category && (
             <span className="rt-field-err-text">{fieldErrors.category}</span>
           )}
@@ -539,7 +540,7 @@ export default function RaiseTicketForm({
             <label className="rt-label" htmlFor="rt-operator">
               Operator / Gateway (Optional)
             </label>
-            <select
+            <RoundedSelect
               id="rt-operator"
               name="operator"
               className="rt-select"
@@ -553,7 +554,7 @@ export default function RaiseTicketForm({
                   {operator}
                 </option>
               ))}
-            </select>
+            </RoundedSelect>
           </div>
         )}
 

@@ -135,9 +135,7 @@ export default function DeleteConfirmDialog({
   const actionsClass = isEmployeeVariant
     ? 'delete-dialog-actions'
     : 'ticket-dialog-actions';
-  const cancelBtnClass = isEmployeeVariant
-    ? 'delete-cancel-btn'
-    : 'ticket-cancel-button';
+  const cancelBtnClass = 'ri-close-btn';
   const confirmBtnClass = isEmployeeVariant
     ? 'delete-confirm-btn'
     : 'ticket-confirm-delete';
@@ -179,7 +177,7 @@ export default function DeleteConfirmDialog({
               onClick={handleCancelAll}
               disabled={loading}
             >
-              Cancel
+              Close
             </button>
 
             <button
@@ -255,7 +253,7 @@ export default function DeleteConfirmDialog({
                 onClick={handleCancelAll}
                 disabled={loading}
               >
-                Cancel
+                Close
               </button>
 
               <button

@@ -19,6 +19,23 @@
   --neutral-bg: #f1f5f9;
   --radius: 8px;
   --radius-lg: 12px;
+  --ri-dropdown-radius: 10px;
+  --ri-dropdown-border-width: 1px;
+  --ri-dropdown-border-color: #cbd5e1;
+  --ri-dropdown-border-hover: #94a3b8;
+  --ri-dropdown-border-active: #6366f1;
+  --ri-dropdown-divider: #e2e8f0;
+  --ri-dropdown-bg: #ffffff;
+  --ri-dropdown-text: #0f172a;
+  --ri-dropdown-muted: #64748b;
+  --ri-dropdown-option-hover-bg: #f1f5f9;
+  --ri-dropdown-option-hover-color: #0f172a;
+  --ri-dropdown-option-selected-bg: #eef2ff;
+  --ri-dropdown-option-selected-color: #4338ca;
+  --ri-dropdown-shadow: 0 10px 26px -4px rgba(15, 23, 42, 0.12), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  --ri-dropdown-shadow-top: 0 -10px 24px -4px rgba(15, 23, 42, 0.1), 0 -2px 8px -2px rgba(15, 23, 42, 0.05);
+  --ri-dropdown-ring: 0 0 0 3px rgba(99, 102, 241, 0.14);
+  --ri-dropdown-z: 10500;
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
 }
@@ -507,4 +524,31 @@ select option {
   color: #4338ca;
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* Shared dialog Close button matching Ticket Logs footer Close button */
+.ri-close-btn {
+  padding: 8px 18px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: #4338ca;
+  color: #ffffff;
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.3;
+  transition: all 0.15s ease;
+}
+
+.ri-close-btn:hover:not(:disabled) {
+  background: #382dad;
+  color: #ffffff;
+}
+
+.ri-close-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }

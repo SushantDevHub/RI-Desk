@@ -1,3 +1,5 @@
+import ModalPortal from '../../components/ModalPortal.jsx';
+
 export default function ContactCustomerDialog({ contact, onClose, title }) {
   if (!contact) return null;
 
@@ -33,6 +35,7 @@ export default function ContactCustomerDialog({ contact, onClose, title }) {
     (isEmployee ? 'Contact Employee' : 'Contact Client');
 
   return (
+    <ModalPortal>
     <div
       className="contact-dialog-overlay"
       onMouseDown={(e) => {
@@ -186,6 +189,7 @@ export default function ContactCustomerDialog({ contact, onClose, title }) {
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }
 

@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import {
   getEmailSettings,
@@ -386,7 +387,7 @@ export default function EmailSettingsPanel() {
                 Encryption <span className="extras-req-star">*</span>
               </label>
               <div className="extras-wa-control-col">
-                <select
+                <RoundedSelect
                   id="email-encryption"
                   className={`extras-wa-pill-select extras-email-input extras-email-enc-select ${
                     fieldErrors.encryption ? 'ri-input-invalid' : ''
@@ -399,7 +400,7 @@ export default function EmailSettingsPanel() {
                       {enc}
                     </option>
                   ))}
-                </select>
+                </RoundedSelect>
                 {fieldErrors.encryption && (
                   <span className="ri-field-error">{fieldErrors.encryption}</span>
                 )}

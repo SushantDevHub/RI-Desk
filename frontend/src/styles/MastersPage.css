@@ -801,6 +801,7 @@
 
 .masters-form-group input,
 .masters-form-group select,
+.masters-form-group .ri-select-trigger,
 .masters-form-group textarea {
   width: 100%;
   padding: 9px 11px;

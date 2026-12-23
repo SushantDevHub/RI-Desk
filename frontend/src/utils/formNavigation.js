@@ -1,6 +1,7 @@
 const FOCUSABLE_FIELD_SELECTOR = [
   'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([disabled]):not([readonly])',
   'select:not([disabled])',
+  'button[role="combobox"]:not([disabled])',
   'textarea:not([disabled]):not([readonly])',
 ].join(', ');
 
@@ -38,6 +39,7 @@ function isEditableField(element) {
   }
   const tagName = element.tagName.toUpperCase();
   if (tagName === 'SELECT') return true;
+  if (tagName === 'BUTTON' && element.getAttribute?.('role') === 'combobox') return true;
   if (tagName === 'TEXTAREA') return !element.readOnly;
   if (tagName === 'INPUT') {
     const inputType = String(element.type || 'text').toLowerCase();
@@ -88,7 +90,9 @@ export function handleFormEnterKeyDown(event) {
   const tagName = target.tagName.toUpperCase();
   const inputType = tagName === 'INPUT' ? String(target.type || 'text').toLowerCase() : '';
   const isNavigableInput = tagName === 'INPUT' && !IGNORED_INPUT_TYPES.has(inputType);
-  const isNavigableSelect = tagName === 'SELECT';
+  const isNavigableSelect =
+    tagName === 'SELECT' ||
+    (tagName === 'BUTTON' && target.getAttribute?.('role') === 'combobox');
 
   if (!isNavigableInput && !isNavigableSelect) {
     return;

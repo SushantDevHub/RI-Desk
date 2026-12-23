@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import {
   servicesMasterApi,
@@ -412,7 +413,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
         </div>
 
         <div className="masters-filters-wrap">
-          <select
+          <RoundedSelect
             className="masters-filter-select select-status-filter"
             value={statusFilter}
             onChange={(e) => {
@@ -425,7 +426,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
             <option value="all">All Statuses</option>
             <option value="active">Active Only</option>
             <option value="inactive">Inactive Only</option>
-          </select>
+          </RoundedSelect>
 
           {hasActiveFilters && (
             <button
@@ -449,7 +450,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
 
         <label className="masters-pagesize-label">
           <span>Show:</span>
-          <select
+          <RoundedSelect
             className="masters-filter-select masters-pagesize-select"
             value={pageSize}
             onChange={(e) => setPageSize(Number(e.target.value))}
@@ -459,7 +460,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
-          </select>
+          </RoundedSelect>
         </label>
       </div>
 
@@ -531,7 +532,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
                         </div>
                       </td>
                       <td>
-                        <select
+                        <RoundedSelect
                           className={`masters-status-badge-select status-${
                             isActive ? 'active' : 'inactive'
                           }`}
@@ -543,7 +544,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
                         >
                           <option value="active">Active</option>
                           <option value="inactive">Inactive</option>
-                        </select>
+                        </RoundedSelect>
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div className="masters-row-actions">
@@ -683,7 +684,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
 
               <div className="masters-form-group">
                 <label htmlFor={`catalog-master-status-${cfg.kind}`}>Status *</label>
-                <select
+                <RoundedSelect
                   id={`catalog-master-status-${cfg.kind}`}
                   className={fieldErrors.status ? 'ri-input-invalid' : ''}
                   aria-invalid={Boolean(fieldErrors.status)}
@@ -696,7 +697,7 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
                   <option value="" disabled hidden>All Statuses</option>
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
-                </select>
+                </RoundedSelect>
                 {fieldErrors.status && (
                   <span className="ri-field-error">{fieldErrors.status}</span>
                 )}
@@ -733,11 +734,11 @@ export default function CatalogMasterPanel({ kind = 'services' }) {
               <div className="masters-modal-actions">
                 <button
                   type="button"
-                  className="masters-secondary-btn"
+                  className="ri-close-btn"
                   onClick={closeModal}
                   disabled={saving}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"

@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   getWhatsAppSettings,
@@ -209,7 +210,7 @@ export default function WhatsAppSettingsPanel() {
                 Request Type
               </label>
               <div className="extras-wa-control-col">
-                <select
+                <RoundedSelect
                   id="wa-request-type"
                   className={`extras-wa-pill-select ${fieldErrors.requestType ? 'ri-input-invalid' : ''}`}
                   value={form.requestType}
@@ -224,7 +225,7 @@ export default function WhatsAppSettingsPanel() {
                 >
                   <option value="GET">GET</option>
                   <option value="POST">POST</option>
-                </select>
+                </RoundedSelect>
                 {fieldErrors.requestType && (
                   <span className="ri-field-error">{fieldErrors.requestType}</span>
                 )}

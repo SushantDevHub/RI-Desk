@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useState, useEffect } from 'react';
 import { getToken } from '../auth/authApi.js';
 import { API_BASE } from '../../config/api.js';
@@ -299,7 +300,7 @@ export default function TransferTicketDialog({
               <label htmlFor="transfer-employee-select" className="transfer-label">
                 Transfer To <span className="req">*</span>
               </label>
-              <select
+              <RoundedSelect
                 id="transfer-employee-select"
                 className="transfer-select"
                 value={transferToId}
@@ -351,7 +352,7 @@ export default function TransferTicketDialog({
                     );
                   });
                 })()}
-              </select>
+              </RoundedSelect>
             </div>
 
             {/* Work Left Description Field */}
@@ -398,11 +399,11 @@ export default function TransferTicketDialog({
           <div className="transfer-dialog-footer">
             <button
               type="button"
-              className="transfer-cancel-btn"
+              className="ri-close-btn"
               onClick={onClose}
               disabled={transferring}
             >
-              Cancel
+              Close
             </button>
             <button
               type="submit"

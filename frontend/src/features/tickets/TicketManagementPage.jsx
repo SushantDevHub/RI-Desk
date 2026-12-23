@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getToken } from '../auth/authApi.js';
@@ -95,11 +96,11 @@ export function CreateTicketDialog({
           <div className="ticket-dialog-actions">
             <button
               type="button"
-              className="ticket-cancel-button"
+              className="ri-close-btn"
               onClick={onClose}
               disabled={creating}
             >
-              Cancel
+              Close
             </button>
 
             <button
@@ -518,7 +519,7 @@ export function TicketFormFields({
         <>
           <div className="ticket-form-field">
             <label htmlFor={id('category-select')}>Category *</label>
-            <select
+            <RoundedSelect
               id={id('category-select')}
               className={errors.category ? 'ri-input-invalid' : ''}
               aria-invalid={Boolean(errors.category)}
@@ -537,7 +538,7 @@ export function TicketFormFields({
                   {cat}
                 </option>
               ))}
-            </select>
+            </RoundedSelect>
             {errors.category && <span className="ri-field-error">{errors.category}</span>}
             {categoriesLoaded &&
               !categoryLoadError &&
@@ -564,7 +565,7 @@ export function TicketFormFields({
 
           <div className="ticket-form-field">
             <label htmlFor={id('priority')}>Priority *</label>
-            <select
+            <RoundedSelect
               id={id('priority')}
               className={errors.priority ? 'ri-input-invalid' : ''}
               aria-invalid={Boolean(errors.priority)}
@@ -575,13 +576,13 @@ export function TicketFormFields({
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
-            </select>
+            </RoundedSelect>
             {errors.priority && <span className="ri-field-error">{errors.priority}</span>}
           </div>
 
           <div className="ticket-form-field">
             <label htmlFor={id('status')}>Status *</label>
-            <select
+            <RoundedSelect
               id={id('status')}
               className={errors.status ? 'ri-input-invalid' : ''}
               aria-invalid={Boolean(errors.status)}
@@ -600,7 +601,7 @@ export function TicketFormFields({
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </RoundedSelect>
             {errors.status && <span className="ri-field-error">{errors.status}</span>}
             {fieldsOnlyMode && values.status === 'resolved' && !isAdmin && (
               <span className="ri-field-error">
@@ -1559,7 +1560,7 @@ export default function TicketManagementPage() {
           />
 
           <div className="ticket-filters-column">
-            <select
+            <RoundedSelect
               className="ticket-filter-select select-status-filter"
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
@@ -1571,9 +1572,9 @@ export default function TicketManagementPage() {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </RoundedSelect>
 
-            <select
+            <RoundedSelect
               className="ticket-filter-select select-category-filter"
               value={categoryFilter}
               onChange={(event) => setCategoryFilter(event.target.value)}
@@ -1585,9 +1586,9 @@ export default function TicketManagementPage() {
                   {cat}
                 </option>
               ))}
-            </select>
+            </RoundedSelect>
 
-            <select
+            <RoundedSelect
               className="ticket-filter-select select-priority-filter"
               value={priorityFilter}
               onChange={(event) => setPriorityFilter(event.target.value)}
@@ -1597,9 +1598,9 @@ export default function TicketManagementPage() {
               <option value="high">High Priority</option>
               <option value="medium">Medium Priority</option>
               <option value="low">Low Priority</option>
-            </select>
+            </RoundedSelect>
 
-            <select
+            <RoundedSelect
               className="ticket-filter-select select-staff-filter"
               value={staffFilter}
               onChange={(event) => setStaffFilter(event.target.value)}
@@ -1616,7 +1617,7 @@ export default function TicketManagementPage() {
                   </option>
                 );
               })}
-            </select>
+            </RoundedSelect>
 
             {(search || statusFilter !== 'all' || categoryFilter !== 'all' || priorityFilter !== 'all' || staffFilter !== 'all') && (
               <button
@@ -1644,7 +1645,7 @@ export default function TicketManagementPage() {
         <div className="ticket-rows-controls">
           <label className="ticket-pagesize-label">
             <span>Show:</span>
-            <select
+            <RoundedSelect
               className="ticket-filter-select ticket-pagesize-select"
               value={pageSize}
               onChange={(e) => setPageSize(Number(e.target.value))}
@@ -1654,7 +1655,7 @@ export default function TicketManagementPage() {
               <option value={25}>25</option>
               <option value={50}>50</option>
               <option value={100}>100</option>
-            </select>
+            </RoundedSelect>
           </label>
         </div>
       </div>
@@ -1886,7 +1887,7 @@ export default function TicketManagementPage() {
                                       {capitalize(rawCat)} (no longer active)
                                     </span>
                                   )}
-                                  <select
+                                  <RoundedSelect
                                     className="ticket-row-badge-select"
                                     disabled={!canEditTicketFields(ticket)}
                                     style={{
@@ -1913,7 +1914,7 @@ export default function TicketManagementPage() {
                                         {cat}
                                       </option>
                                     ))}
-                                  </select>
+                                  </RoundedSelect>
                                 </>
                               );
                             })()}
@@ -1923,7 +1924,7 @@ export default function TicketManagementPage() {
                         {/* 4. Priority */}
                         <td>
                           <div className="ticket-row-cell-wrap">
-                            <select
+                            <RoundedSelect
                               className="ticket-row-badge-select"
                               disabled={!canEditTicketFields(ticket)}
                               style={{
@@ -1941,7 +1942,7 @@ export default function TicketManagementPage() {
                               <option value="low">● Low</option>
                               <option value="medium">● Medium</option>
                               <option value="high">● High</option>
-                            </select>
+                            </RoundedSelect>
                           </div>
                         </td>
 
@@ -1986,7 +1987,7 @@ export default function TicketManagementPage() {
                                       },
                                     ];
                                 return (
-                                  <select
+                                  <RoundedSelect
                                     className={`ticket-row-badge-select${
                                       isStatusResolved ? ' is-resolved' : ''
                                     }`}
@@ -2008,7 +2009,7 @@ export default function TicketManagementPage() {
                                         {opt.label}
                                       </option>
                                     ))}
-                                  </select>
+                                  </RoundedSelect>
                                 );
                               })()
                             )}
@@ -2058,7 +2059,7 @@ export default function TicketManagementPage() {
                         <td>
                           {isAdmin ? (
                             <div className="ticket-row-cell-wrap">
-                              <select
+                              <RoundedSelect
                                 className="ticket-row-badge-select ticket-row-assigned-select"
                                 style={{
                                   color: currentAssignedId ? '#1e293b' : '#94a3b8',
@@ -2113,7 +2114,7 @@ export default function TicketManagementPage() {
                                     {ticket.assignedTo}
                                   </option>
                                 )}
-                              </select>
+                              </RoundedSelect>
                             </div>
                           ) : (
                             <span>{getAssignedName(ticket)}</span>
@@ -2317,11 +2318,11 @@ export default function TicketManagementPage() {
               <div className="ticket-dialog-actions">
                 <button
                   type="button"
-                  className="ticket-cancel-button"
+                  className="ri-close-btn"
                   onClick={closeEditTicket}
                   disabled={savingTicket}
                 >
-                  Cancel
+                  Close
                 </button>
 
                 <button

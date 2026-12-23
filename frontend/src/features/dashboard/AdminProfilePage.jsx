@@ -418,11 +418,11 @@ export default function AdminProfilePage({ user, onProfileUpdated }) {
               </button>
               <button
                 type="button"
-                className="admin-profile-btn-secondary"
+                className="ri-close-btn"
                 onClick={handleCancelEdit}
                 disabled={saving}
               >
-                Cancel
+                Close
               </button>
             </div>
           )}
@@ -547,11 +547,11 @@ export default function AdminProfilePage({ user, onProfileUpdated }) {
               <div className="admin-profile-modal-footer">
                 <button
                   type="button"
-                  className="admin-profile-btn-secondary"
+                  className="ri-close-btn"
                   onClick={handleClosePinModal}
                   disabled={verifyingPin}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"

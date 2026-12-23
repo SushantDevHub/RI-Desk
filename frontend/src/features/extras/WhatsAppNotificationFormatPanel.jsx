@@ -244,11 +244,11 @@ export function NotificationFormatDialog({
           <div className="extras-format-dialog-footer">
             <button
               type="button"
-              className="extras-wa-reset-btn"
+              className="ri-close-btn"
               onClick={() => !saving && onClose?.()}
               disabled={saving}
             >
-              Cancel
+              Close
             </button>
             <button
               type="submit"

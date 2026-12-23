@@ -1,3 +1,4 @@
+import RoundedSelect from './RoundedSelect.jsx';
 import { useState, useEffect, useRef } from 'react';
 
 const MONTH_NAMES = [
@@ -216,7 +217,7 @@ export default function DateFilterInput({
             </button>
 
             <div className="notif-cal-selects">
-              <select
+              <RoundedSelect
                 className="notif-cal-select"
                 value={viewMonth}
                 onChange={(e) => setViewMonth(Number(e.target.value))}
@@ -227,9 +228,9 @@ export default function DateFilterInput({
                     {mName}
                   </option>
                 ))}
-              </select>
+              </RoundedSelect>
 
-              <select
+              <RoundedSelect
                 className="notif-cal-select"
                 value={viewYear}
                 onChange={(e) => setViewYear(Number(e.target.value))}
@@ -240,7 +241,7 @@ export default function DateFilterInput({
                     {yr}
                   </option>
                 ))}
-              </select>
+              </RoundedSelect>
             </div>
 
             <button

@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useEffect, useState } from 'react';
 import {
   Bar,
@@ -370,7 +371,7 @@ export default function MyPerformancePage({ user }) {
         <div className="my-performance-filters" aria-label="Performance filters">
           <label>
             <span>View</span>
-            <select
+            <RoundedSelect
               className="analytics-filter-period"
               value={period}
               onChange={(event) => handlePeriodChange(event.target.value)}
@@ -379,7 +380,7 @@ export default function MyPerformancePage({ user }) {
               <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
               <option value="yearly">Yearly</option>
-            </select>
+            </RoundedSelect>
           </label>
           {period === 'weekly' ? (
             <label>
@@ -408,7 +409,7 @@ export default function MyPerformancePage({ user }) {
           ) : (
             <label>
               <span>Year</span>
-              <select
+              <RoundedSelect
                 className="analytics-filter-range"
                 value={year}
                 onChange={(event) => handleYearChange(event.target.value)}
@@ -417,7 +418,7 @@ export default function MyPerformancePage({ user }) {
                 {yearOptions.map((option) => (
                   <option key={option} value={option}>{option}</option>
                 ))}
-              </select>
+              </RoundedSelect>
             </label>
           )}
           {(period !== 'weekly' || week !== currentWeek) && (

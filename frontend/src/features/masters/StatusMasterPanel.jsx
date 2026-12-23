@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import {
   getAdminStatuses,
@@ -445,7 +446,7 @@ export default function StatusMasterPanel() {
         </div>
 
         <div className="masters-filters-wrap">
-          <select
+          <RoundedSelect
             className="masters-filter-select select-module-filter"
             value={entityFilter}
             onChange={(e) => {
@@ -463,9 +464,9 @@ export default function StatusMasterPanel() {
             <option value="ticket">Tickets</option>
             <option value="client">Clients</option>
             <option value="employee">Employees</option>
-          </select>
+          </RoundedSelect>
 
-          <select
+          <RoundedSelect
             className="masters-filter-select select-status-filter"
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
@@ -477,7 +478,7 @@ export default function StatusMasterPanel() {
                 {opt.label} Only
               </option>
             ))}
-          </select>
+          </RoundedSelect>
 
           {hasActiveFilters && (
             <button
@@ -502,7 +503,7 @@ export default function StatusMasterPanel() {
 
         <label className="masters-pagesize-label">
           <span>Show:</span>
-          <select
+          <RoundedSelect
             className="masters-filter-select masters-pagesize-select"
             value={pageSize}
             onChange={(e) => setPageSize(Number(e.target.value))}
@@ -512,7 +513,7 @@ export default function StatusMasterPanel() {
             <option value={25}>25</option>
             <option value={50}>50</option>
             <option value={100}>100</option>
-          </select>
+          </RoundedSelect>
         </label>
       </div>
 
@@ -612,7 +613,7 @@ export default function StatusMasterPanel() {
                         </div>
                       </td>
                       <td>
-                        <select
+                        <RoundedSelect
                           className={`masters-status-badge-select status-${rowStatusValue}`}
                           value={rowStatusValue}
                           disabled={togglingId === item.id}
@@ -625,7 +626,7 @@ export default function StatusMasterPanel() {
                               {opt.label}
                             </option>
                           ))}
-                        </select>
+                        </RoundedSelect>
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div className="masters-row-actions">
@@ -738,7 +739,7 @@ export default function StatusMasterPanel() {
               <div className="masters-form-row">
                 <div className="masters-form-group">
                   <label htmlFor="status-master-entity">Module *</label>
-                  <select
+                  <RoundedSelect
                     id="status-master-entity"
                     value={form.entityType}
                     className={fieldErrors.entityType ? 'ri-input-invalid' : ''}
@@ -761,7 +762,7 @@ export default function StatusMasterPanel() {
                     <option value="ticket">Tickets</option>
                     <option value="client">Clients</option>
                     <option value="employee">Employees</option>
-                  </select>
+                  </RoundedSelect>
                   {fieldErrors.entityType && (
                     <span className="ri-field-error">{fieldErrors.entityType}</span>
                   )}
@@ -769,7 +770,7 @@ export default function StatusMasterPanel() {
 
                 <div className="masters-form-group">
                   <label htmlFor="status-master-state">State</label>
-                  <select
+                  <RoundedSelect
                     id="status-master-state"
                     className={fieldErrors.status ? 'ri-input-invalid' : ''}
                     aria-invalid={Boolean(fieldErrors.status)}
@@ -787,7 +788,7 @@ export default function StatusMasterPanel() {
                         {opt.label}
                       </option>
                     ))}
-                  </select>
+                  </RoundedSelect>
                   {fieldErrors.status && (
                     <span className="ri-field-error">{fieldErrors.status}</span>
                   )}
@@ -907,11 +908,11 @@ export default function StatusMasterPanel() {
               <div className="masters-modal-actions">
                 <button
                   type="button"
-                  className="masters-secondary-btn"
+                  className="ri-close-btn"
                   onClick={closeModal}
                   disabled={saving}
                 >
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ModalPortal from '../../components/ModalPortal.jsx';
 import { getToken } from '../auth/authApi.js';
 import { API_BASE } from '../../config/api.js';
 import '../../styles/TicketLogsDialog.css';
@@ -499,12 +500,13 @@ export default function TicketLogsDialog({ ticket, onClose }) {
   );
 
   return (
-    <div
-      className="ticket-log-dialog-overlay"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <ModalPortal>
+      <div
+        className="ticket-log-dialog-overlay"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
       <div
         className="ticket-log-dialog"
         role="dialog"
@@ -814,7 +816,7 @@ export default function TicketLogsDialog({ ticket, onClose }) {
                               <tr>
                                 <th>Field</th>
                                 <th>Previous Value</th>
-                                <th style={{ width: 30, textAlign: 'center' }}></th>
+                                <th className="ticket-log-cell-arrow" aria-label="Changed to"></th>
                                 <th>Updated Value</th>
                               </tr>
                             </thead>
@@ -911,5 +913,6 @@ export default function TicketLogsDialog({ ticket, onClose }) {
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

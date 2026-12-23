@@ -582,6 +582,7 @@
 
 .ticket-form-field input,
 .ticket-form-field select,
+.ticket-form-field .ri-select-trigger,
 .ticket-form-field textarea {
   width: 100%;
   box-sizing: border-box;
@@ -792,6 +793,7 @@
 
 .ticket-dialog .ticket-form-field input,
 .ticket-dialog .ticket-form-field select,
+.ticket-dialog .ticket-form-field .ri-select-trigger,
 .ticket-dialog .ticket-form-field textarea {
   box-sizing: border-box;
   width: 100%;
@@ -1151,6 +1153,7 @@
 
 .ticket-dialog .ticket-form-field input,
 .ticket-dialog .ticket-form-field select,
+.ticket-dialog .ticket-form-field .ri-select-trigger,
 .ticket-dialog .ticket-form-field textarea {
   box-sizing: border-box;
   width: 100%;
@@ -1506,8 +1509,7 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
   transition: all 0.15s ease;
   outline: none;
-  max-width: 140px;
-  text-overflow: ellipsis;
+  max-width: none;
   white-space: nowrap;
 }
 
@@ -1517,8 +1519,7 @@
 }
 
 .ticket-row-badge-select:focus {
-  outline: 2px solid #3b82f6;
-  outline-offset: 1px;
+  outline: none;
 }
 
 .ticket-row-badge-select option {

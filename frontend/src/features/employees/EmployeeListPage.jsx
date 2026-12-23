@@ -1,3 +1,4 @@
+import RoundedSelect from '../../components/RoundedSelect.jsx';
 
 import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -651,7 +652,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   } = getPaginationSlice(employees, currentPage, EMPLOYEE_PAGE_SIZE);
 
   return (
-                          <select
+                          <RoundedSelect
                             className={`employee-status-badge-select ${
                               isBuiltIn ? `status-${empStatus}` : ''
                             }`.trim()}
@@ -665,7 +666,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                                 ● {opt.label}
                               </option>
                             ))}
-                          </select>
+                          </RoundedSelect>
                         );
                       })()}
                     </td>
@@ -799,7 +800,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
               {/* Designation (Designation Master) */}
               <label htmlFor="create-designation-select" className="employee-form-full">
                 Designation
-                <select
+                <RoundedSelect
                   id="create-designation-select"
                   className={`employee-form-select ${
                     !getDesignationByTitle(createForm.designation)?.title ? 'ri-select-placeholder' : ''
@@ -819,7 +820,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                       {desig}
                     </option>
                   ))}
-                </select>
+                </RoundedSelect>
               </label>
 
               <label>
@@ -932,11 +933,11 @@ export default function EmployeeListPage({ onCreateEmployee }) {
               <div className="employee-dialog-actions">
                 <button
                   type="button"
-                  className="employee-cancel-button"
+                  className="ri-close-btn"
                   onClick={closeCreateDialog}
                   disabled={creating}
                 >
-                  Cancel
+                  Close
                 </button>
 
                 <button
@@ -1032,7 +1033,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
   return (
                   <label htmlFor="edit-designation-select" className="employee-form-full">
                     Designation
-                    <select
+                    <RoundedSelect
                       id="edit-designation-select"
                       className={`employee-form-select ${
                         !selectedEditDesig ? 'ri-select-placeholder' : ''
@@ -1055,7 +1056,7 @@ export default function EmployeeListPage({ onCreateEmployee }) {
                       {selectedEditDesig && !matchedEditDesig && (
                         <option value={selectedEditDesig}>{selectedEditDesig}</option>
                       )}
-                    </select>
+                    </RoundedSelect>
                   </label>
                 );
               })()}
@@ -1188,11 +1189,11 @@ export default function EmployeeListPage({ onCreateEmployee }) {
               <div className="employee-dialog-actions">
                 <button
                   type="button"
-                  className="employee-cancel-button"
+                  className="ri-close-btn"
                   onClick={closeEditDialog}
                   disabled={saving}
                 >
-                  Cancel
+                  Close
                 </button>
 
                 <button

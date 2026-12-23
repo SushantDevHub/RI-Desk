@@ -1,0 +1,379 @@
+/* Shared RI-Desk dropdown styling:
+   - Standard rectangular selects: exact-width connected trigger + options panel
+   - Table pill badge selects & narrow selects: intact capsule/box + sleek floating rounded menu */
+
+.ri-select-trigger {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: none !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+  background-color: var(--ri-dropdown-bg);
+  color: var(--ri-dropdown-text);
+  border: var(--ri-dropdown-border-width) solid var(--ri-dropdown-border-color);
+  border-radius: var(--ri-dropdown-radius);
+  font-family: inherit;
+  line-height: 1.3;
+  padding: 0 12px;
+  min-height: 38px;
+  outline: none !important;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease,
+    border-radius 140ms ease;
+}
+
+/* Never show double browser/global focus outline halos on custom select triggers */
+.ri-select-trigger:focus,
+.ri-select-trigger:focus-visible,
+button.ri-select-trigger:focus,
+button.ri-select-trigger:focus-visible,
+button.ri-select-trigger.is-open {
+  outline: none !important;
+  outline-offset: 0 !important;
+}
+
+button.ri-select-trigger:not(:disabled):active {
+  transform: none;
+}
+
+button.ri-select-trigger:not(:disabled):hover {
+  filter: none;
+  border-color: var(--ri-dropdown-border-hover);
+}
+
+button.ri-select-trigger:focus-visible:not(.is-open) {
+  border-color: var(--ri-dropdown-border-active);
+  box-shadow: var(--ri-dropdown-ring);
+}
+
+.ri-select-trigger.is-placeholder .ri-select-value {
+  color: var(--ri-dropdown-muted);
+  font-weight: 400;
+}
+
+.ri-select-trigger.is-disabled,
+.ri-select-trigger:disabled {
+  background-color: #f8fafc;
+  color: #94a3b8;
+  border-color: #e2e8f0;
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+
+.ri-select-trigger.ri-input-invalid,
+.ri-select-trigger.rt-input-error,
+.ri-select-trigger.client-input-error,
+.ri-select-trigger.ticket-input-error,
+.ri-select-trigger.employee-input-error,
+.ri-select-trigger[aria-invalid="true"] {
+  border-color: #dc2626;
+}
+
+/* Connected rectangular open state (exact-width flush seam) */
+button.ri-select-trigger.is-open.is-mode-connected {
+  border-color: var(--ri-dropdown-border-active) !important;
+  background-color: var(--ri-dropdown-bg);
+  box-shadow: none;
+  position: relative;
+}
+
+button.ri-select-trigger.is-open.is-mode-connected.is-placement-bottom {
+  border-bottom-left-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  border-bottom-color: var(--ri-dropdown-divider) !important;
+}
+
+button.ri-select-trigger.is-open.is-mode-connected.is-placement-top {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+  border-top-color: var(--ri-dropdown-divider) !important;
+}
+
+/* Floating open state (intact rounded capsule pill or narrow trigger) */
+button.ri-select-trigger.is-open.is-mode-floating {
+  border-color: var(--ri-dropdown-border-active) !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+}
+
+button.ri-select-trigger.is-pill-badge {
+  border-radius: 9999px !important;
+  min-height: 28px;
+  height: 28px;
+  width: max-content;
+  max-width: none;
+  padding: 0 9px 0 11px;
+  font-size: 12px;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+button.ri-select-trigger.is-pill-badge .ri-select-value {
+  flex: 0 0 auto;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+/* Keep very long assignee names neatly capped without clipping Category/Priority/Status */
+button.ri-select-trigger.is-pill-badge.ticket-row-assigned-select {
+  width: auto;
+  max-width: 175px;
+}
+
+button.ri-select-trigger.is-pill-badge.ticket-row-assigned-select .ri-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+button.ri-select-trigger.is-pill-badge .ri-select-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ri-select-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ri-select-chevron {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ri-dropdown-muted);
+  transition: transform 170ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms ease;
+}
+
+.ri-select-trigger.is-open .ri-select-chevron {
+  transform: rotate(180deg);
+  color: var(--ri-dropdown-border-active);
+}
+
+.ri-select-trigger.extras-wa-pill-select {
+  min-height: 36px;
+}
+
+.ri-select-trigger.client-filter-select,
+.ri-select-trigger.ticket-filter-select,
+.ri-select-trigger.employee-filter-select,
+.ri-select-trigger.masters-filter-select,
+.ri-select-trigger.analytics-filter-select,
+.ri-select-trigger.notif-filter-select,
+.ri-select-trigger.my-performance-select,
+.ri-select-trigger.db-filter-select {
+  padding-right: 11px;
+}
+
+/* Portaled options panel */
+.ri-select-panel {
+  position: fixed;
+  z-index: var(--ri-dropdown-z);
+  background: var(--ri-dropdown-bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+/* Connected exact-width panel */
+.ri-select-panel.is-mode-connected {
+  border: var(--ri-dropdown-border-width) solid var(--ri-dropdown-border-active);
+}
+
+.ri-select-panel.is-mode-connected.is-placement-bottom {
+  border-top: none;
+  border-radius: 0 0 var(--ri-dropdown-radius) var(--ri-dropdown-radius);
+  box-shadow: var(--ri-dropdown-shadow);
+  transform-origin: top center;
+  animation: riSelectOpenDown 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ri-select-panel.is-mode-connected.is-placement-top {
+  border-bottom: none;
+  border-radius: var(--ri-dropdown-radius) var(--ri-dropdown-radius) 0 0;
+  box-shadow: var(--ri-dropdown-shadow-top);
+  transform-origin: bottom center;
+  animation: riSelectOpenUp 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Floating sleek rounded panel (for capsule pills & narrow triggers) */
+.ri-select-panel.is-mode-floating {
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  box-shadow: var(--ri-dropdown-shadow);
+}
+
+.ri-select-panel.is-mode-floating.is-placement-bottom {
+  transform-origin: top center;
+  animation: riSelectOpenDown 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ri-select-panel.is-mode-floating.is-placement-top {
+  transform-origin: bottom center;
+  box-shadow: var(--ri-dropdown-shadow-top);
+  animation: riSelectOpenUp 130ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes riSelectOpenDown {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes riSelectOpenUp {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ri-select-list {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ri-select-panel.is-compact .ri-select-list {
+  padding: 4px;
+  gap: 1px;
+}
+
+.ri-select-hint-label {
+  padding: 4px 9px 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  user-select: none;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 2px;
+}
+
+.ri-select-group-label {
+  padding: 6px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ri-dropdown-muted);
+  user-select: none;
+}
+
+.ri-select-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ri-dropdown-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.ri-select-panel.is-compact .ri-select-option {
+  padding: 6px 9px;
+  font-size: 12px;
+  border-radius: 8px;
+  gap: 6px;
+}
+
+.ri-select-option:hover:not(.is-disabled),
+.ri-select-option.is-highlighted:not(.is-disabled) {
+  background-color: var(--ri-dropdown-option-hover-bg);
+  color: var(--ri-dropdown-option-hover-color);
+}
+
+.ri-select-option.is-selected {
+  background-color: var(--ri-dropdown-option-selected-bg);
+  color: var(--ri-dropdown-option-selected-color);
+  font-weight: 600;
+}
+
+.ri-select-option.is-disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.ri-select-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ri-select-check {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ri-dropdown-border-active);
+}
+
+.ri-select-panel.is-compact .ri-select-check svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ri-select-empty {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: var(--ri-dropdown-muted);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .ri-select-option {
+    padding: 9px 11px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ri-select-trigger,
+  .ri-select-chevron,
+  .ri-select-panel,
+  .ri-select-option {
+    transition: none !important;
+    animation: none !important;
+  }
+}
