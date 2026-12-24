@@ -361,30 +361,44 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
   });
 
   let tickets = [];
+  let ticketsLoadedOk = false;
   if (Array.isArray(baseTickets)) {
     tickets = baseTickets;
+    ticketsLoadedOk = true;
   } else {
     try {
       const res = getAllTicketsSync();
-      tickets = Array.isArray(res) ? res : [];
+      if (Array.isArray(res)) {
+        tickets = res;
+        ticketsLoadedOk = true;
+      }
     } catch {
       tickets = [];
+      ticketsLoadedOk = false;
     }
   }
 
   const customerMap = new Map();
 
   tickets.forEach((ticket) => {
+    const clientId = String(ticket.clientId || '').trim();
+    const clientCode = normalizeClientCode(ticket.clientCode);
     const companyName = String(ticket.companyName || '').trim();
     const customer = String(ticket.customer || ticket.client || '').trim();
     const mobile = String(ticket.customerMobile || ticket.clientMobile || '').trim();
     const email = String(ticket.email || ticket.clientEmail || ticket.customerEmail || '').trim();
-    if (!customer && !mobile) return;
+    if (!clientId && !clientCode && !customer && !mobile) return;
 
-    const key = mobile.replace(/\D/g, '') || customer.toLowerCase();
+    const key = clientId
+      ? `id:${clientId.toLowerCase()}`
+      : clientCode
+      ? `code:${clientCode.toLowerCase()}`
+      : mobile.replace(/\D/g, '') || customer.toLowerCase();
 
     if (!customerMap.has(key)) {
       customerMap.set(key, {
+        clientId,
+        clientCode,
         name: customer,
         companyName,
         mobileNumber: mobile,
@@ -397,6 +411,8 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
     }
 
     const group = customerMap.get(key);
+    if (clientId && !group.clientId) group.clientId = clientId;
+    if (clientCode && !group.clientCode) group.clientCode = clientCode;
     if (customer && !group.name) group.name = customer;
     if (companyName && !group.companyName) group.companyName = companyName;
     if (mobile && !group.mobileNumber) group.mobileNumber = mobile;
@@ -427,7 +443,9 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
   });
 
   let nextCliNumber = 1001;
-  const mergedClients = [...existingClients];
+  const mergedClients = existingClients.map((c) => ({ ...c }));
+  const indexById = new Map();
+  const indexByCode = new Map();
   const indexByMobile = new Map();
   const indexByName = new Map();
   const indexByTicketId = new Map();
@@ -436,6 +454,10 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
   const seqState = { nextNum: extractMaxClientCodeNumber(mergedClients) + 1 };
 
   mergedClients.forEach((c, idx) => {
+    const cId = String(c.id || '').trim().toLowerCase();
+    if (cId && !indexById.has(cId)) {
+      indexById.set(cId, idx);
+    }
     const m = String(c.id || '').match(/^CLI-(\d+)$/i);
     if (m) {
       nextCliNumber = Math.max(nextCliNumber, Number(m[1]) + 1);
@@ -443,6 +465,9 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
     const existingCode = normalizeClientCode(c.clientCode);
     if (existingCode) {
       usedCodes.add(existingCode.toLowerCase());
+      if (!indexByCode.has(existingCode.toLowerCase())) {
+        indexByCode.set(existingCode.toLowerCase(), idx);
+      }
     }
     const cMob = String(c.mobileNumber || '').replace(/\D/g, '');
     if (cMob && !indexByMobile.has(cMob)) {
@@ -466,6 +491,14 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
   });
 
   const findExistingIndex = (group) => {
+    const normId = String(group.clientId || '').trim().toLowerCase();
+    if (normId && indexById.has(normId)) {
+      return indexById.get(normId);
+    }
+    const normCode = normalizeClientCode(group.clientCode).toLowerCase();
+    if (normCode && indexByCode.has(normCode)) {
+      return indexByCode.get(normCode);
+    }
     const normMob = (group.mobileNumber || '').replace(/\D/g, '');
     if (normMob && indexByMobile.has(normMob)) {
       return indexByMobile.get(normMob);
@@ -515,6 +548,20 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
     return latestDeletedMs;
   };
 
+  const liveTicketsByClientIdx = new Map();
+
+  const appendLiveTickets = (idx, list) => {
+    if (!liveTicketsByClientIdx.has(idx)) {
+      liveTicketsByClientIdx.set(idx, new Map());
+    }
+    const bucket = liveTicketsByClientIdx.get(idx);
+    for (const item of list) {
+      if (item && item.id) {
+        bucket.set(String(item.id), item);
+      }
+    }
+  };
+
   customerMap.forEach((group) => {
     const existingIndex = findExistingIndex(group);
     const servicesFromTickets = Array.from(group.categories);
@@ -529,6 +576,8 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
       const features = Array.isArray(existing.features) ? [...existing.features] : [];
       const { state, cityState } = normalizeStateValue(existing.state, existing.cityState);
 
+      appendLiveTickets(existingIndex, group.tickets);
+
       mergedClients[existingIndex] = {
         ...existing,
         clientCode: normalizeClientCode(existing.clientCode),
@@ -542,8 +591,6 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
         services: mergedServices,
         features,
         servicesFeatures: Array.from(new Set([...mergedServices, ...features])),
-        ticketCount: group.tickets.length,
-        tickets: group.tickets,
         updatedAt: existing.updatedAt || group.latestUpdatedAt,
       };
     } else {
@@ -578,28 +625,32 @@ export function syncClientsWithTickets(baseClients = null, baseTickets = null, d
         ticketCount: group.tickets.length,
         tickets: group.tickets,
       };
-      mergedClients.push(newClient);
+      const newIdx = mergedClients.push(newClient) - 1;
+      appendLiveTickets(newIdx, group.tickets);
     }
   });
 
-  mergedClients.forEach((client) => {
-    if (!client.ticketCount && !client.tickets) {
-      const normMob = (client.mobileNumber || '').replace(/\D/g, '');
-      const normName = (client.name || '').toLowerCase();
-      const matchedGroup = Array.from(customerMap.values()).find((g) => {
-        const gMob = (g.mobileNumber || '').replace(/\D/g, '');
-        const gName = (g.name || '').toLowerCase();
-        return (normMob && gMob && normMob === gMob) || (normName && gName === normName);
-      });
-      if (matchedGroup) {
-        client.ticketCount = matchedGroup.tickets.length;
-        client.tickets = matchedGroup.tickets;
-      } else {
-        client.ticketCount = client.ticketCount || 0;
-        client.tickets = client.tickets || [];
-      }
-    }
-  });
+  if (ticketsLoadedOk) {
+    mergedClients.forEach((client, idx) => {
+      const bucket = liveTicketsByClientIdx.get(idx);
+      const liveTickets = bucket
+        ? Array.from(bucket.values()).sort((a, b) => {
+            const ta = new Date(a.createdAt || 0).getTime();
+            const tb = new Date(b.createdAt || 0).getTime();
+            return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+          })
+        : [];
+      client.tickets = liveTickets;
+      client.ticketCount = liveTickets.length;
+    });
+  } else {
+    mergedClients.forEach((client) => {
+      client.tickets = Array.isArray(client.tickets) ? client.tickets : [];
+      client.ticketCount = Number.isFinite(Number(client.ticketCount))
+        ? Number(client.ticketCount)
+        : client.tickets.length;
+    });
+  }
 
   mergedClients.forEach((client) => {
     const { state, cityState } = normalizeStateValue(client.state, client.cityState);
@@ -662,6 +713,33 @@ async function refreshClientsBackup(pool) {
   }
 }
 
+async function persistTicketLinkChanges(pool, originalClients, syncedClients) {
+  const originalById = new Map(originalClients.map((c) => [String(c.id), c]));
+  for (const c of syncedClients) {
+    if (!c?.id) continue;
+    const orig = originalById.get(String(c.id));
+    if (!orig) {
+      await pool.execute(CLIENT_UPSERT_SQL, buildClientDbParams(c));
+      continue;
+    }
+    const origTicketsJson = serializeJson(orig.tickets, []);
+    const nextTicketsJson = serializeJson(c.tickets, []);
+    if (
+      Number(orig.ticketCount || 0) !== Number(c.ticketCount || 0) ||
+      origTicketsJson !== nextTicketsJson
+    ) {
+      await pool.execute(
+        'UPDATE clients SET ticketCount = ?, tickets = ? WHERE id = ?',
+        [Number(c.ticketCount || 0), nextTicketsJson, String(c.id)]
+      );
+    }
+  }
+}
+
+export async function syncClientsWithTicketsInDb() {
+  return getAllClients();
+}
+
 export async function getAllClients() {
   const pool = getPool();
   if (pool) {
@@ -672,6 +750,11 @@ export async function getAllClients() {
     ]);
     const mapped = rows.map(mapClientRow);
     const synced = syncClientsWithTickets(mapped, allTickets, deletedMap);
+    try {
+      await persistTicketLinkChanges(pool, mapped, synced);
+    } catch {
+      // Non-fatal ticket-link cache persistence error
+    }
     return sortClientsList(synced);
   }
 

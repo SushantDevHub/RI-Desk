@@ -1494,6 +1494,10 @@ export default function TicketManagementPage() {
         !searchText ||
         [
           ticket.id,
+          ticket.client,
+          ticket.customer,
+          ticket.companyName,
+          ticket.clientCode,
           ticket.createdBy,
           assignedName,
         ].some((value) =>
@@ -1553,7 +1557,7 @@ export default function TicketManagementPage() {
           <input
             className="ticket-search"
             type="search"
-            placeholder="Search ticket ID"
+            placeholder="Search ticket ID, client, or code"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Search tickets"

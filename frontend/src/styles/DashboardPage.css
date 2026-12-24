@@ -1932,11 +1932,17 @@ html {
   }
 
   .delete-dialog-actions {
-    flex-direction: column-reverse;
+    flex-direction: row;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .delete-dialog-actions button {
-    width: 100%;
+    width: auto;
+    min-height: 36px;
+    padding: 8px 16px;
+    font-size: 13px;
   }
 }
 
@@ -2622,12 +2628,17 @@ background: linear-gradient(#312b9b, #4f46e5);}
   }
 
   .employee-dialog-actions {
-    flex-direction: column-reverse;
+    flex-direction: row;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .employee-cancel-button,
   .employee-submit-button {
-    width: 100%;
+    width: auto;
+    padding: 8px 16px;
+    font-size: 13px;
   }
 }
 
@@ -2747,11 +2758,17 @@ background: linear-gradient(#312b9b, #4f46e5);}
   }
 
   .logout-dialog-actions {
-    flex-direction: column-reverse;
+    flex-direction: row;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .logout-dialog-actions button {
-    width: 100%;
+    width: auto;
+    min-height: 36px;
+    padding: 8px 16px;
+    font-size: 13px;
   }
 }
 

@@ -13,6 +13,7 @@ import {
   findClientByCode,
   getAllClients,
   syncClientsWithTickets,
+  syncClientsWithTicketsInDb,
 } from '../utils/clientStore.js';
 import { getAllUsers } from '../utils/userStore.js';
 import { addNotification } from '../utils/notificationStore.js';
@@ -787,7 +788,7 @@ router.post('/', authenticate, async (req, res) => {
     }));
 
     try {
-      syncClientsWithTickets();
+      await syncClientsWithTicketsInDb();
     } catch (syncErr) {
       console.warn('Ticket client sync error:', syncErr.message);
     }
@@ -2089,6 +2090,11 @@ router.delete('/:id', authenticate, async (req, res) => {
     }
 
     await clearTicketInactivityAlertHistory(req.params.id);
+    try {
+      await syncClientsWithTicketsInDb();
+    } catch (syncErr) {
+      console.warn('Delete ticket client sync error:', syncErr.message);
+    }
     void emitTicketDeleted(deletedTicket);
 
     return res.json({

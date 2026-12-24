@@ -764,12 +764,15 @@
   }
 
   .rt-success-actions {
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
   }
 
   .rt-btn-primary,
   .rt-btn-secondary {
-    width: 100%;
+    width: auto;
     text-align: center;
     justify-content: center;
   }

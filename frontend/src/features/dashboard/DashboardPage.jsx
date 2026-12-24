@@ -3961,19 +3961,6 @@ export default function DashboardPage({
                             {openTicketsDescending.length}{' '}
                             {openTicketsDescending.length === 1 ? 'ticket' : 'tickets'}
                           </span>
-                          <span
-                            style={{
-                              background: '#f8fafc',
-                              color: '#475569',
-                              border: '1px solid #e2e8f0',
-                              fontSize: 11,
-                              fontWeight: 600,
-                              padding: '2px 6px',
-                              borderRadius: 4,
-                            }}
-                          >
-                            ↓ Descending
-                          </span>
                         </div>
                       </div>
                     </div>

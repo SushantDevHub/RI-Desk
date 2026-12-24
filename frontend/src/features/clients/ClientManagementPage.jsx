@@ -525,6 +525,20 @@ export default function ClientManagementPage({ isAdmin = true }) {
     if (formError) setFormError('');
   }
 
+  const MONTHLY_RENTAL_STEP = 100;
+  const MONTHLY_RENTAL_MIN = 0;
+  const MONTHLY_RENTAL_MAX = 100000000;
+
+  function adjustMonthlyRental(direction) {
+    const raw = String(form.monthlyRental ?? '').trim();
+    const current = raw === '' ? 0 : Number(raw);
+    const base = Number.isFinite(current) ? current : 0;
+    const rawNext = base + direction * MONTHLY_RENTAL_STEP;
+    const clamped = Math.min(MONTHLY_RENTAL_MAX, Math.max(MONTHLY_RENTAL_MIN, rawNext));
+    const rounded = Math.round(clamped * 100) / 100;
+    handleFormChange('monthlyRental', String(rounded));
+  }
+
   function handleSameAsMobile() {
     setForm((prev) => ({
       ...prev,
@@ -645,14 +659,14 @@ export default function ClientManagementPage({ isAdmin = true }) {
               ? {
                   ...returnedClient,
                   id: c.id,
-                  tickets:
-                    Array.isArray(returnedClient.tickets) && returnedClient.tickets.length > 0
-                      ? returnedClient.tickets
-                      : c.tickets || [],
-                  ticketCount: Math.max(
-                    Number(returnedClient.ticketCount || 0),
-                    Number(c.ticketCount || 0)
-                  ),
+                  tickets: Array.isArray(returnedClient.tickets)
+                    ? returnedClient.tickets
+                    : c.tickets || [],
+                  ticketCount: Number.isFinite(Number(returnedClient.ticketCount))
+                    ? Number(returnedClient.ticketCount)
+                    : Array.isArray(returnedClient.tickets)
+                    ? returnedClient.tickets.length
+                    : c.ticketCount || 0,
                 }
               : c
           )
@@ -2548,19 +2562,65 @@ export default function ClientManagementPage({ isAdmin = true }) {
                   <label htmlFor="client-monthly-rental">
                     Monthly Rental (₹) <span className="req-star">*</span>
                   </label>
-                  <input
-                    id="client-monthly-rental"
-                    type="number"
-                    min="0"
-                    max="100000000"
-                    step="any"
-                    className={fieldErrors.monthlyRental ? 'ri-input-invalid' : ''}
-                    aria-invalid={Boolean(fieldErrors.monthlyRental)}
-                    required
-                    placeholder="e.g. 18500"
-                    value={form.monthlyRental}
-                    onChange={(e) => handleFormChange('monthlyRental', e.target.value)}
-                  />
+                  <div className="client-rental-input-wrap">
+                    <input
+                      id="client-monthly-rental"
+                      type="number"
+                      inputMode="decimal"
+                      min={MONTHLY_RENTAL_MIN}
+                      max={MONTHLY_RENTAL_MAX}
+                      step="any"
+                      className={fieldErrors.monthlyRental ? 'ri-input-invalid' : ''}
+                      aria-invalid={Boolean(fieldErrors.monthlyRental)}
+                      required
+                      placeholder="e.g. 18500"
+                      value={form.monthlyRental}
+                      onChange={(e) => handleFormChange('monthlyRental', e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          adjustMonthlyRental(1);
+                        } else if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          adjustMonthlyRental(-1);
+                        }
+                      }}
+                    />
+                    <div className="client-rental-steppers">
+                      <button
+                        type="button"
+                        className="client-rental-step-btn"
+                        aria-label="Increase monthly rental by ₹100"
+                        title="Increase by ₹100"
+                        disabled={
+                          String(form.monthlyRental ?? '').trim() !== '' &&
+                          Number.isFinite(Number(form.monthlyRental)) &&
+                          Number(form.monthlyRental) >= MONTHLY_RENTAL_MAX
+                        }
+                        onClick={() => adjustMonthlyRental(1)}
+                      >
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="18 15 12 9 6 15" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="client-rental-step-btn"
+                        aria-label="Decrease monthly rental by ₹100"
+                        title="Decrease by ₹100"
+                        disabled={
+                          String(form.monthlyRental ?? '').trim() === '' ||
+                          (Number.isFinite(Number(form.monthlyRental)) &&
+                            Number(form.monthlyRental) <= MONTHLY_RENTAL_MIN)
+                        }
+                        onClick={() => adjustMonthlyRental(-1)}
+                      >
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
                   {fieldErrors.monthlyRental && (
                     <span className="ri-field-error">{fieldErrors.monthlyRental}</span>
                   )}

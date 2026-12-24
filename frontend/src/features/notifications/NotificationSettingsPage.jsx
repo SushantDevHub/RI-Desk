@@ -1,4 +1,5 @@
 import RoundedSelect from '../../components/RoundedSelect.jsx';
+import ModalPortal from '../../components/ModalPortal.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import {
   getNotificationSettings,
@@ -117,11 +118,18 @@ export default function NotificationSettingsPage() {
 
   async function handleToggle(eventItem, channel) {
     const busyId = `${eventItem.eventKey}:${channel}`;
-    const nextValue =
-      channel === 'email' ? !eventItem.emailEnabled : !eventItem.whatsappEnabled;
+    if (busyToggleKey === busyId) return;
+    const field = channel === 'email' ? 'emailEnabled' : 'whatsappEnabled';
+    const prevValue = Boolean(eventItem[field]);
+    const nextValue = !prevValue;
 
     setBusyToggleKey(busyId);
     setErrorMsg('');
+    setEvents((prev) =>
+      prev.map((item) =>
+        item.eventKey === eventItem.eventKey ? { ...item, [field]: nextValue } : item
+      )
+    );
     try {
       const res = await toggleEventChannel(eventItem.eventKey, channel, nextValue);
       setEvents((prev) =>
@@ -130,6 +138,11 @@ export default function NotificationSettingsPage() {
         )
       );
     } catch (err) {
+      setEvents((prev) =>
+        prev.map((item) =>
+          item.eventKey === eventItem.eventKey ? { ...item, [field]: prevValue } : item
+        )
+      );
       setErrorMsg(err.message || 'Failed to update toggle.');
     } finally {
       setBusyToggleKey('');
@@ -588,14 +601,15 @@ export default function NotificationSettingsPage() {
 
       {/* ── Edit Event Format Modal ── */}
       {editingEvent && (
-        <div
-          className="notif-modal-overlay"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !savingTemplate) {
-              setEditingEvent(null);
-            }
-          }}
-        >
+        <ModalPortal>
+          <div
+            className="notif-modal-overlay"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !savingTemplate) {
+                setEditingEvent(null);
+              }
+            }}
+          >
           <div className="notif-modal" role="dialog" aria-modal="true" aria-labelledby="notif-modal-title">
             <div className="notif-modal-header">
               <div>
@@ -639,19 +653,25 @@ export default function NotificationSettingsPage() {
 
                 {editorTab === 'email' ? (
                   <div className="notif-editor-pane">
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                      <input
-                        type="checkbox"
-                        checked={editorForm.emailEnabled}
-                        onChange={(e) =>
-                          setEditorForm((prev) => ({
-                            ...prev,
-                            emailEnabled: e.target.checked,
-                          }))
-                        }
-                      />
-                      Enable Email notification for {editingEvent.label}
-                    </label>
+                    <div className="notif-switch-wrap notif-modal-switch-row">
+                      <label className="notif-switch">
+                        <input
+                          type="checkbox"
+                          checked={editorForm.emailEnabled}
+                          onChange={(e) =>
+                            setEditorForm((prev) => ({
+                              ...prev,
+                              emailEnabled: e.target.checked,
+                            }))
+                          }
+                          aria-label={`Enable Email notification for ${editingEvent.label}`}
+                        />
+                        <span className="notif-switch-slider" />
+                      </label>
+                      <span className="notif-modal-switch-text">
+                        Enable Email notification for {editingEvent.label}
+                      </span>
+                    </div>
 
                     <div>
                       <label className="notif-field-label" htmlFor="editor-email-subject">
@@ -706,19 +726,25 @@ export default function NotificationSettingsPage() {
                   </div>
                 ) : (
                   <div className="notif-editor-pane">
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-                      <input
-                        type="checkbox"
-                        checked={editorForm.whatsappEnabled}
-                        onChange={(e) =>
-                          setEditorForm((prev) => ({
-                            ...prev,
-                            whatsappEnabled: e.target.checked,
-                          }))
-                        }
-                      />
-                      Enable WhatsApp notification for {editingEvent.label}
-                    </label>
+                    <div className="notif-switch-wrap notif-modal-switch-row">
+                      <label className="notif-switch">
+                        <input
+                          type="checkbox"
+                          checked={editorForm.whatsappEnabled}
+                          onChange={(e) =>
+                            setEditorForm((prev) => ({
+                              ...prev,
+                              whatsappEnabled: e.target.checked,
+                            }))
+                          }
+                          aria-label={`Enable WhatsApp notification for ${editingEvent.label}`}
+                        />
+                        <span className="notif-switch-slider wa" />
+                      </label>
+                      <span className="notif-modal-switch-text">
+                        Enable WhatsApp notification for {editingEvent.label}
+                      </span>
+                    </div>
 
                     <div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -773,18 +799,20 @@ export default function NotificationSettingsPage() {
             </form>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* ── View Notification Log Modal ── */}
       {viewingLog && (
-        <div
-          className="notif-modal-overlay"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setViewingLog(null);
-            }
-          }}
-        >
+        <ModalPortal>
+          <div
+            className="notif-modal-overlay"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setViewingLog(null);
+              }
+            }}
+          >
           <div
             className="notif-modal notif-log-modal"
             role="dialog"
@@ -863,7 +891,7 @@ export default function NotificationSettingsPage() {
             <div className="notif-modal-footer">
               <button
                 type="button"
-                className="notif-btn-secondary"
+                className="ri-close-btn"
                 onClick={() => setViewingLog(null)}
               >
                 Close
@@ -871,6 +899,7 @@ export default function NotificationSettingsPage() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

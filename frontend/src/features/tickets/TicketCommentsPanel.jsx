@@ -166,6 +166,9 @@ export default function TicketCommentsPanel({
           padding: '12px 14px',
           borderRadius: '10px',
           border: '1px solid #e2e8f0',
+          boxSizing: 'border-box',
+          minWidth: 0,
+          maxWidth: '100%',
         }}
       >
         <div
@@ -223,7 +226,8 @@ export default function TicketCommentsPanel({
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
-                      gap: '8px',
+                      flexWrap: 'wrap',
+                      gap: '4px 8px',
                       marginBottom: '4px',
                       fontSize: '11.5px',
                     }}
@@ -242,7 +246,15 @@ export default function TicketCommentsPanel({
                     </strong>
                     <span style={{ color: '#64748b' }}>{formatShortDate(cmt.createdAt)}</span>
                   </div>
-                  <div style={{ fontSize: '13px', color: '#1e293b', whiteSpace: 'pre-wrap' }}>
+                  <div
+                    style={{
+                      fontSize: '13px',
+                      color: '#1e293b',
+                      whiteSpace: 'pre-wrap',
+                      overflowWrap: 'anywhere',
+                      wordBreak: 'break-word',
+                    }}
+                  >
                     {cmt.body}
                   </div>
                 </div>
@@ -252,8 +264,8 @@ export default function TicketCommentsPanel({
         )}
 
         {canManage && (
-          <form onSubmit={handlePostComment} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+          <form onSubmit={handlePostComment} style={{ display: 'flex', flexDirection: 'column', gap: '8px', minWidth: 0 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', minWidth: 0 }}>
               <input
                 type="text"
                 maxLength={1000}
@@ -266,7 +278,10 @@ export default function TicketCommentsPanel({
                 }
                 disabled={posting}
                 style={{
-                  flex: 1,
+                  flex: '1 1 180px',
+                  minWidth: 0,
+                  width: '100%',
+                  boxSizing: 'border-box',
                   padding: '8px 10px',
                   borderRadius: '8px',
                   border: '1px solid #cbd5e1',
@@ -279,6 +294,8 @@ export default function TicketCommentsPanel({
                 type="submit"
                 disabled={posting}
                 style={{
+                  flexShrink: 0,
+                  marginLeft: 'auto',
                   padding: '8px 14px',
                   borderRadius: '8px',
                   border: 'none',

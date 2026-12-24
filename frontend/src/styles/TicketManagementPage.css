@@ -315,8 +315,8 @@
     gap: 10px;
   }
 
-  .ticket-refresh-button,
-  .ticket-create-button {
+  .ticket-header-actions .ticket-refresh-button,
+  .ticket-header-actions .ticket-create-button {
     flex: 1;
     text-align: center;
     justify-content: center;
@@ -953,11 +953,18 @@
   }
 
   .ticket-dialog .ticket-form-actions {
-    flex-direction: column-reverse;
+    flex-direction: row;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .ticket-dialog .ticket-form-actions button {
-    width: 100%;
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 36px;
+    padding: 8px 16px;
+    font-size: 13px;
   }
 }
 
@@ -1303,11 +1310,18 @@
   }
 
   .ticket-dialog-actions {
-    flex-direction: column-reverse;
+    flex-direction: row;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
   .ticket-dialog-actions button {
-    width: 100%;
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 36px;
+    padding: 8px 16px;
+    font-size: 13px;
   }
 }
 

@@ -70,19 +70,23 @@ export function buildPlaceholderContext(data = {}) {
 }
 
 /**
- * Replaces supported dynamic placeholders ({{name}}, {{mobileNumber}}, {{email}},
- * {{date}}, {{companyName}}, etc.). Never reads or substitutes passwords or PINs.
+ * Replaces supported dynamic placeholders ([name], [mobileNumber], [email],
+ * [date], [companyName], etc.). Also supports legacy {{placeholder}} syntax.
+ * Never reads or substitutes passwords or PINs.
  */
 export function renderNotificationTemplate(template, context, { htmlEscape = false } = {}) {
   const safeContext = buildPlaceholderContext(context);
-  return String(template || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, rawKey) => {
-    const key = String(rawKey || '').trim();
-    if (!Object.prototype.hasOwnProperty.call(safeContext, key)) {
-      return match;
+  return String(template || '').replace(
+    /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}|\[\s*([a-zA-Z0-9_]+)\s*\]/g,
+    (match, legacyKey, bracketKey) => {
+      const key = String(bracketKey || legacyKey || '').trim();
+      if (!Object.prototype.hasOwnProperty.call(safeContext, key)) {
+        return match;
+      }
+      const rawVal = safeContext[key];
+      return htmlEscape ? escapeHtml(rawVal) : String(rawVal);
     }
-    const rawVal = safeContext[key];
-    return htmlEscape ? escapeHtml(rawVal) : String(rawVal);
-  });
+  );
 }
 
 function sanitizePreviewForHistory(text, otp) {

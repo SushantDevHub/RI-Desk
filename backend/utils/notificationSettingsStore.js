@@ -11,11 +11,11 @@ const HISTORY_FILE = path.join(DATA_DIR, 'notification_delivery_history.json');
 export const COMPANY_NAME_DEFAULT = 'Rambhiya Infotech (RI-Desk)';
 
 export const NOTIFICATION_PLACEHOLDERS = [
-  { token: '{{name}}', label: 'Recipient Name' },
-  { token: '{{mobileNumber}}', label: 'Mobile Number' },
-  { token: '{{email}}', label: 'Email Address' },
-  { token: '{{date}}', label: 'Date & Time' },
-  { token: '{{companyName}}', label: 'Company Name' },
+  { token: '[name]', label: 'Recipient Name' },
+  { token: '[mobileNumber]', label: 'Mobile Number' },
+  { token: '[email]', label: 'Email Address' },
+  { token: '[date]', label: 'Date & Time' },
+  { token: '[companyName]', label: 'Company Name' },
 ];
 
 export const EVENT_DEFINITIONS = [
@@ -24,29 +24,29 @@ export const EVENT_DEFINITIONS = [
     label: 'Login OTP',
     description: 'Sent when a user requests a one-time verification code to sign in to RI-Desk.',
     extraPlaceholders: [
-      { token: '{{otp}}', label: 'Verification OTP' },
-      { token: '{{expiresIn}}', label: 'Expiry Window' },
+      { token: '[otp]', label: 'Verification OTP' },
+      { token: '[expiresIn]', label: 'Expiry Window' },
     ],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
-    defaultEmailSubject: 'Your {{companyName}} Login OTP',
+    defaultEmailSubject: 'Your [companyName] Login OTP',
     defaultEmailHtmlBody:
-      'Hello {{name}}, your {{companyName}} login OTP is {{otp}}. Valid for {{expiresIn}}. ({{date}})',
+      'Hello [name], your [companyName] login OTP is [otp]. Valid for [expiresIn]. ([date])',
     defaultWhatsappBody:
-      'Hello {{name}}, your {{companyName}} login OTP is {{otp}}. Valid for {{expiresIn}}. ({{date}})',
+      'Hello [name], your [companyName] login OTP is [otp]. Valid for [expiresIn]. ([date])',
   },
   {
     eventKey: 'new_employee_created',
     label: 'New Employee Created',
     description: 'Sent when an administrator creates a new employee account.',
-    extraPlaceholders: [{ token: '{{designation}}', label: 'Designation' }],
+    extraPlaceholders: [{ token: '[designation]', label: 'Designation' }],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
-    defaultEmailSubject: 'Welcome to {{companyName}} - Account Created',
+    defaultEmailSubject: 'Welcome to [companyName] - Account Created',
     defaultEmailHtmlBody:
-      'Welcome {{name}}! Your {{companyName}} employee account ({{mobileNumber}}) was created on {{date}}.',
+      'Welcome [name]! Your [companyName] employee account ([mobileNumber]) was created on [date].',
     defaultWhatsappBody:
-      'Welcome {{name}}! Your {{companyName}} employee account ({{mobileNumber}}) was created on {{date}}.',
+      'Welcome [name]! Your [companyName] employee account ([mobileNumber]) was created on [date].',
   },
   {
     eventKey: 'new_client_created',
@@ -55,11 +55,11 @@ export const EVENT_DEFINITIONS = [
     extraPlaceholders: [],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
-    defaultEmailSubject: 'Welcome to {{companyName}} Support Desk',
+    defaultEmailSubject: 'Welcome to [companyName] Support Desk',
     defaultEmailHtmlBody:
-      'Hello {{name}}, your client profile for {{companyName}} is created on {{date}}. Mobile: {{mobileNumber}}.',
+      'Hello [name], your client profile for [companyName] is created on [date]. Mobile: [mobileNumber].',
     defaultWhatsappBody:
-      'Hello {{name}}, your client profile for {{companyName}} is created on {{date}}. Mobile: {{mobileNumber}}.',
+      'Hello [name], your client profile for [companyName] is created on [date]. Mobile: [mobileNumber].',
   },
   {
     eventKey: 'admin_password_reset',
@@ -68,11 +68,11 @@ export const EVENT_DEFINITIONS = [
     extraPlaceholders: [],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
-    defaultEmailSubject: '{{companyName}} - Password Updated by Admin',
+    defaultEmailSubject: '[companyName] - Password Updated by Admin',
     defaultEmailHtmlBody:
-      'Security Alert: Hello {{name}}, admin updated your {{companyName}} password for {{mobileNumber}} on {{date}}.',
+      'Security Alert: Hello [name], admin updated your [companyName] password for [mobileNumber] on [date].',
     defaultWhatsappBody:
-      'Security Alert: Hello {{name}}, admin updated your {{companyName}} password for {{mobileNumber}} on {{date}}.',
+      'Security Alert: Hello [name], admin updated your [companyName] password for [mobileNumber] on [date].',
   },
   {
     eventKey: 'change_password',
@@ -81,11 +81,11 @@ export const EVENT_DEFINITIONS = [
     extraPlaceholders: [],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
-    defaultEmailSubject: '{{companyName}} - Password Changed',
+    defaultEmailSubject: '[companyName] - Password Changed',
     defaultEmailHtmlBody:
-      'Security Notice: Hello {{name}}, your {{companyName}} password was changed on {{date}}.',
+      'Security Notice: Hello [name], your [companyName] password was changed on [date].',
     defaultWhatsappBody:
-      'Security Notice: Hello {{name}}, your {{companyName}} password was changed on {{date}}.',
+      'Security Notice: Hello [name], your [companyName] password was changed on [date].',
   },
   {
     eventKey: 'change_pin',
@@ -94,27 +94,27 @@ export const EVENT_DEFINITIONS = [
     extraPlaceholders: [],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
-    defaultEmailSubject: '{{companyName}} - Security PIN Updated',
+    defaultEmailSubject: '[companyName] - Security PIN Updated',
     defaultEmailHtmlBody:
-      'Security Notice: Hello {{name}}, your {{companyName}} security PIN was updated on {{date}}.',
+      'Security Notice: Hello [name], your [companyName] security PIN was updated on [date].',
     defaultWhatsappBody:
-      'Security Notice: Hello {{name}}, your {{companyName}} security PIN was updated on {{date}}.',
+      'Security Notice: Hello [name], your [companyName] security PIN was updated on [date].',
   },
   {
     eventKey: 'ticket_raised',
     label: 'Ticket Raised Confirmation',
     description: 'Sent to the client via Email and Mobile/WhatsApp when a support ticket is registered.',
     extraPlaceholders: [
-      { token: '{{ticketId}}', label: 'Ticket ID' },
-      { token: '{{subject}}', label: 'Ticket Subject' },
+      { token: '[ticketId]', label: 'Ticket ID' },
+      { token: '[subject]', label: 'Ticket Subject' },
     ],
     defaultEmailEnabled: true,
     defaultWhatsappEnabled: true,
-    defaultEmailSubject: 'Ticket #{{ticketId}} Registered - {{companyName}}',
+    defaultEmailSubject: 'Ticket #[ticketId] Registered - [companyName]',
     defaultEmailHtmlBody:
-      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track live status in Support Center using your Client Code.',
+      'Hello [name], ticket #[ticketId] ([subject]) is registered. Track live status in Support Center using your Client Code.',
     defaultWhatsappBody:
-      'Hello {{name}}, ticket #{{ticketId}} ({{subject}}) is registered. Track live status in Support Center using your Client Code.',
+      'Hello [name], ticket #[ticketId] ([subject]) is registered. Track live status in Support Center using your Client Code.',
   },
 ];
 
@@ -144,13 +144,17 @@ function defaultEventRecord(def) {
 
 export const MAX_MESSAGE_CONTENT_LENGTH = 165;
 
+function convertLegacyPlaceholders(text) {
+  return String(text || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, '[$1]');
+}
+
 function normalizeSimpleTemplate(rawText, fallbackText) {
   const cleaned = typeof rawText === 'string' ? rawText.trim() : '';
   if (!cleaned) return fallbackText;
   if (cleaned.includes('max-width: 580px') || cleaned.length > MAX_MESSAGE_CONTENT_LENGTH) {
     return fallbackText;
   }
-  return cleaned;
+  return convertLegacyPlaceholders(cleaned);
 }
 
 function normalizeEventRow(def, raw = {}) {
@@ -167,7 +171,7 @@ function normalizeEventRow(def, raw = {}) {
         : Boolean(def.defaultWhatsappEnabled),
     emailSubject:
       typeof raw.emailSubject === 'string' && raw.emailSubject.trim()
-        ? raw.emailSubject
+        ? convertLegacyPlaceholders(raw.emailSubject)
         : def.defaultEmailSubject,
     emailHtmlBody: normalizeSimpleTemplate(raw.emailHtmlBody, def.defaultEmailHtmlBody),
     whatsappBody: normalizeSimpleTemplate(raw.whatsappBody, def.defaultWhatsappBody),
