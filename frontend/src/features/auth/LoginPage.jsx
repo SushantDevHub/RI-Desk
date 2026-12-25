@@ -14,7 +14,7 @@ import SupportMenuDropdown from '../support-center/SupportMenuDropdown.jsx';
 import '../../styles/base.css';
 import '../../styles/login.css';
 
-export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
+export default function LoginPage({ onLogin, onOtpLogin, error, loading, exiting = false }) {
   const [view, setView] = useState('login'); // 'login' | 'forgot' | 'otp'
 
   // Login form state
@@ -198,7 +198,7 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
   const displayError = error || localError;
 
   return (
-    <div className="ri-login-page">
+    <div className={`ri-login-page${exiting ? ' is-exiting' : ''}`}>
       <div className="ri-top-support-slot">
         <SupportMenuDropdown />
       </div>
@@ -571,6 +571,8 @@ export default function LoginPage({ onLogin, onOtpLogin, error, loading }) {
           )}
         </div>
       </div>
+
+      {exiting && <div className="ri-login-exit-veil" aria-hidden="true" />}
     </div>
   );
 }

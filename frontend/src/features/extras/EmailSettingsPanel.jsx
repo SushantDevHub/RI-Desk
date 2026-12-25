@@ -229,13 +229,13 @@ export default function EmailSettingsPanel() {
                 Email Provider
               </label>
               <div className="extras-wa-control-col">
-                <input
+                <span
                   id="email-provider"
-                  type="text"
-                  readOnly
                   className="extras-email-provider-pill"
-                  value="SMTP"
-                />
+                  aria-readonly="true"
+                >
+                  SMTP
+                </span>
               </div>
             </div>
 

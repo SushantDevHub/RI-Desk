@@ -26,6 +26,7 @@ import { createRealtimeSocket } from '../../utils/socketClient.js';
 import DeleteConfirmDialog from '../../components/DeleteConfirmDialog.jsx';
 import TablePagination from '../../components/TablePagination.jsx';
 import AppLoader from '../../components/AppLoader.jsx';
+import viewAllPeekCat from '../../assets/view-all-peek-cat.png';
 import {
   validateTicketFields,
   validateChangePasswordForm,
@@ -588,6 +589,8 @@ export default function DashboardPage({
 
   const [employeesOpen, setEmployeesOpen] = useState(false);
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const logoutTimerRef = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileMoreButtonRef = useRef(null);
@@ -1311,24 +1314,52 @@ export default function DashboardPage({
   ───────────────────────────────────────────── */
 
   function handleConfirmLogout() {
-    setShowLogoutDialog(false);
-    clearToken();
+    if (logoutTimerRef.current) return;
 
-    if (onLogout) {
-      onLogout();
+    const completeLogout = () => {
+      logoutTimerRef.current = null;
+      setShowLogoutDialog(false);
+      clearToken();
+
+      if (onLogout) {
+        onLogout();
+      }
+
+      navigate('/login', { replace: true });
+    };
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      completeLogout();
+      return;
     }
 
-    navigate('/login');
+    setIsLoggingOut(true);
+    logoutTimerRef.current = window.setTimeout(completeLogout, 300);
   }
 
   function handleCancelLogout() {
+    if (logoutTimerRef.current) return;
     setShowLogoutDialog(false);
   }
 
   useEffect(() => {
+    return () => {
+      if (logoutTimerRef.current) {
+        window.clearTimeout(logoutTimerRef.current);
+        logoutTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     function handleKeyDown(event) {
       if (event.key === 'Escape') {
-        if (showLogoutDialog) setShowLogoutDialog(false);
+        if (showLogoutDialog && !logoutTimerRef.current) setShowLogoutDialog(false);
         if (mobileMenuOpen) setMobileMenuOpen(false);
       }
     }
@@ -2460,7 +2491,8 @@ export default function DashboardPage({
   ───────────────────────────────────────────── */
 
   return (
-    <div className="db-shell">
+    <>
+    <div className={`db-shell${isLoggingOut ? ' is-logging-out' : ''}`}>
 
       {/* ═══════════════════════════════════════
           TOPBAR
@@ -3772,7 +3804,15 @@ export default function DashboardPage({
                   className="db-view-all-tickets-btn"
                   onClick={() => setActive('tickets')}
                 >
-                  View All in Tickets →
+                  <span className="db-view-all-peek-clip" aria-hidden="true">
+                    <img
+                      src={viewAllPeekCat}
+                      alt=""
+                      className="db-view-all-peek-img"
+                      draggable={false}
+                    />
+                  </span>
+                  <span>View All in Tickets →</span>
                 </button>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -4980,5 +5020,7 @@ export default function DashboardPage({
         onClose={() => setContactDialog(null)}
       />
     </div>
+    {isLoggingOut && <div className="db-logout-veil" aria-hidden="true" />}
+    </>
   );
 }

@@ -38,13 +38,50 @@ function getSafeRedirectTarget(from) {
 // Login route wrapper
 function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
   const [loading, setLoading] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const [error, setError] = useState('');
 
   const navigate = useNavigate();
   const submittingRef = useRef(false);
+  const exitTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  function completeLogin(data, remember) {
+    // Save JWT token
+    setToken(data.token, remember);
+
+    const finish = () => {
+      exitTimerRef.current = null;
+      // Save logged-in user including role
+      onSuccess(data.user);
+      // Go to intended destination (or dashboard by default)
+      navigate(redirectTo, { replace: true });
+    };
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      finish();
+      return;
+    }
+
+    setExiting(true);
+    exitTimerRef.current = window.setTimeout(finish, 300);
+  }
 
   async function handleLogin({ mobileNumber, password, remember }) {
-    if (submittingRef.current) return;
+    if (submittingRef.current || exitTimerRef.current) return;
 
     submittingRef.current = true;
     setLoading(true);
@@ -57,24 +94,16 @@ function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
         remember,
       });
 
-      // Save JWT token
-      setToken(data.token, remember);
-
-      // Save logged-in user including role
-      onSuccess(data.user);
-
-      // Go to intended destination (or dashboard by default)
-      navigate(redirectTo, { replace: true });
+      completeLogin(data, remember);
     } catch (err) {
       setError(err.message);
-    } finally {
       setLoading(false);
       submittingRef.current = false;
     }
   }
 
   async function handleOtpLogin({ identifier, mobileNumber, otp, remember }) {
-    if (submittingRef.current) return;
+    if (submittingRef.current || exitTimerRef.current) return;
 
     submittingRef.current = true;
     setLoading(true);
@@ -88,12 +117,9 @@ function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
         remember,
       });
 
-      setToken(data.token, remember);
-      onSuccess(data.user);
-      navigate(redirectTo, { replace: true });
+      completeLogin(data, remember);
     } catch (err) {
       setError(err.message);
-    } finally {
       setLoading(false);
       submittingRef.current = false;
     }
@@ -102,6 +128,7 @@ function LoginRoute({ onSuccess, redirectTo = '/dashboard' }) {
   return (
     <LoginPage
       loading={loading}
+      exiting={exiting}
       error={error}
       onLogin={handleLogin}
       onOtpLogin={handleOtpLogin}
@@ -127,11 +154,37 @@ export default function App() {
 
   useEffect(() => {
     preloadLoginBackgrounds();
+    let active = true;
+    let loaderTimer = null;
+    const MIN_LOADER_MS = 1500;
+    const startedAt = Date.now();
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function finishCheckingSession() {
+      if (!active) return;
+      if (prefersReducedMotion) {
+        setCheckingSession(false);
+        return;
+      }
+      const remaining = Math.max(0, MIN_LOADER_MS - (Date.now() - startedAt));
+      if (remaining === 0) {
+        setCheckingSession(false);
+        return;
+      }
+      loaderTimer = window.setTimeout(() => {
+        if (active) setCheckingSession(false);
+      }, remaining);
+    }
+
     async function restoreSession() {
       const token = getToken();
 
       if (!token) {
-        setCheckingSession(false);
+        finishCheckingSession();
         return;
       }
 
@@ -147,6 +200,7 @@ export default function App() {
 
         const data = await res.json();
 
+        if (!active) return;
         if (res.ok) {
           setUser(data.user);
         } else {
@@ -154,13 +208,20 @@ export default function App() {
         }
       } catch (err) {
         console.error('Session restore failed:', err);
-        clearToken();
+        if (active) clearToken();
       } finally {
-        setCheckingSession(false);
+        finishCheckingSession();
       }
     }
 
     restoreSession();
+
+    return () => {
+      active = false;
+      if (loaderTimer) {
+        window.clearTimeout(loaderTimer);
+      }
+    };
   }, []);
 
   useEffect(() => {

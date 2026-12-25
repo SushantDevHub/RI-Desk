@@ -407,6 +407,37 @@
 .my-performance-priority-dot.is-medium { background: #f5ad45; }
 .my-performance-priority-dot.is-low { background: #5bc6a5; }
 
+.my-performance-activity-list-wrap {
+  position: relative;
+  isolation: isolate;
+}
+
+.my-performance-activity-highlighter {
+  position: absolute;
+  top: 0;
+  left: 11px;
+  right: 11px;
+  z-index: 0;
+  border-radius: 9px;
+  background-color: #eef2ff;
+  box-shadow: inset 0 0 0 1px rgba(79, 70, 229, 0.14);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, height, opacity;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease;
+}
+
+.my-performance-activity-highlighter.is-instant {
+  transition: opacity 140ms ease;
+}
+
+.my-performance-activity-highlighter.is-visible {
+  opacity: 1;
+}
+
 .my-performance-activity-list {
   display: grid;
   margin: 0;
@@ -415,6 +446,8 @@
 }
 
 .my-performance-activity-list li {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -422,11 +455,8 @@
   padding: 10px 6px;
   border-radius: 8px;
   border-bottom: 1px solid #f0f2f6;
-  transition: background-color 0.15s ease;
-}
-
-.my-performance-activity-list li:hover {
-  background-color: #f8fafc;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .my-performance-activity-list li:last-child { border-bottom: 0; }

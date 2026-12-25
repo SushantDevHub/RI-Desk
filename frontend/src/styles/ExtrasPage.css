@@ -1022,22 +1022,22 @@
   gap: 6px;
 }
 
-.extras-wa-pill-select {
-  width: 190px;
+.extras-wa-pill-select,
+.ri-select-trigger.extras-wa-pill-select {
+  width: auto;
+  min-width: 88px;
   max-width: 100%;
-  padding: 9px 36px 9px 16px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 11px 0 14px;
   border-radius: 999px;
-  border: 1.5px solid #e2e8f0;
+  border: 1px solid #cbd5e1;
   background-color: #f1f5f9;
   color: #334155;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2364748b'%3e%3cpath d='M7 10l5 5 5-5z'/%3e%3c/svg%3e");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 16px;
+  gap: 6px;
+  align-self: flex-start;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -1055,7 +1055,7 @@
 
 .extras-wa-pill-input {
   width: 100%;
-  max-width: 780px;
+  max-width: 520px;
   padding: 9px 18px;
   border-radius: 999px;
   border: 1.5px solid #e2e8f0;
@@ -1163,8 +1163,9 @@
     width: 100%;
   }
 
-  .extras-wa-pill-select {
-    width: 100%;
+  .extras-wa-pill-select,
+  .ri-select-trigger.extras-wa-pill-select {
+    width: auto;
   }
 }
 
@@ -1386,18 +1387,13 @@
 /* ── Email Settings Specific Sizing & Password Toggle ── */
 .extras-email-input {
   width: 100%;
-  max-width: 560px;
-}
-
-.extras-email-enc-select {
-  width: 100%;
-  max-width: 560px;
+  max-width: 380px;
 }
 
 .extras-email-pwd-wrap {
   position: relative;
   width: 100%;
-  max-width: 560px;
+  max-width: 380px;
 }
 
 .extras-email-pwd-input {
@@ -1427,17 +1423,24 @@
 }
 
 .extras-email-provider-pill {
-  width: 190px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 78px;
   max-width: 100%;
-  padding: 9px 16px;
+  height: 32px;
+  padding: 0 12px;
   border-radius: 999px;
-  border: 1.5px solid #e2e8f0;
+  border: 1px solid #cbd5e1;
   background-color: #f1f5f9;
   color: #334155;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
+  text-align: center;
   box-sizing: border-box;
   cursor: default;
+  pointer-events: none;
+  user-select: none;
 }
 
 .extras-email-provider-pill:focus {

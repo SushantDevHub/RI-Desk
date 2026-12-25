@@ -180,6 +180,7 @@ export default function MyPerformancePage({ user }) {
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [highlightedPriority, setHighlightedPriority] = useState('');
+  const [activityHover, setActivityHover] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState([]);
   const [historySummary, setHistorySummary] = useState(null);
@@ -188,6 +189,27 @@ export default function MyPerformancePage({ user }) {
   const [historyTotalPages, setHistoryTotalPages] = useState(1);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
+
+  useEffect(() => {
+    setActivityHover(null);
+  }, [report?.recentActivity]);
+
+  useEffect(() => {
+    const clearHover = () => setActivityHover(null);
+    window.addEventListener('resize', clearHover);
+    return () => window.removeEventListener('resize', clearHover);
+  }, []);
+
+  function moveActivityHoverTo(item) {
+    if (!item) return;
+    const top = item.offsetTop;
+    const height = item.offsetHeight;
+    setActivityHover((prev) =>
+      prev && prev.top === top && prev.height === height
+        ? prev
+        : { top, height, instant: prev === null }
+    );
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -560,22 +582,58 @@ export default function MyPerformancePage({ user }) {
                 <span className="my-performance-total-badge">{report?.recentActivity?.length || 0} tickets</span>
               </div>
               {report?.recentActivity?.length ? (
-                <ul className="my-performance-activity-list">
-                  {report.recentActivity.map((ticket) => (
-                    <li key={ticket.id}>
-                      <span className={`my-performance-activity-icon is-${ticket.status}`} aria-hidden="true">
-                        {ticket.status === 'resolved' ? '✓' : ticket.status === 'in-progress' ? '↗' : '•'}
-                      </span>
-                      <div className="my-performance-activity-copy">
-                        <strong>{ticket.subject}</strong>
-                        <span>{ticket.id} <i /> {formatActivityDate(ticket.updatedAt)}</span>
-                      </div>
-                      <span className={`my-performance-status is-${ticket.status}`}>
-                        {ticket.status === 'in-progress' ? 'In progress' : ticket.status.charAt(0).toUpperCase() + ticket.status.slice(1)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <div
+                  className="my-performance-activity-list-wrap"
+                  onMouseMove={(event) => {
+                    const li = event.target?.closest?.('.my-performance-activity-list > li');
+                    if (li && event.currentTarget.contains(li)) {
+                      moveActivityHoverTo(li);
+                    }
+                  }}
+                  onMouseLeave={() => setActivityHover(null)}
+                  onTouchStart={(event) => {
+                    const li = event.target?.closest?.('.my-performance-activity-list > li');
+                    if (li && event.currentTarget.contains(li)) {
+                      moveActivityHoverTo(li);
+                    }
+                  }}
+                  onTouchMove={(event) => {
+                    const touch = event.touches?.[0];
+                    if (!touch) return;
+                    const el = document.elementFromPoint(touch.clientX, touch.clientY);
+                    const li = el && el.closest('.my-performance-activity-list > li');
+                    if (li && event.currentTarget.contains(li)) {
+                      moveActivityHoverTo(li);
+                    }
+                  }}
+                  onTouchEnd={() => setActivityHover(null)}
+                  onTouchCancel={() => setActivityHover(null)}
+                >
+                  <span
+                    className={`my-performance-activity-highlighter${activityHover ? ' is-visible' : ''}${activityHover?.instant ? ' is-instant' : ''}`}
+                    aria-hidden="true"
+                    style={{
+                      transform: `translateY(${activityHover ? activityHover.top : 0}px)`,
+                      height: activityHover ? `${activityHover.height}px` : '0px',
+                    }}
+                  />
+                  <ul className="my-performance-activity-list">
+                    {report.recentActivity.map((ticket) => (
+                      <li key={ticket.id}>
+                        <span className={`my-performance-activity-icon is-${ticket.status}`} aria-hidden="true">
+                          {ticket.status === 'resolved' ? '✓' : ticket.status === 'in-progress' ? '↗' : '•'}
+                        </span>
+                        <div className="my-performance-activity-copy">
+                          <strong>{ticket.subject}</strong>
+                          <span>{ticket.id} <i /> {formatActivityDate(ticket.updatedAt)}</span>
+                        </div>
+                        <span className={`my-performance-status is-${ticket.status}`}>
+                          {ticket.status === 'in-progress' ? 'In progress' : ticket.status.charAt(0).toUpperCase() + ticket.status.slice(1)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : (
                 <div className="my-performance-empty">
                   <span aria-hidden="true">✦</span>
