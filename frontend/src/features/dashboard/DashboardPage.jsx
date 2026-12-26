@@ -536,6 +536,18 @@ export default function DashboardPage({
     'client-analytics',
     'my-performance',
   ].includes(active);
+  const mobileNavCount = isAdmin ? 5 : 4;
+  const mobileActiveIndex = isMobileMoreActive
+    ? mobileNavCount - 1
+    : active === 'dashboard'
+      ? 0
+      : isAdmin && (active === 'employees' || active === 'create-employee')
+        ? 1
+        : active === 'clients'
+          ? (isAdmin ? 2 : 1)
+          : active === 'tickets'
+            ? (isAdmin ? 3 : 2)
+            : -1;
 
   function setActive(targetTab, subTab = 'category') {
     let targetPath = '/dashboard';
@@ -3468,21 +3480,22 @@ export default function DashboardPage({
           )}
         </div>
 
-        {mobileMoreOpen && (
-          <>
-            <button
-              type="button"
-              className="db-mobile-more-backdrop"
-              onClick={closeMobileMore}
-              aria-label="Close More navigation"
-            />
-            <section
-              className="db-mobile-more-sheet"
-              id="db-mobile-more-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="db-mobile-more-title"
-            >
+        <button
+          type="button"
+          className={`db-mobile-more-backdrop${mobileMoreOpen ? ' is-open' : ''}`}
+          onClick={closeMobileMore}
+          aria-label="Close More navigation"
+          aria-hidden={!mobileMoreOpen}
+          tabIndex={mobileMoreOpen ? 0 : -1}
+        />
+        <section
+          className={`db-mobile-more-sheet${mobileMoreOpen ? ' is-open' : ''}`}
+          id="db-mobile-more-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="db-mobile-more-title"
+          aria-hidden={!mobileMoreOpen}
+        >
               <div className="db-mobile-more-header">
                 <h2 id="db-mobile-more-title">More</h2>
                 <button
@@ -3590,10 +3603,17 @@ export default function DashboardPage({
                 )}
               </nav>
             </section>
-          </>
-        )}
 
         <nav className="db-mobile-bottom-nav" aria-label="Primary navigation">
+          <span
+            className="db-mobile-nav-indicator"
+            aria-hidden="true"
+            style={{
+              width: `calc((100% - 12px) / ${mobileNavCount})`,
+              transform: `translate3d(${Math.max(mobileActiveIndex, 0) * 100}%, 0, 0)`,
+              opacity: mobileActiveIndex >= 0 ? 1 : 0,
+            }}
+          />
           <button
             type="button"
             className={`db-mobile-nav-item ${active === 'dashboard' ? 'active' : ''}`}

@@ -4361,12 +4361,17 @@ background: linear-gradient(#312b9b, #4f46e5);}
     padding-bottom: calc(16px + 72px + env(safe-area-inset-bottom, 0px));
   }
 
+  .db-main .ri-page-enter {
+    animation: dbMobilePageIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
 .db-mobile-bottom-nav {
   position: fixed;
-  z-index: 20;
+  z-index: 24;
   right: 12px;
   bottom: var(--db-mobile-nav-bottom);
   left: 12px;
+  isolation: isolate;
 
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -4383,7 +4388,24 @@ background: linear-gradient(#312b9b, #4f46e5);}
   box-shadow: 0 5px 24px rgba(15, 23, 42, 0.12);
 }
 
+  .db-mobile-nav-indicator {
+    position: absolute;
+    top: 5px;
+    bottom: 5px;
+    left: 6px;
+    z-index: 0;
+    border-radius: 16px;
+    background: #eef2ff;
+    pointer-events: none;
+    will-change: transform, opacity;
+    transition:
+      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease;
+  }
+
   .db-mobile-nav-item {
+    position: relative;
+    z-index: 1;
     display: flex;
     min-width: 0;
     flex-direction: column;
@@ -4392,7 +4414,7 @@ background: linear-gradient(#312b9b, #4f46e5);}
     gap: 3px;
     padding: 3px 1px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 16px;
     background: transparent;
     color: #64748b;
     font: inherit;
@@ -4402,11 +4424,19 @@ background: linear-gradient(#312b9b, #4f46e5);}
     white-space: nowrap;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    transition: color 200ms ease;
   }
 
   .db-mobile-nav-item.active {
     color: #4338ca;
-    background: #eef2ff;
+  }
+
+  .db-mobile-nav-item:active .db-mobile-nav-icon {
+    transform: scale(0.92);
+  }
+
+  .db-mobile-nav-item.active .db-mobile-nav-icon {
+    transform: translateY(-1px) scale(1.06);
   }
 
   .db-mobile-nav-item:focus-visible,
@@ -4422,6 +4452,7 @@ background: linear-gradient(#312b9b, #4f46e5);}
     height: 23px;
     align-items: center;
     justify-content: center;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .db-mobile-nav-icon svg {
@@ -4439,6 +4470,21 @@ background: linear-gradient(#312b9b, #4f46e5);}
     border: 0;
     background: rgba(15, 23, 42, 0.42);
     cursor: default;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 200ms ease,
+      visibility 0s linear 200ms;
+  }
+
+  .db-mobile-more-backdrop.is-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 220ms ease,
+      visibility 0s linear 0s;
   }
 
   .db-mobile-more-sheet {
@@ -4456,7 +4502,26 @@ background: linear-gradient(#312b9b, #4f46e5);}
     border-radius: 18px 18px 0 0;
     background: #ffffff;
     box-shadow: 0 -12px 32px rgba(15, 23, 42, 0.16);
-    animation: db-mobile-sheet-in 0.18s ease-out;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate3d(0, 18px, 0);
+    will-change: transform, opacity;
+    transition:
+      transform 220ms cubic-bezier(0.4, 0, 1, 1),
+      opacity 180ms ease,
+      visibility 0s linear 220ms;
+  }
+
+  .db-mobile-more-sheet.is-open {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate3d(0, 0, 0);
+    transition:
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms ease,
+      visibility 0s linear 0s;
   }
 
   .db-mobile-more-header {
@@ -4486,6 +4551,11 @@ background: linear-gradient(#312b9b, #4f46e5);}
     background: #f1f5f9;
     color: #475569;
     cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease, transform 140ms ease;
+  }
+
+  .db-mobile-more-close:active {
+    transform: scale(0.93);
   }
 
   .db-mobile-more-links {
@@ -4509,6 +4579,16 @@ background: linear-gradient(#312b9b, #4f46e5);}
     font-weight: 600;
     text-align: left;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease,
+      color 180ms ease,
+      transform 140ms ease;
+  }
+
+  .db-mobile-more-link:active {
+    transform: scale(0.97);
   }
 
   .db-mobile-more-link.active {
@@ -4523,15 +4603,27 @@ background: linear-gradient(#312b9b, #4f46e5);}
     flex: 0 0 auto;
   }
 
-  @keyframes db-mobile-sheet-in {
+  @keyframes dbMobilePageIn {
     from {
       opacity: 0;
-      transform: translateY(10px);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
     }
+  }
+}
+
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+  .db-main .ri-page-enter,
+  .db-mobile-nav-indicator,
+  .db-mobile-nav-item,
+  .db-mobile-nav-icon,
+  .db-mobile-more-backdrop,
+  .db-mobile-more-sheet,
+  .db-mobile-more-close,
+  .db-mobile-more-link {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
